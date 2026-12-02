@@ -161,9 +161,10 @@ at `chain.socks5.upstream` itself, and a plain SOCKS5 upstream cannot answer HTT
 
 ## Build
 
+Requires the .NET 10 SDK (`global.json` pins the version).
+
 ```bash
-dotnet build              # or the full path if PATH is stale in the session:
-                          # "/c/Program Files/dotnet/dotnet.exe" build
+dotnet build
 dotnet test
 dotnet run --project src/PrivateNetRouting.App
 ```

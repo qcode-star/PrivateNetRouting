@@ -207,11 +207,8 @@ Detailed system specs live in `specs/`. Before making structural changes, read t
 
 ## Environment and commands
 
-| Tool | Version | Note |
-|---|---|---|
-| .NET SDK | 10.0.401 LTS (WindowsDesktop.App — WPF) | a winget package; in already running sessions PATH may not see `dotnet` — use the full path `C:\Program Files\dotnet\dotnet.exe` |
-| git | 2.55 (Git for Windows) | the identity is set locally in the repository (noreply) |
-| gh | 2.102 | logged in; the public repository on github.com |
+The build needs the .NET 10 SDK (the projects target `net10.0-windows10.0.19041.0`; `global.json`
+pins the version).
 
 ```bash
 dotnet build
