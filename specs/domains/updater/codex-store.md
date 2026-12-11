@@ -31,6 +31,14 @@ button cancels the Store item) -> poll `GetStatus()` every 1 s until `Completed`
 `Installed`; unchanged is **NoChange** (CLI non-zero — Codex has no force-reinstall). Caller
 cancellation cancels the Store item then rethrows; timeout cancels then throws.
 
+The Store item is not the only progress source. Each status query is bounded (3 s): a query
+that stops answering marks the item unresponsive (Warn) and is not repeated — the run follows
+the installed version instead. While the item is in flight the installed package is re-read
+every 10 s (`Get-AppxPackage`); a version different from the one seen before the update is the
+update having happened (Done, Info), because the Store installs and registers the package
+itself and its item can keep reporting a stale percentage long after the registration. Both
+bounds are constructor options with those defaults (the tests shrink them).
+
 `StoreInstallStatus` maps the WinRT install state: `Waiting`, `Downloading`, `Installing`
 (Installing/RestoringData), `Completed`, `Canceled`, `Error`.
 
@@ -38,8 +46,12 @@ cancellation cancels the Store item then rethrows; timeout cancels then throws.
 
 - Store/catalog failure -> `StoreUnavailable`, never a crashed check.
 - No queued install item -> `IOException` naming the reason (the check may be stale).
-- Timeout / user cancel -> the Store item is cancelled first, then the error/cancellation
-  surfaces.
+- An unresponsive status query -> the installed-version checks carry the run (Warn, not an
+  error).
+- Timeout -> the installed version is re-read first (a silent Store install is a success),
+  then the Store item is cancelled and the error surfaces.
+- User cancel -> the Store item is cancelled (best effort, bounded) first, then the
+  cancellation surfaces.
 - A completed install with no new registered version -> `NoChange` (the same honesty rule as
   the MSIX pipeline).
 
@@ -47,8 +59,12 @@ cancellation cancels the Store item then rethrows; timeout cancels then throws.
 
 - The check never closes Codex and never touches the Store beyond the catalog query.
 - A manifest failure never hides an offered update (it only withholds the version number).
-- The update runs under one hard deadline (`updateTimeoutSeconds`).
-- The Store item is always cancelled on the way out of a failed/cancelled run.
+- The registered package version is the source of truth: an advance seen at any point ends the
+  run as `Installed`, whatever the Store item reports.
+- The update runs under one hard deadline (`updateTimeoutSeconds`), even when a Store status
+  query blocks.
+- The Store item is always cancelled on the way out of a failed/cancelled/timed-out run; a
+  blocked cancel call does not hold the run.
 
 ## Related Specs
 

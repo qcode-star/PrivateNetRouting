@@ -25,10 +25,27 @@ public sealed class CodexUpdater(
     IStoreUpdateSource store,
     IClaudeProcessSource processes,
     ICodexVersionManifest versionManifest,
-    FileLog log)
+    FileLog log,
+    TimeSpan? installedRecheckInterval = null,
+    TimeSpan? statusReadTimeout = null)
 {
     /// <summary>Status poll period while the Store moves the update along.</summary>
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
+
+    /// <summary>How long one status query may block before the Store item counts as unresponsive.</summary>
+    private static readonly TimeSpan DefaultStatusReadTimeout = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// How often the installed version is re-read while the Store item is in flight: the Store
+    /// installs the package itself, and its item can stop reporting progress (or stop answering)
+    /// while the new version is already registered.
+    /// </summary>
+    private static readonly TimeSpan DefaultInstalledRecheckInterval = TimeSpan.FromSeconds(10);
+
+    private readonly TimeSpan _statusReadTimeout = statusReadTimeout ?? DefaultStatusReadTimeout;
+
+    private readonly TimeSpan _installedRecheckInterval =
+        installedRecheckInterval ?? DefaultInstalledRecheckInterval;
 
     /// <summary>Codex updater log.</summary>
     public FileLog Log => log;
@@ -99,78 +116,174 @@ public sealed class CodexUpdater(
         }
 
         onHandle?.Invoke(handle);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, config.Codex.Update.UpdateTimeoutSeconds)));
+        var timeoutSeconds = Math.Max(1, config.Codex.Update.UpdateTimeoutSeconds);
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(timeoutSeconds);
+        var nextInstalledCheck = DateTimeOffset.UtcNow + _installedRecheckInterval;
+        var statusAnswers = true;
         try
         {
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
-                var status = handle.GetStatus();
-                Report(progress, status);
-                switch (status.Phase)
+                var status = statusAnswers ? await ReadStatusAsync(handle, ct).ConfigureAwait(false) : null;
+                if (status is null && statusAnswers)
                 {
-                    case StoreInstallPhase.Completed:
-                        var after = await appx.GetInstalledAsync(config.Codex.PackageName, ct).ConfigureAwait(false) ?? installed;
-                        var changed = !string.Equals(after.Version, installed.Version, StringComparison.Ordinal);
-                        if (changed)
-                        {
-                            log.Info($"codex-updater: installed {installed.Version} -> {after.Version}");
-                        }
-                        else
-                        {
-                            log.Warn("codex-updater: version did not change after the Store update — the Store may need another pass");
-                        }
-
-                        progress?.Report(changed
-                            ? new UpdateProgress(UpdatePhase.Done, 0, 0, $"installed {installed.Version} -> {after.Version}")
-                            : new UpdateProgress(UpdatePhase.Done, 0, 0, $"installed {installed.Version}: the version did not change"));
-                        return new UpdateInstallResult(after, changed);
-
-                    case StoreInstallPhase.Error:
-                        throw new IOException($"the Store failed to update Codex: {status.Error ?? "unknown error"}");
-
-                    case StoreInstallPhase.Canceled:
-                        throw new IOException("the Store canceled the Codex update");
-
-                    case StoreInstallPhase.Downloading or StoreInstallPhase.Installing or StoreInstallPhase.Waiting:
-                        await Task.Delay(PollInterval, timeout.Token).ConfigureAwait(false);
-                        break;
+                    // the item stopped answering: a poll that may never return cannot be the only
+                    // progress source, so from now on the installed version is the one to follow
+                    statusAnswers = false;
+                    log.Warn("codex-updater: the Store item stopped answering status queries — "
+                        + "following the installed version instead");
                 }
+
+                if (status is not null)
+                {
+                    Report(progress, status);
+                    switch (status.Phase)
+                    {
+                        case StoreInstallPhase.Completed:
+                            var after = await appx.GetInstalledAsync(config.Codex.PackageName, ct).ConfigureAwait(false) ?? installed;
+                            var changed = !string.Equals(after.Version, installed.Version, StringComparison.Ordinal);
+                            if (changed)
+                            {
+                                log.Info($"codex-updater: installed {installed.Version} -> {after.Version}");
+                            }
+                            else
+                            {
+                                log.Warn("codex-updater: version did not change after the Store update — the Store may need another pass");
+                            }
+
+                            progress?.Report(changed
+                                ? new UpdateProgress(UpdatePhase.Done, 0, 0, $"installed {installed.Version} -> {after.Version}")
+                                : new UpdateProgress(UpdatePhase.Done, 0, 0, $"installed {installed.Version}: the version did not change"));
+                            return new UpdateInstallResult(after, changed);
+
+                        case StoreInstallPhase.Error:
+                            throw new IOException($"the Store failed to update Codex: {status.Error ?? "unknown error"}");
+
+                        case StoreInstallPhase.Canceled:
+                            throw new IOException("the Store canceled the Codex update");
+                    }
+                }
+
+                // the Store registers the package itself: a version advance is the update having
+                // happened, even when the item keeps showing the same download percentage
+                if (DateTimeOffset.UtcNow >= nextInstalledCheck)
+                {
+                    nextInstalledCheck = DateTimeOffset.UtcNow + _installedRecheckInterval;
+                    var advanced = await ReadAdvancedAsync(installed, ct).ConfigureAwait(false);
+                    if (advanced is not null)
+                    {
+                        return FinishObserved(progress, installed, advanced);
+                    }
+                }
+
+                if (DateTimeOffset.UtcNow >= deadline)
+                {
+                    break;
+                }
+
+                await Task.Delay(PollInterval, ct).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             // the caller gave up (Stop, or the window closed): the Store item is queued in the
             // system and would keep downloading and installing without anyone watching
-            try
-            {
-                handle.Cancel();
-                log.Info("codex-updater: the Store update was canceled");
-            }
-            catch (Exception ex)
-            {
-                log.Warn($"codex-updater: cannot cancel the Store item: {ex.Message}");
-            }
-
+            await CancelItemAsync(handle).ConfigureAwait(false);
+            log.Info("codex-updater: the Store update was canceled");
             throw;
         }
-        catch (OperationCanceledException)
-        {
-            // the update timed out: the Store keeps the item queued and would install it
-            // unattended — cancel it the same way the caller's cancellation does
-            try
-            {
-                handle.Cancel();
-                log.Warn("codex-updater: the timed-out Store update was canceled");
-            }
-            catch (Exception ex)
-            {
-                log.Warn($"codex-updater: cannot cancel the Store item: {ex.Message}");
-            }
 
-            throw new IOException(
-                $"the Store update did not finish within {config.Codex.Update.UpdateTimeoutSeconds} s — check the Store app");
+        // the deadline passed, but the Store may have installed the package without reporting
+        // it: look at the registered version before canceling the queued item
+        var late = await ReadAdvancedAsync(installed, ct).ConfigureAwait(false);
+        if (late is not null)
+        {
+            return FinishObserved(progress, installed, late);
+        }
+
+        await CancelItemAsync(handle).ConfigureAwait(false);
+        log.Warn("codex-updater: the timed-out Store update was canceled");
+        throw new IOException($"the Store update did not finish within {timeoutSeconds} s — check the Store app");
+    }
+
+    /// <summary>
+    /// One status query with a bound: the synchronous WinRT call can block while the Store
+    /// service is busy with the install, and such a call must not freeze the update window past
+    /// its deadline. Null — the item did not answer within the timeout (the call is left to
+    /// finish on its own).
+    /// </summary>
+    private async Task<StoreInstallStatus?> ReadStatusAsync(IStoreInstallHandle handle, CancellationToken ct)
+    {
+        try
+        {
+            return await Task.Run(handle.GetStatus, ct).WaitAsync(_statusReadTimeout, ct).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Re-reads the installed version while the Store item is in flight; a version different from
+    /// the one seen before the update means the Store has installed the package. A failed read is
+    /// not an error of the run — the next check tries again.
+    /// </summary>
+    private async Task<InstalledPackage?> ReadAdvancedAsync(InstalledPackage before, CancellationToken ct)
+    {
+        try
+        {
+            var after = await appx.GetInstalledAsync(config.Codex.PackageName, ct).ConfigureAwait(false);
+            return after is not null && !string.Equals(after.Version, before.Version, StringComparison.Ordinal)
+                ? after
+                : null;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            log.Debug($"codex-updater: cannot re-read the installed package: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>A version advance seen while the Store item was still in flight: the update is
+    /// done, even though the item itself never reported the completion.</summary>
+    private UpdateInstallResult FinishObserved(
+        IProgress<UpdateProgress>? progress,
+        InstalledPackage before,
+        InstalledPackage after)
+    {
+        log.Info($"codex-updater: installed {before.Version} -> {after.Version} "
+            + "(the Store item did not report the completion)");
+        progress?.Report(new UpdateProgress(
+            UpdatePhase.Done,
+            0,
+            0,
+            $"installed {before.Version} -> {after.Version}"));
+        return new UpdateInstallResult(after, VersionChanged: true);
+    }
+
+    /// <summary>
+    /// Best-effort cancel: the item may have stopped answering, and Cancel is a synchronous Store
+    /// call as well — the run must not wait on it forever.
+    /// </summary>
+    private async Task CancelItemAsync(IStoreInstallHandle handle)
+    {
+        try
+        {
+            await Task.Run(handle.Cancel).WaitAsync(_statusReadTimeout).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            log.Warn("codex-updater: the Store did not answer the cancel request in time");
+        }
+        catch (Exception ex)
+        {
+            log.Warn($"codex-updater: cannot cancel the Store item: {ex.Message}");
         }
     }
 

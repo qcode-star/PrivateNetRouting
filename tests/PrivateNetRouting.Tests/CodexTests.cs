@@ -429,6 +429,71 @@ public class CodexTests : IDisposable
         Assert.True(store.Handle.CancelCalled); // the queue does not keep downloading unattended
     }
 
+    /// <summary>
+    /// The Store item can keep reporting the same download percentage (or stop reporting) while
+    /// the Store installs the package itself: the registered version is the source of truth, so a
+    /// version advance ends the run successfully instead of sitting on the stale item.
+    /// </summary>
+    [Fact]
+    public async Task AStaleStoreItemDoesNotHideTheInstalledUpdate()
+    {
+        var (updater, store, appx, _, _) = CreateUpdater(
+            installedRecheckInterval: TimeSpan.FromMilliseconds(50));
+        appx.Installed = Package("26.1201.5006.0", "OpenAI.Codex_2p2nqsd0c76g0");
+        appx.AfterInstall = Package("26.1209.2770.0", "OpenAI.Codex_2p2nqsd0c76g0");
+        store.Handle.StatusSequence = [new StoreInstallStatus(StoreInstallPhase.Downloading, 649, 161, 25, null)];
+
+        var progress = new SyncProgress();
+        var update = await updater.UpdateAsync(progress, CancellationToken.None);
+
+        Assert.True(update.VersionChanged);
+        Assert.Equal("26.1209.2770.0", update.Package.Version);
+        Assert.Contains(progress.Items, p => p.Phase == UpdatePhase.Done && p.Message.Contains("26.1209.2770.0"));
+        Assert.False(store.Handle.CancelCalled); // the update happened; nothing to cancel
+    }
+
+    /// <summary>The deadline re-reads the version before it cancels the queued item: a Store pass
+    /// that finished silently is a success, not a timeout.</summary>
+    [Fact]
+    public async Task TheTimeoutReReadsTheVersionBeforeCancelling()
+    {
+        var config = DefaultConfig();
+        config.Codex.Update.UpdateTimeoutSeconds = 1;
+        var appx = new FakeAppxSource();
+        appx.Installed = Package("26.1007.2314.0", "OpenAI.Codex_2p2nqsd0c76g0");
+        appx.AfterInstall = Package("26.1101.0.0", "OpenAI.Codex_2p2nqsd0c76g0");
+        var store = new FakeStoreSource();
+        store.Handle.StatusSequence = [new StoreInstallStatus(StoreInstallPhase.Downloading, 100, 30, 30, null)];
+        var updater = new CodexUpdater(config, appx, store, new FakeProcessSource(), new FakeManifest(), _log);
+
+        var update = await updater.UpdateAsync(null, CancellationToken.None);
+
+        Assert.True(update.VersionChanged);
+        Assert.Equal("26.1101.0.0", update.Package.Version);
+        Assert.False(store.Handle.CancelCalled);
+    }
+
+    /// <summary>A status query that never answers cannot stretch the run past its deadline: the
+    /// query is bounded, the installed version is followed instead, and the item is cancelled.</summary>
+    [Fact]
+    public async Task AStatusQueryThatNeverAnswersStillEndsWithTheTimeout()
+    {
+        var config = DefaultConfig();
+        config.Codex.Update.UpdateTimeoutSeconds = 1;
+        var appx = new FakeAppxSource();
+        appx.Installed = Package("26.1007.2314.0", "OpenAI.Codex_2p2nqsd0c76g0");
+        var store = new FakeStoreSource();
+        store.Handle.Blocks = true;
+        var updater = new CodexUpdater(
+            config, appx, store, new FakeProcessSource(), new FakeManifest(), _log,
+            statusReadTimeout: TimeSpan.FromMilliseconds(200));
+
+        var ex = await Assert.ThrowsAsync<IOException>(() => updater.UpdateAsync(null, CancellationToken.None));
+
+        Assert.Contains("did not finish within 1 s", ex.Message);
+        Assert.True(store.Handle.CancelCalled);
+    }
+
     [Fact]
     public async Task StoreErrorFailsTheUpdate()
     {
@@ -519,14 +584,17 @@ public class CodexTests : IDisposable
         Assert.Equal("claude processes: 1", probe.GetInUseReason(TimeSpan.FromMinutes(10)));
     }
 
-    private (CodexUpdater Updater, FakeStoreSource Store, FakeAppxSource Appx, FakeProcessSource Processes, FakeManifest Manifest) CreateUpdater()
+    private (CodexUpdater Updater, FakeStoreSource Store, FakeAppxSource Appx, FakeProcessSource Processes, FakeManifest Manifest) CreateUpdater(
+        TimeSpan? installedRecheckInterval = null,
+        TimeSpan? statusReadTimeout = null)
     {
         var config = DefaultConfig();
         var appx = new FakeAppxSource();
         var store = new FakeStoreSource();
         var processes = new FakeProcessSource();
         var manifest = new FakeManifest();
-        var updater = new CodexUpdater(config, appx, store, processes, manifest, _log);
+        var updater = new CodexUpdater(
+            config, appx, store, processes, manifest, _log, installedRecheckInterval, statusReadTimeout);
         return (updater, store, appx, processes, manifest);
     }
 
@@ -631,10 +699,18 @@ public class CodexTests : IDisposable
         public StoreInstallStatus[] StatusSequence { get; set; } =
             [new StoreInstallStatus(StoreInstallPhase.Completed, 0, 0, 100, null)];
 
+        /// <summary>The status query never returns (the Store service stopped answering).</summary>
+        public bool Blocks { get; set; }
+
         public bool CancelCalled { get; private set; }
 
         public StoreInstallStatus GetStatus()
         {
+            if (Blocks)
+            {
+                Thread.Sleep(TimeSpan.FromSeconds(5));
+            }
+
             var status = StatusSequence[Math.Min(_index, StatusSequence.Length - 1)];
             _index++;
             return status;
