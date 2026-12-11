@@ -77,6 +77,10 @@ public sealed class ProxyRuntime : IAsyncDisposable
     /// <summary>Codex desktop app update through the Microsoft Store.</summary>
     public CodexUpdater CodexUpdater { get; }
 
+    /// <summary>The Codex Linux CLI inside the WSL distros: checked at startup and kept in step
+    /// with the Windows CLI after a Store update.</summary>
+    public CodexWslUpdater CodexWsl { get; }
+
     public GuardService Guard { get; }
 
     public DiagnosticsService Diagnostics { get; }
@@ -101,6 +105,8 @@ public sealed class ProxyRuntime : IAsyncDisposable
 
     private readonly FileLog _codexUpdaterLog;
 
+    private readonly FileLog _codexWslLog;
+
     private readonly FileLog _guardLog;
 
     private readonly HttpClient _updaterHttp;
@@ -109,7 +115,7 @@ public sealed class ProxyRuntime : IAsyncDisposable
 
     private readonly List<FileLog> _allLogs;
 
-    private ProxyRuntime(ProfileContext profile, AppConfig config, FileLog log, DohEndpointPool? pool, ForwardProxyService? proxy, ForwardProxySupervisor proxyControl, ChainSupervisor chain, FileLog chainLog, ClaudeLauncher launcher, FileLog launcherLog, CodexLauncher codexLauncher, FileLog codexLauncherLog, AppStopper appStopper, BrowserLauncher browser, BrowserProfileService browserProfile, FileLog browserLog, WatchdogService watchdog, FileLog watchdogLog, WatchdogSupervisor watchdogControl, ClaudeUpdater updater, FileLog updaterLog, CodexUpdater codexUpdater, FileLog codexUpdaterLog, HttpClient updaterHttp, GuardService guard, FileLog guardLog, DiagnosticsService diagnostics, LogStore logs, AppUpdateChecker appUpdate, FileLog appUpdateLog, List<FileLog> allLogs)
+    private ProxyRuntime(ProfileContext profile, AppConfig config, FileLog log, DohEndpointPool? pool, ForwardProxyService? proxy, ForwardProxySupervisor proxyControl, ChainSupervisor chain, FileLog chainLog, ClaudeLauncher launcher, FileLog launcherLog, CodexLauncher codexLauncher, FileLog codexLauncherLog, AppStopper appStopper, BrowserLauncher browser, BrowserProfileService browserProfile, FileLog browserLog, WatchdogService watchdog, FileLog watchdogLog, WatchdogSupervisor watchdogControl, ClaudeUpdater updater, FileLog updaterLog, CodexUpdater codexUpdater, FileLog codexUpdaterLog, CodexWslUpdater codexWsl, FileLog codexWslLog, HttpClient updaterHttp, GuardService guard, FileLog guardLog, DiagnosticsService diagnostics, LogStore logs, AppUpdateChecker appUpdate, FileLog appUpdateLog, List<FileLog> allLogs)
     {
         Profile = profile;
         Config = config;
@@ -134,6 +140,8 @@ public sealed class ProxyRuntime : IAsyncDisposable
         _updaterLog = updaterLog;
         CodexUpdater = codexUpdater;
         _codexUpdaterLog = codexUpdaterLog;
+        CodexWsl = codexWsl;
+        _codexWslLog = codexWslLog;
         _updaterHttp = updaterHttp;
         Guard = guard;
         _guardLog = guardLog;
@@ -382,6 +390,20 @@ public sealed class ProxyRuntime : IAsyncDisposable
             new CodexVersionManifest(updaterHttp, config.Codex.Update, codexUpdaterLog),
             codexUpdaterLog);
 
+        // the WSL Codex runtime: the desktop app provisions it once and never refreshes it; the
+        // Linux package comes from OpenAI's release CDN through the same proxied client (the host
+        // is under the ban — a direct fetch cannot even resolve)
+        var codexWslLog = NewLog("codex-wsl.log");
+        var codexWsl = new CodexWslUpdater(
+            config,
+            new PowerShellAppxPackageSource(powershell, codexWslLog),
+            new WindowsCodexCli(config.Codex.Wsl),
+            new WslProcessRunner(),
+            updaterHttp,
+            chain,
+            ct => ChainHealthAsync(config, ct),
+            codexWslLog);
+
         var guardLog = NewLog("guard.log");
         var guard = new GuardService(
             config,
@@ -406,7 +428,7 @@ public sealed class ProxyRuntime : IAsyncDisposable
             appUpdateLog);
 
         var logs = new LogStore(config.Logging.Directory);
-        var allLogs = new List<FileLog> { log, chainLog, launcherLog, codexLauncherLog, browserLog, watchdogLog, updaterLog, codexUpdaterLog, guardLog, appUpdateLog };
+        var allLogs = new List<FileLog> { log, chainLog, launcherLog, codexLauncherLog, browserLog, watchdogLog, updaterLog, codexUpdaterLog, codexWslLog, guardLog, appUpdateLog };
         var diagnostics = new DiagnosticsService(
             config,
             chain,
@@ -418,7 +440,7 @@ public sealed class ProxyRuntime : IAsyncDisposable
             logs,
             profile: profile);
 
-        return new ProxyRuntime(profile, config, log, pool, proxy, proxyControl, chain, chainLog, launcher, launcherLog, codexLauncher, codexLauncherLog, appStopper, browser, browserProfile, browserLog, watchdog, watchdogLog, watchdogControl, updater, updaterLog, codexUpdater, codexUpdaterLog, updaterHttp, guard, guardLog, diagnostics, logs, appUpdate, appUpdateLog, allLogs);
+        return new ProxyRuntime(profile, config, log, pool, proxy, proxyControl, chain, chainLog, launcher, launcherLog, codexLauncher, codexLauncherLog, appStopper, browser, browserProfile, browserLog, watchdog, watchdogLog, watchdogControl, updater, updaterLog, codexUpdater, codexUpdaterLog, codexWsl, codexWslLog, updaterHttp, guard, guardLog, diagnostics, logs, appUpdate, appUpdateLog, allLogs);
     }
 
     private static async Task<bool> ChainHealthAsync(AppConfig config, CancellationToken ct) =>

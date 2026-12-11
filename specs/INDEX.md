@@ -20,6 +20,7 @@ update rules live in [META.md](META.md).
 | Change idle auto-stop / the stopper | [Watchdog](domains/watchdog/README.md), [Usage probe](domains/watchdog/usage-probe.md), [WSL app stoppers](domains/watchdog/wsl-app-stoppers.md) |
 | Change the Claude MSIX update | [Claude MSIX update](domains/updater/claude-msix.md), [Updater](domains/updater/README.md) |
 | Change the Codex Store update | [Codex Store update](domains/updater/codex-store.md) |
+| Change the Codex Linux CLI inside WSL | [Codex WSL runtime](domains/updater/codex-wsl-runtime.md) |
 | Change the ban / policy / live probes | [Guard](domains/guard/README.md), [Ban layers](domains/guard/ban-layers.md) |
 | Change settings.json / config.toml / .env sync | [Settings sync](domains/guard/settings-sync.md), [Proxied apps](contracts/proxied-apps.md) |
 | Change the WSL layer (boot, scripts, snippets) | [WSL layer](domains/guard/wsl-layer.md) |
@@ -50,7 +51,7 @@ CLI ----------+--> ProxyRuntime --------+
                   +-- Launcher --> RunningApp
                   |            --> AppStopper --> Watchdog/wsl-app-stoppers
                   |            --> Browser (profile + launch)
-                  +-- Updater (claude-msix | codex-store)
+                  +-- Updater (claude-msix | codex-store | codex-wsl-runtime)
                   +-- Guard (ban | settings-sync | wsl-layer | system-proxy)
                   +-- Watchdog (usage-probe | wsl-app-stoppers)
                   +-- Diagnostics / Logging / ActivityMarker / AppUpdate
@@ -76,7 +77,7 @@ CLI ----------+--> ProxyRuntime --------+
 | Launchers | [README](domains/launchers/README.md), [Codex](domains/launchers/codex.md), [Running app](domains/launchers/running-app.md), [App stop](domains/launchers/app-stop.md) |
 | Browser profile | [README](domains/browser/README.md), [Profile files](domains/browser/profile-files.md), [Launch](domains/browser/launch.md) |
 | Watchdog | [README](domains/watchdog/README.md), [Usage probe](domains/watchdog/usage-probe.md), [WSL app stoppers](domains/watchdog/wsl-app-stoppers.md) |
-| Updater | [README](domains/updater/README.md), [Claude MSIX](domains/updater/claude-msix.md), [Codex Store](domains/updater/codex-store.md) |
+| Updater | [README](domains/updater/README.md), [Claude MSIX](domains/updater/claude-msix.md), [Codex Store](domains/updater/codex-store.md), [Codex WSL runtime](domains/updater/codex-wsl-runtime.md) |
 | Guard | [README](domains/guard/README.md), [Ban layers](domains/guard/ban-layers.md), [Settings sync](domains/guard/settings-sync.md), [WSL layer](domains/guard/wsl-layer.md), [System proxy](domains/guard/system-proxy.md) |
 | Configuration | [README](domains/configuration/README.md), [Store](domains/configuration/store.md), [Profiles](domains/configuration/profiles.md) |
 | Logging | [logging.md](domains/logging.md) |

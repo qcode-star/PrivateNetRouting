@@ -210,6 +210,14 @@ The app updates through the Microsoft Store; the Store's own CDN needs neither t
 elevation. The only piece that can sit behind a direct-access block is the provider's version
 manifest — ask for it through the live proxy when in doubt.
 
+The Linux CLI the app runs inside the distro is installed once and never refreshed by the app,
+while the model catalog it receives is gated by its version — a stale runtime misses newly
+offered models. `pnr codex wsl status` compares it with the Windows CLI bundled with the app,
+`pnr codex wsl update` brings every running configured distro in step (the package comes from
+the vendor CDN through the proxy; no distro is started just for the check). The
+`pnr codex update` window offers the same step after a Store pass, and the startup check lights
+the Codex dot when the runtime lags.
+
 ## Verification
 
 - The shell: connections from the app's processes to the proxy port (the TCP table, or the

@@ -41,6 +41,7 @@ public partial class CodexUpdateWindow : Window
     private int _autoCloseLeft;
     private CancellationTokenSource? _cts;
     private IStoreInstallHandle? _installHandle;
+    private CodexWslStatus? _wslBefore;
     private string? _beforeVersion;
     private bool _terminal;
     private bool _installRegistered;
@@ -117,6 +118,9 @@ public partial class CodexUpdateWindow : Window
     /// </summary>
     public event Action<CodexUpdateCheck>? VersionStateResolved;
 
+    /// <summary>A WSL runtime update finished: the caller drops the stale-runtime badge.</summary>
+    public event Action? WslUpdated;
+
     /// <summary>Full cycle: check → Store download → Store install.</summary>
     private async Task StartAsync()
     {
@@ -147,6 +151,9 @@ public partial class CodexUpdateWindow : Window
             SetDetailKey("CodexUpdate.Check.Running");
             var check = await _runtime.CodexUpdater.CheckAsync(ct);
             VersionStateResolved?.Invoke(check);
+            // the WSL half is read-only here (no chain, no distro started); the update runs
+            // after the Store pass, from the same window
+            _wslBefore = await CheckWslAsync(ct);
             if (check.StoreUnavailable)
             {
                 SetDetailKey("CodexUpdate.Check.StoreUnavailable");
@@ -164,6 +171,7 @@ public partial class CodexUpdateWindow : Window
                 }
 
                 SetDetailKey("CodexUpdate.Check.UpToDateFmt", check.Installed.Version);
+                await OfferWslUpdateAsync(ct);
                 Finish(success: true);
                 return;
             }
@@ -217,6 +225,7 @@ public partial class CodexUpdateWindow : Window
             // the update is installed — no "update available" is left
             VersionStateResolved?.Invoke(new CodexUpdateCheck(update.Package, UpdateAvailable: false, StoreUnavailable: false));
 
+            await OfferWslUpdateAsync(ct);
             Finish(success: true, showLaunch: true, progressFull: true);
             StartAutoClose();
         }
@@ -272,6 +281,114 @@ public partial class CodexUpdateWindow : Window
         else if (p.Phase is UpdatePhase.Done or UpdatePhase.Check && p.Message.Length > 0)
         {
             SetDetailDirect(p.Message);
+        }
+    }
+
+    /// <summary>
+    /// The WSL runtime state for this run: read-only (no chain, no distro is started). A failure
+    /// is logged and leaves the Store half alone — it never fails the window by itself.
+    /// </summary>
+    private async Task<CodexWslStatus?> CheckWslAsync(CancellationToken ct)
+    {
+        if (!_runtime.CodexWsl.IsConfigured)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await _runtime.CodexWsl.CheckAsync(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _runtime.CodexWsl.Log.Warn($"the WSL runtime check failed: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The WSL half after the Store pass (up to date or installed): a runtime older than the
+    /// Windows CLI is offered — the window is the single place for both halves. A refusal or a
+    /// failure is a hint, never a failure of the Store result; the chain is raised by the core
+    /// when the proxy is down.
+    /// </summary>
+    private async Task OfferWslUpdateAsync(CancellationToken ct)
+    {
+        var status = _wslBefore;
+        if (status is null || !status.NeedsUpdate || status.WindowsVersion is null)
+        {
+            return;
+        }
+
+        var stale = status.StaleRunning;
+        var answer = MessageBox.Show(
+            this,
+            Loc.F(
+                "CodexUpdate.Wsl.ConfirmFmt",
+                string.Join(", ", stale.Select(d => $"{d.Distro}: {d.Version ?? "—"}")),
+                status.WindowsVersion),
+            Loc.S("CodexUpdate.Title"),
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes)
+        {
+            SetHintKey("CodexUpdate.Wsl.Skipped");
+            return;
+        }
+
+        try
+        {
+            SetProgressUnknown();
+            SetDetailKey("CodexUpdate.Wsl.RunningFmt", status.WindowsVersion);
+            var result = await _runtime.CodexWsl.UpdateAsync(
+                new Progress<UpdateProgress>(OnWslProgress),
+                chainProgress: null,
+                ct);
+            _wslBefore = null;
+            SetHintKey("CodexUpdate.Wsl.DoneFmt", result.WindowsVersion);
+            WslUpdated?.Invoke();
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _runtime.CodexWsl.Log.Warn($"the WSL runtime update failed: {ex.Message}");
+            SetHintKey("CodexUpdate.Wsl.FailedFmt", ex.Message);
+        }
+    }
+
+    /// <summary>The WSL download drives the same bar; the Store step rail stays as it is.</summary>
+    private void OnWslProgress(UpdateProgress p)
+    {
+        switch (p.Phase)
+        {
+            case UpdatePhase.Chain:
+                SetProgressUnknown();
+                SetDetailKey("CodexUpdate.Wsl.Chain");
+                break;
+            case UpdatePhase.Download when p.TotalBytes > 0:
+                SetProgress(100.0 * p.DoneBytes / p.TotalBytes);
+                var now = DateTimeOffset.Now;
+                if (now - _detailRefreshAt >= TimeSpan.FromSeconds(1))
+                {
+                    _detailRefreshAt = now;
+                    SetDetailKey(
+                        "CodexUpdate.Wsl.DownloadFmt",
+                        FormattedRuns.Pad(ByteSize.Format(p.DoneBytes)),
+                        FormattedRuns.Pad(ByteSize.Format(p.TotalBytes)));
+                }
+
+                break;
+            case UpdatePhase.Install:
+                SetProgressUnknown();
+                SetDetailKey("CodexUpdate.Wsl.InstallFmt", _wslBefore?.WindowsVersion ?? "");
+                break;
         }
     }
 

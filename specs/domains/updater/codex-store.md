@@ -69,5 +69,6 @@ bounds are constructor options with those defaults (the tests shrink them).
 ## Related Specs
 
 - [Updater](README.md) — the shared skeleton and close semantics
+- [Codex WSL runtime](codex-wsl-runtime.md) — the distro half kept in step after the Store pass
 - [Codex launcher](../launchers/codex.md) — the same app identity the update keys on
 - [Proxied apps](../../contracts/proxied-apps.md) — where the manifest URL lives

@@ -295,6 +295,42 @@ public sealed class CodexConfig
     public List<string> FirewallSubnets { get; set; } = [];
 
     public CodexUpdateConfig Update { get; set; } = new();
+
+    /// <summary>The Linux CLI the WSL projects run: provisioned into the distro and updated to
+    /// the version of the Windows CLI bundled with the app package.</summary>
+    public CodexWslConfig Wsl { get; set; } = new();
+}
+
+/// <summary>
+/// The WSL half of the Codex app: the desktop app installs its own Linux CLI into the distro
+/// once and never refreshes it, while the model catalog the CLI receives is gated by its
+/// version — the application keeps the distro runtime in step with the Windows CLI.
+/// </summary>
+public sealed class CodexWslConfig
+{
+    /// <summary>Participate in the startup check and the offer after a Store update.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// The Windows CLI inside the installed MSIX package, relative to InstallLocation: its
+    /// `--version` names the version the distro runtime must match.
+    /// </summary>
+    public string WindowsCliPath { get; set; } = @"app\resources\codex.exe";
+
+    /// <summary>
+    /// OpenAI's release CDN of the Linux CLI (a public constant). The package is downloaded
+    /// through the application proxy — the host is under the direct-access ban.
+    /// </summary>
+    public string ReleaseBaseUrl { get; set; } = "https://releases.openai.com/codex/releases";
+
+    /// <summary>Where the Codex desktop app keeps its distro runtimes, relative to the user's home.</summary>
+    public string RuntimeRoot { get; set; } = ".local/share/codex/desktop-cli/public";
+
+    /// <summary>Download cache of the Linux package (one file per version and target).</summary>
+    public string CacheDir { get; set; } = @"%LOCALAPPDATA%\PrivateNetRouting\update-cache\codex-wsl";
+
+    /// <summary>Hard limit of one download and install, sec.</summary>
+    public int TimeoutSeconds { get; set; } = 1800;
 }
 
 /// <summary>Codex desktop app update through the Microsoft Store (no downloads of our own, no UAC).</summary>

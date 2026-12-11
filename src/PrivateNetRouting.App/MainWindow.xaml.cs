@@ -1977,6 +1977,7 @@ public partial class MainWindow : Window
 
         _codexUpdateWindow = new CodexUpdateWindow(_runtime) { Owner = this };
         _codexUpdateWindow.VersionStateResolved += OnCodexVersionStateResolved;
+        _codexUpdateWindow.WslUpdated += ClearCodexWslNotice;
         _codexUpdateWindow.Closed += (_, _) => _codexUpdateWindow = null;
         _codexUpdateWindow.Show();
     }
@@ -2010,6 +2011,18 @@ public partial class MainWindow : Window
     }
 
     private void ClearCodexUpdateNotice() => _viewModel.ClearCodexUpdateNotice();
+
+    /// <summary>
+    /// Signal about a stale Codex WSL runtime found at startup: the same badge dot, the tooltip
+    /// names the WSL versions. The update itself runs from the Codex window's WSL step.
+    /// </summary>
+    public string SetCodexWslNotice(string? runtimeVersion, string windowsVersion)
+    {
+        _viewModel.SetCodexWslNotice(runtimeVersion, windowsVersion);
+        return Loc.F("Main.CodexUpdate.WslFmt", runtimeVersion ?? "—", windowsVersion);
+    }
+
+    private void ClearCodexWslNotice() => _viewModel.ClearCodexWslNotice();
 
     /// <summary>
     /// The help menu of the header "?" button: diagnostics, the logs folder, about. Built on
@@ -2425,15 +2438,37 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private string? _codexUpdateInstalledVersion;
     private string? _codexUpdateOfferedVersion;
 
-    /// <summary>The Codex brand dot on the Codex update button.</summary>
-    public Visibility CodexUpdateBadgeVisibility =>
-        _codexUpdateInstalledVersion is null ? Visibility.Collapsed : Visibility.Visible;
+    private string? _codexWslRuntimeVersion;
 
-    public string? CodexUpdateBadgeToolTip => _codexUpdateInstalledVersion is null
-        ? null
-        : _codexUpdateOfferedVersion is null
-            ? Loc.F("Main.CodexUpdate.AvailableFmt", _codexUpdateInstalledVersion)
-            : Loc.F("Main.CodexUpdate.AvailableVersionFmt", _codexUpdateInstalledVersion, _codexUpdateOfferedVersion);
+    private string? _codexWslWindowsVersion;
+
+    /// <summary>The Codex brand dot on the Codex update button: a Store update or a stale WSL runtime.</summary>
+    public Visibility CodexUpdateBadgeVisibility =>
+        _codexUpdateInstalledVersion is null && _codexWslRuntimeVersion is null
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+
+    public string? CodexUpdateBadgeToolTip
+    {
+        get
+        {
+            var store = _codexUpdateInstalledVersion is null
+                ? null
+                : _codexUpdateOfferedVersion is null
+                    ? Loc.F("Main.CodexUpdate.AvailableFmt", _codexUpdateInstalledVersion)
+                    : Loc.F("Main.CodexUpdate.AvailableVersionFmt", _codexUpdateInstalledVersion, _codexUpdateOfferedVersion);
+            var wsl = _codexWslRuntimeVersion is null
+                ? null
+                : Loc.F("Main.CodexUpdate.WslFmt", _codexWslRuntimeVersion, _codexWslWindowsVersion ?? "");
+            return (store, wsl) switch
+            {
+                (null, null) => null,
+                (not null, null) => store,
+                (null, not null) => wsl,
+                _ => $"{store}\n{wsl}",
+            };
+        }
+    }
 
     public void SetCodexUpdateNotice(string installedVersion, string? offeredVersion)
     {
@@ -2447,6 +2482,22 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         _codexUpdateInstalledVersion = null;
         _codexUpdateOfferedVersion = null;
+        OnPropertyChanged(nameof(CodexUpdateBadgeVisibility));
+        OnPropertyChanged(nameof(CodexUpdateBadgeToolTip));
+    }
+
+    public void SetCodexWslNotice(string? runtimeVersion, string windowsVersion)
+    {
+        _codexWslRuntimeVersion = runtimeVersion ?? "—";
+        _codexWslWindowsVersion = windowsVersion;
+        OnPropertyChanged(nameof(CodexUpdateBadgeVisibility));
+        OnPropertyChanged(nameof(CodexUpdateBadgeToolTip));
+    }
+
+    public void ClearCodexWslNotice()
+    {
+        _codexWslRuntimeVersion = null;
+        _codexWslWindowsVersion = null;
         OnPropertyChanged(nameof(CodexUpdateBadgeVisibility));
         OnPropertyChanged(nameof(CodexUpdateBadgeToolTip));
     }

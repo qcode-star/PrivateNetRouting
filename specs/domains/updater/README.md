@@ -12,6 +12,7 @@ activity marker fresh so idle auto-stop never kills the chain under it.
 
 - `src/PrivateNetRouting.Core/Updater/ClaudeUpdater.cs` — the MSIX orchestrator (detail: [Claude MSIX update](claude-msix.md))
 - `src/PrivateNetRouting.Core/Updater/CodexUpdater.cs` — the Store orchestrator (detail: [Codex Store update](codex-store.md))
+- `src/PrivateNetRouting.Core/Updater/CodexWslUpdater.cs` — the distro Linux CLI (detail: [Codex WSL runtime](codex-wsl-runtime.md))
 - `src/PrivateNetRouting.Core/Updater/ClaudeProcessSource.cs` — running-Claude handles for the close step (shared)
 - `src/PrivateNetRouting.Core/Updater/PowerShellAppxPackageSource.cs` — `Get-AppxPackage`/`Add-AppxPackage` wrapper
 
@@ -33,6 +34,8 @@ check offered vs installed
   -> up to date?          -> UpToDate (nothing closed, nothing kept)
   -> (Claude) find URL -> chain -> download -> verify -> install
   -> (Codex) Store check -> close -> Store update -> poll
+  -> (Codex WSL) Windows CLI version vs the distro runtime -> download through the proxy
+       -> unpack -> install into every stale running distro
   -> re-read installed version:
        reached the offered version -> Installed
        unchanged                   -> NoChange  (CLI exits non-zero)
@@ -54,6 +57,8 @@ close entirely (Claude: no `-ForceApplicationShutdown`, an in-use install fails 
   `--keep-file`; a user-pointed file (`--install-from`) is never deleted.
 - The app being updated is closed by the shared close contract
   ([Running app](../launchers/running-app.md)) before any install.
+- The Codex WSL runtime matches the Windows CLI bundled with the app package; only running
+  configured distros are touched, and a check never starts a distro or raises the chain.
 
 ## Configuration
 
@@ -67,6 +72,9 @@ close entirely (Claude: no `-ForceApplicationShutdown`, an in-use install fails 
 | `codex.update.storeProductId` | public Store id | catalog key |
 | `codex.update.updateVersionUrl` | OpenAI's version manifest | empty = no offered version |
 | `codex.update.updateTimeoutSeconds` | 1800 | hard limit of one Store update |
+| `codex.wsl.enabled` / `windowsCliPath` / `releaseBaseUrl` | on / app CLI / vendor CDN | the distro runtime half |
+| `codex.wsl.runtimeRoot` / `cacheDir` / `timeoutSeconds` | app's cache / local cache / 1800 | install target and bounds |
+| `wsl.distros` | empty | distros the app works with (shared with the guard) |
 | `closeWaitSeconds` / `killSettleSeconds` | 25 / 3 | the shared close |
 
 ## Extension Points
@@ -80,5 +88,6 @@ close entirely (Claude: no `-ForceApplicationShutdown`, an in-use install fails 
 
 - [Claude MSIX update](claude-msix.md) — URL finders, downloader, verification, flags
 - [Codex Store update](codex-store.md) — the Store flow and version manifest
+- [Codex WSL runtime](codex-wsl-runtime.md) — the Linux CLI inside the distros
 - [Chain](../chain/README.md) — the `Chain` phase of the Claude run
 - [Activity marker](../activity-marker.md) — kept fresh during downloads

@@ -1,0 +1,379 @@
+using System.Formats.Tar;
+using System.IO.Compression;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using PrivateNetRouting.Core.Chain;
+using PrivateNetRouting.Core.Configuration;
+using PrivateNetRouting.Core.Logging;
+using PrivateNetRouting.Core.Updater;
+using PrivateNetRouting.Core.Watchdog;
+
+namespace PrivateNetRouting.Tests;
+
+/// <summary>The Codex Linux CLI inside WSL: version probes, the release manifest, the package
+/// unpack and the distro install.</summary>
+public class CodexWslTests : IDisposable
+{
+    private static readonly string Target = "x86_64-unknown-linux-musl";
+
+    private readonly string _logPath = Path.Combine(Path.GetTempPath(), $"pnr-codex-wsl-{Guid.NewGuid():N}.log");
+    private readonly string _cacheDir = Path.Combine(Path.GetTempPath(), $"pnr-codex-wsl-cache-{Guid.NewGuid():N}");
+    private readonly FileLog _log;
+
+    public CodexWslTests()
+    {
+        _log = new FileLog(_logPath);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_cacheDir))
+            {
+                Directory.Delete(_cacheDir, recursive: true);
+            }
+        }
+        catch (IOException)
+        {
+            // the test temp directory is best effort
+        }
+    }
+
+    // --- parsing ---
+
+    [Theory]
+    [InlineData("codex-cli 0.177.1", "0.177.1")]
+    [InlineData("codex-cli 0.171.0-alpha.13.2\n", "0.171.0-alpha.13.2")]
+    [InlineData("warning: something\ncodex-cli 0.177.1\n", "0.177.1")]
+    [InlineData("0.177.1", "0.177.1")]
+    [InlineData("PNR-NOCODEX", null)]
+    [InlineData("", null)]
+    public void CliBannerParsed(string output, string? expected)
+    {
+        Assert.Equal(expected, CodexWslUpdater.ParseVersion(output));
+    }
+
+    [Theory]
+    [InlineData("x86_64", "x86_64-unknown-linux-musl")]
+    [InlineData("amd64", "x86_64-unknown-linux-musl")]
+    [InlineData("aarch64", "aarch64-unknown-linux-musl")]
+    [InlineData("arm64", "aarch64-unknown-linux-musl")]
+    [InlineData("riscv64", null)]
+    public void ArchitecturesMapToReleaseTargets(string arch, string? expected)
+    {
+        Assert.Equal(expected, CodexWslUpdater.TargetForArch(arch));
+    }
+
+    [Fact]
+    public void ReleaseManifestDigestNeedsTheTagAndTheAsset()
+    {
+        const string file = "codex-package-x86_64-unknown-linux-musl.tar.gz";
+        var json = ManifestJson("0.177.1", file, "abc123");
+
+        Assert.Equal("abc123", CodexWslUpdater.FindPackageDigest(json, "0.177.1", file));
+        // a manifest of another version (a misdirected release page) is not trusted
+        Assert.Null(CodexWslUpdater.FindPackageDigest(json, "0.178.0", file));
+        Assert.Null(CodexWslUpdater.FindPackageDigest(json, "0.177.1", "codex-package-aarch64-unknown-linux-musl.tar.gz"));
+    }
+
+    /// <summary>The distro script must survive a CRLF checkout: bash dies on a CR while wsl.exe
+    /// still reports success.</summary>
+    [Fact]
+    public void InstallScriptIsLfOnlyAndSwitchesCurrent()
+    {
+        var script = CodexWslUpdater.BuildInstallScript(
+            ".local/share/codex/desktop-cli/public",
+            @"C:\Temp\pnr stage\it's here",
+            "runtime-00000000-0000-0000-0000-000000000000");
+
+        Assert.DoesNotContain('\r', script);
+        Assert.Contains("wslpath -u 'C:\\Temp\\pnr stage\\it'\\''s here'", script);
+        Assert.Contains("root=\"$HOME/.local/share/codex/desktop-cli/public\"", script);
+        Assert.Contains("/runtime-00000000-0000-0000-0000-000000000000", script);
+        Assert.Contains("mv -Tf -- \"$install_dir/current\" \"$root/current\"", script);
+        Assert.Contains("chmod 755", script);
+        Assert.Contains("printf 'PNR-OK %s\\n'", script);
+    }
+
+    // --- update ---
+
+    [Fact]
+    public async Task UpdateInstallsTheWindowsCliVersionIntoTheRunningDistro()
+    {
+        var package = BuildPackage("0.177.1", Target);
+        var http = new HttpClient(new ReleaseHandler(package, "0.177.1", Target));
+        var wsl = new FakeWsl { DistroVersion = "0.171.0-alpha.13.2" };
+        var updater = CreateUpdater(http, wsl, windowsVersion: "0.177.1");
+
+        var progress = new SyncProgress<UpdateProgress>();
+        var result = await updater.UpdateAsync(progress, chainProgress: null, CancellationToken.None);
+
+        Assert.Equal("0.177.1", result.WindowsVersion);
+        var after = Assert.Single(result.After);
+        Assert.Equal("0.177.1", after.Version);
+        Assert.True(after.Matches(result.WindowsVersion));
+        // the install script ran once, with the package stage converted through /mnt
+        var script = Assert.Single(wsl.InstallScripts);
+        Assert.Contains("cp -- \"$stage/bin/codex\" \"$install_dir/codex\"", script);
+        Assert.Contains(progress.Items, p => p.Phase == UpdatePhase.Download);
+        Assert.Contains(progress.Items, p => p.Phase == UpdatePhase.Install);
+        Assert.True(File.Exists(Path.Combine(_cacheDir, "0.177.1", $"codex-package-{Target}.tar.gz")));
+    }
+
+    [Fact]
+    public async Task UpdateIsANoOpWhenTheRuntimesMatch()
+    {
+        var package = BuildPackage("0.177.1", Target);
+        var http = new HttpClient(new ReleaseHandler(package, "0.177.1", Target));
+        var wsl = new FakeWsl { DistroVersion = "0.177.1" };
+        var updater = CreateUpdater(http, wsl, windowsVersion: "0.177.1");
+
+        var result = await updater.UpdateAsync(null, chainProgress: null, CancellationToken.None);
+
+        Assert.Empty(wsl.InstallScripts);
+        Assert.Single(result.After);
+        Assert.True(result.After[0].Matches(result.WindowsVersion));
+    }
+
+    [Fact]
+    public async Task UpdateRefusesWhenNoConfiguredDistroIsRunning()
+    {
+        var package = BuildPackage("0.177.1", Target);
+        var http = new HttpClient(new ReleaseHandler(package, "0.177.1", Target));
+        var wsl = new FakeWsl { Running = "" };
+        var updater = CreateUpdater(http, wsl, windowsVersion: "0.177.1");
+
+        var ex = await Assert.ThrowsAsync<IOException>(() =>
+            updater.UpdateAsync(null, chainProgress: null, CancellationToken.None));
+
+        Assert.Contains("no configured WSL distro is running", ex.Message);
+    }
+
+    [Fact]
+    public async Task WindowsCliWithoutVersionFailsTheStatus()
+    {
+        var package = BuildPackage("0.177.1", Target);
+        var http = new HttpClient(new ReleaseHandler(package, "0.177.1", Target));
+        var wsl = new FakeWsl();
+        var updater = CreateUpdater(http, wsl, windowsVersion: null);
+
+        var status = await updater.CheckAsync(CancellationToken.None);
+
+        Assert.Null(status.WindowsVersion);
+        Assert.False(status.NeedsUpdate);
+        Assert.NotNull(status.Detail);
+    }
+
+    [Fact]
+    public async Task StatusLabelsStoppedDistrosAndCountsOnlyRunningOnes()
+    {
+        var package = BuildPackage("0.177.1", Target);
+        var http = new HttpClient(new ReleaseHandler(package, "0.177.1", Target));
+        var wsl = new FakeWsl { Running = "debian-12\n" };
+        var config = CreateConfig();
+        config.Wsl.Distros.Add(new WslDistroConfig { Name = "other", User = "test" });
+        var updater = new CodexWslUpdater(
+            config,
+            new FakeAppxSource { Installed = Package() },
+            new FakeWindowsCli("0.177.1"),
+            wsl,
+            http,
+            new FakeChain(),
+            _ => Task.FromResult(true),
+            _log);
+
+        var status = await updater.CheckAsync(CancellationToken.None);
+
+        Assert.True(status.NeedsUpdate); // the running debian-12 is not provisioned
+        var stopped = status.Distros.Single(d => d.Distro == "other");
+        Assert.False(stopped.Running);
+        Assert.True(status.Distros.Single(d => d.Distro == "debian-12").Running);
+    }
+
+    [Fact]
+    public async Task StatusWithoutThePackageReportsTheReason()
+    {
+        var http = new HttpClient(new ReleaseHandler([], "0.177.1", Target));
+        var updater = new CodexWslUpdater(
+            CreateConfig(),
+            new FakeAppxSource(),
+            new FakeWindowsCli("0.177.1"),
+            new FakeWsl(),
+            http,
+            new FakeChain(),
+            _ => Task.FromResult(true),
+            _log);
+
+        var status = await updater.CheckAsync(CancellationToken.None);
+
+        Assert.Null(status.WindowsVersion);
+        Assert.Contains("not installed", status.Detail);
+    }
+
+    // --- helpers ---
+
+    private CodexWslUpdater CreateUpdater(HttpClient http, FakeWsl wsl, string? windowsVersion) =>
+        new(
+            CreateConfig(),
+            new FakeAppxSource { Installed = Package() },
+            new FakeWindowsCli(windowsVersion),
+            wsl,
+            http,
+            new FakeChain(),
+            _ => Task.FromResult(true),
+            _log);
+
+    private AppConfig CreateConfig()
+    {
+        var config = new AppConfig();
+        config.Codex.PackageName = "OpenAI.Codex";
+        config.Codex.Wsl.ReleaseBaseUrl = "https://releases.example/codex";
+        config.Codex.Wsl.CacheDir = _cacheDir;
+        config.Wsl.Distros = [new WslDistroConfig { Name = "debian-12", User = "test" }];
+        return config;
+    }
+
+    private static InstalledPackage Package() =>
+        new("OpenAI.Codex", "26.1209.2770.0", "CN=OpenAI", @"C:\Program Files\WindowsApps\OpenAI.Codex", "OpenAI.Codex_2p2nqsd0c76g0");
+
+    private static string ManifestJson(string version, string asset, string sha256) =>
+        JsonSerializer.Serialize(new
+        {
+            tag_name = $"rust-v{version}",
+            assets = new[] { new { name = asset, digest = $"sha256:{sha256}" } },
+        });
+
+    private static byte[] BuildPackage(string version, string target)
+    {
+        using var memory = new MemoryStream();
+        using (var gzip = new GZipStream(memory, CompressionLevel.Fastest, leaveOpen: true))
+        using (var tar = new TarWriter(gzip, TarEntryFormat.Pax, leaveOpen: true))
+        {
+            void Add(string name, string text)
+            {
+                var entry = new PaxTarEntry(TarEntryType.RegularFile, name)
+                {
+                    DataStream = new MemoryStream(Encoding.UTF8.GetBytes(text)),
+                };
+                tar.WriteEntry(entry);
+            }
+
+            Add("bin/codex", $"#!/bin/sh\necho codex-cli {version}\n");
+            Add("bin/codex-code-mode-host", "host");
+            Add("bin/codex-exec-server", "server");
+            Add("codex-resources/bwrap", "bwrap");
+            Add("codex-path/rg", "rg");
+            Add("codex-package.json", JsonSerializer.Serialize(new { version, target }));
+        }
+
+        return memory.ToArray();
+    }
+
+    private static string Sha256(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
+
+    private sealed class SyncProgress<T> : IProgress<T>
+    {
+        public List<T> Items { get; } = [];
+
+        public void Report(T value) => Items.Add(value);
+    }
+
+    private sealed class FakeWindowsCli(string? version) : IWindowsCodexCli
+    {
+        public Task<string?> ReadVersionAsync(InstalledPackage package, CancellationToken ct) =>
+            Task.FromResult(version);
+    }
+
+    private sealed class FakeAppxSource : IAppxPackageSource
+    {
+        public InstalledPackage? Installed { get; set; }
+
+        public Task<InstalledPackage?> GetInstalledAsync(string packageName, CancellationToken ct) =>
+            Task.FromResult(Installed);
+
+        public Task AddPackageAsync(string packageFile, bool forceApplicationShutdown, CancellationToken ct) =>
+            Task.CompletedTask;
+    }
+
+    /// <summary>The distro side: the distro list, the version probes, uname and the install script.
+    /// The probe answers with the target version once the install script has run.</summary>
+    private sealed class FakeWsl : IWslProcessRunner
+    {
+        public string Running { get; set; } = "debian-12\n";
+
+        public string DistroVersion { get; set; } = "0.171.0";
+
+        public List<string> InstallScripts { get; } = [];
+
+        private bool _installed;
+
+        public Task<string> RunAsync(
+            IReadOnlyList<string> arguments,
+            string? standardInput,
+            Encoding outputEncoding,
+            CancellationToken ct)
+        {
+            if (arguments.Count > 0 && arguments[0] == "--list")
+            {
+                return Task.FromResult(Running);
+            }
+
+            var script = standardInput ?? "";
+            if (script.Contains("uname -m", StringComparison.Ordinal))
+            {
+                return Task.FromResult("x86_64\n");
+            }
+
+            if (script.Contains("PNR-NOCODEX", StringComparison.Ordinal))
+            {
+                return Task.FromResult(_installed
+                    ? "codex-cli 0.177.1\n"
+                    : $"codex-cli {DistroVersion}\n");
+            }
+
+            InstallScripts.Add(script);
+            _installed = true;
+            return Task.FromResult("PNR-OK codex-cli 0.177.1\n");
+        }
+    }
+
+    private sealed class FakeChain : IChainSupervisor
+    {
+        public Task<ChainState> GetStateAsync(CancellationToken ct) => Task.FromResult(new ChainState(
+            DaemonHttpListening: true, DaemonProcessAlive: true, KeeperRunning: true,
+            BackendState: "Running", ProxyRunning: true, ProxyHealthy: true));
+
+        public Task EnsureRunningAsync(IProgress<ChainStep>? progress, CancellationToken ct) => Task.CompletedTask;
+
+        public Task StopAsync(IProgress<ChainStep>? progress, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class ReleaseHandler(byte[] package, string version, string target) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri?.AbsolutePath ?? "";
+            var fileName = $"codex-package-{target}.tar.gz";
+            if (path.EndsWith("/release.json", StringComparison.Ordinal))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(ManifestJson(version, fileName, Sha256(package))),
+                });
+            }
+
+            if (path.EndsWith("/" + fileName, StringComparison.Ordinal))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(package),
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+    }
+}

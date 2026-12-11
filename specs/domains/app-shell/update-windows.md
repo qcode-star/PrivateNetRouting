@@ -9,7 +9,7 @@ dot sync, and the 30 s auto-close after a real installation.
 ## Key Files
 
 - `src/PrivateNetRouting.App/UpdateWindow.xaml` + `src/PrivateNetRouting.App/UpdateWindow.xaml.cs` — the Claude MSIX window (4-step rail)
-- `src/PrivateNetRouting.App/CodexUpdateWindow.xaml` + `src/PrivateNetRouting.App/CodexUpdateWindow.xaml.cs` — the Codex Store window (3-step rail)
+- `src/PrivateNetRouting.App/CodexUpdateWindow.xaml` + `src/PrivateNetRouting.App/CodexUpdateWindow.xaml.cs` — the Codex Store window (3-step rail + the WSL runtime step)
 - `src/PrivateNetRouting.App/StepRail.cs` — `StepRailRow.Apply(ChainStepStatus, detail)` marker vocabulary
 - `src/PrivateNetRouting.App/FormattedRuns.cs` — padded mono runs for detail/countdown lines
 
@@ -29,14 +29,22 @@ cancels the Store item); "Close" is disabled during Install and refused there
 adds a pre-install pause when Claude is running (`Install now`/`Defer`; Stop = defer) and the
 no-address path (manual URL panel + one offer to raise the chain).
 
+**WSL runtime step** (Codex only): the window checks the distro runtime with the Store catalog
+(read-only, no chain, no distro started). After an up-to-date Store or a finished install a
+stale runtime is offered (Yes/No, the versions named; the chain is raised by the core if the
+proxy is down), the download drives the same bar and the detail line while the Store rail
+stays as it is, and a success clears the WSL half of the badge. A refusal or a failure is a
+hint — the Store result stays.
+
 **NoChange**: the install step turns Failed with the `NoChange` detail and the version warning;
 the run finishes "failed"; the update dot **stays**.
 
 **Update dot sync** (in the main window): the dot clears when the installed version is up to
-date and lights when a concrete offered version exists (Claude) / an update is available
-(Codex); the startup checks and the update windows' finished runs both keep it in sync. An
-update is announced only with a concrete offered version ("no address known" is not "an update
-exists"); the startup announce is an accent dot + a tray balloon.
+date and lights when a concrete offered version exists (Claude) / an update is available or
+the Codex WSL runtime lags the app's CLI (Codex); the startup checks and the update windows'
+finished runs both keep it in sync, the tooltip naming the half (both, joined by a line break,
+when they coincide). An update is announced only with a concrete offered version ("no address
+known" is not "an update exists"); the startup announce is an accent dot + a tray balloon.
 
 **Auto-close**: after a real installation the window closes itself in 30 s with a visible
 countdown (padded seconds via `FormattedRuns`); any interaction — a click outside a button, a
@@ -46,6 +54,8 @@ button press, a key — cancels the countdown and keeps the window open.
 
 - A failed phase marks its step Failed (cross) with the error detail; the run finishes "failed"
   with Retry offered and the window stays open.
+- A failed WSL runtime step is a hint; the Store result (up to date or installed) is not
+  undone and the dot for the WSL half stays.
 - `NoChange` marks the install step failed with the version warning and keeps the update dot.
 - A refused close during Install (`Update.Install.NoClose`) is a message, not a silent no-op.
 - A cancelled run cancels the underlying work (Claude download keeps its resume parts; Codex

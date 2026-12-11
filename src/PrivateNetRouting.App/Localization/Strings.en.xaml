@@ -177,6 +177,7 @@
     <s:String x:Key="Main.Update.Available">A Claude update is available</s:String>
     <s:String x:Key="Main.CodexUpdate.AvailableFmt">Codex: installed {0}, an update is available (Microsoft Store)</s:String>
     <s:String x:Key="Main.CodexUpdate.AvailableVersionFmt">Codex update available: {0} → {1}</s:String>
+    <s:String x:Key="Main.CodexUpdate.WslFmt">Codex WSL runtime {0} → {1} (update from Update Codex)</s:String>
 
     <!-- Guards: direct access control (local ban, egress policy, settings.json env, WSL config) -->
     <s:String x:Key="Main.Guard">Guards: direct access control</s:String>
@@ -331,6 +332,14 @@
     <s:String x:Key="CodexUpdate.Install.NoChangeFmt">Not updated: {0} → {1} — the version did not change.</s:String>
     <s:String x:Key="CodexUpdate.Launch.Done">Codex launched.</s:String>
     <s:String x:Key="CodexUpdate.Button.LaunchCodex">Launch Codex</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.ConfirmFmt">The Codex runtime in WSL is older than the app's: {0} (the app carries {1}). Update it now? The chain is raised if the proxy is down.</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.RunningFmt">Updating the WSL runtime to {0}…</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.Chain">raising the chain for the download</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.DownloadFmt">WSL runtime package: {0} of {1}</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.InstallFmt">installing the WSL runtime {0}</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.DoneFmt">WSL runtime updated to {0} — new WSL sessions use it.</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.Skipped">WSL runtime update skipped — the Store part is done.</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.FailedFmt">WSL runtime: {0}</s:String>
 
     <!-- Settings -->
     <s:String x:Key="Main.Language">Language</s:String>

@@ -176,6 +176,7 @@
     <s:String x:Key="Main.Update.AvailableFmt">Доступно обновление Claude: {0} → {1}</s:String>
     <s:String x:Key="Main.CodexUpdate.AvailableFmt">Codex: установлен {0}, доступно обновление (Microsoft Store)</s:String>
     <s:String x:Key="Main.CodexUpdate.AvailableVersionFmt">Доступно обновление Codex: {0} → {1}</s:String>
+    <s:String x:Key="Main.CodexUpdate.WslFmt">Ядро Codex в WSL: {0} → {1} (обновить через Update Codex)</s:String>
     <s:String x:Key="Main.Update.Available">Доступно обновление Claude</s:String>
 
     <!-- Guards: direct access control (local ban, egress policy, settings.json env, WSL config) -->
@@ -331,6 +332,14 @@
     <s:String x:Key="CodexUpdate.Install.NoChangeFmt">Не обновлено: {0} → {1} — версия не изменилась.</s:String>
     <s:String x:Key="CodexUpdate.Launch.Done">Codex запущен.</s:String>
     <s:String x:Key="CodexUpdate.Button.LaunchCodex">Запустить Codex</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.ConfirmFmt">Ядро Codex в WSL отстаёт от приложения: {0} (в приложении {1}). Обновить сейчас? При необходимости поднимется цепочка.</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.RunningFmt">Обновляю ядро в WSL до {0}…</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.Chain">поднимаю цепочку для скачивания</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.DownloadFmt">Пакет ядра WSL: {0} из {1}</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.InstallFmt">устанавливаю ядро WSL {0}</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.DoneFmt">Ядро в WSL обновлено до {0} — новые сессии WSL его используют.</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.Skipped">Обновление ядра в WSL пропущено — часть Store выполнена.</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.FailedFmt">Ядро в WSL: {0}</s:String>
 
     <!-- Settings -->
     <s:String x:Key="Main.Language">Язык</s:String>

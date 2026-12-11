@@ -1,0 +1,700 @@
+using System.Diagnostics;
+using System.Formats.Tar;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using PrivateNetRouting.Core.Chain;
+using PrivateNetRouting.Core.Configuration;
+using PrivateNetRouting.Core.Guard;
+using PrivateNetRouting.Core.Logging;
+using PrivateNetRouting.Core.Watchdog;
+
+namespace PrivateNetRouting.Core.Updater;
+
+/// <summary>One configured distro's WSL runtime: the version it reports and whether the distro
+/// is running (a stopped distro is never started just to be checked).</summary>
+public sealed record CodexWslDistroStatus(string Distro, string? Version, bool Running, string? Detail = null)
+{
+    /// <summary>Whether the runtime is the version of the Windows CLI the app carries.</summary>
+    public bool Matches(string? windowsVersion) =>
+        Version is not null && windowsVersion is not null
+        && string.Equals(Version, windowsVersion, StringComparison.Ordinal);
+}
+
+/// <summary>
+/// The WSL side of the Codex app: the Windows CLI version (the target of the distro runtime) and
+/// every configured distro's runtime version. A running distro whose runtime differs — or is
+/// missing — needs the update; a stopped distro is reported as such, never started.
+/// </summary>
+public sealed record CodexWslStatus(
+    string? WindowsVersion,
+    IReadOnlyList<CodexWslDistroStatus> Distros,
+    string? Detail = null)
+{
+    /// <summary>Some running configured distro runs a runtime other than the Windows CLI's (missing included).</summary>
+    public bool NeedsUpdate =>
+        WindowsVersion is not null && Distros.Any(d => d.Running && !d.Matches(WindowsVersion));
+
+    public IReadOnlyList<CodexWslDistroStatus> StaleRunning =>
+        WindowsVersion is null
+            ? []
+            : Distros.Where(d => d.Running && !d.Matches(WindowsVersion)).ToList();
+}
+
+/// <summary>What the update left behind: the target version and the distro states before and after.</summary>
+public sealed record CodexWslUpdateResult(
+    string WindowsVersion,
+    IReadOnlyList<CodexWslDistroStatus> Before,
+    IReadOnlyList<CodexWslDistroStatus> After);
+
+/// <summary>
+/// The Windows CLI bundled with the installed app package — its `--version` is the version the
+/// distro runtime must match (the app package version itself is a different numbering).
+/// </summary>
+public interface IWindowsCodexCli
+{
+    Task<string?> ReadVersionAsync(InstalledPackage package, CancellationToken ct);
+}
+
+/// <summary>Runs `&lt;InstallLocation&gt;\&lt;codex.wsl.windowsCliPath&gt; --version`, bounded.</summary>
+public sealed class WindowsCodexCli(CodexWslConfig config) : IWindowsCodexCli
+{
+    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(10);
+
+    public async Task<string?> ReadVersionAsync(InstalledPackage package, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(package.InstallLocation))
+        {
+            return null;
+        }
+
+        var executable = Path.Combine(package.InstallLocation, config.WindowsCliPath);
+        if (!File.Exists(executable))
+        {
+            return null;
+        }
+
+        var info = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        info.ArgumentList.Add("--version");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(ProbeTimeout);
+        using var process = Process.Start(info);
+        if (process is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var stdoutTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            var stderrTask = process.StandardError.ReadToEndAsync(timeout.Token);
+            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            var stdout = await stdoutTask.ConfigureAwait(false);
+            var stderr = await stderrTask.ConfigureAwait(false);
+            return CodexWslUpdater.ParseVersion(stdout) ?? CodexWslUpdater.ParseVersion(stderr);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // already gone
+            }
+
+            return null;
+        }
+    }
+}
+
+/// <summary>
+/// Keeps the Codex Linux CLI inside the WSL distros in step with the Windows CLI bundled with the
+/// desktop app. The desktop app provisions that runtime once and never refreshes it, while the
+/// model catalog the CLI receives is gated by its version — a stale runtime misses new models
+/// (the desktop app's own provisioning is not triggerable, so the application does it): the Linux
+/// package is downloaded from OpenAI's release CDN through the application proxy (the host is
+/// under the direct-access ban), verified against the release manifest, unpacked and installed
+/// with the same layout into a fresh runtime directory whose `current` symlink is then switched.
+/// </summary>
+public sealed class CodexWslUpdater(
+    AppConfig config,
+    IAppxPackageSource appx,
+    IWindowsCodexCli windowsCli,
+    IWslProcessRunner wsl,
+    HttpClient http,
+    IChainSupervisor chain,
+    Func<CancellationToken, Task<bool>> healthCheck,
+    FileLog log)
+{
+    /// <summary>The release manifest is small; a slow one is a failure, not a download to wait out.</summary>
+    private static readonly TimeSpan ManifestTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>The archive entries the distro runtime consists of (the app's layout).</summary>
+    private static readonly string[] NeededEntries =
+    [
+        "bin/codex",
+        "bin/codex-code-mode-host",
+        "bin/codex-exec-server",
+        "codex-resources/bwrap",
+        "codex-path/rg",
+        "codex-package.json",
+    ];
+
+    /// <summary>Whether the feature is turned on and has distros to work with.</summary>
+    public bool IsConfigured =>
+        config.Codex.Enabled && config.Codex.Wsl.Enabled && config.Wsl.Distros.Count > 0;
+
+    /// <summary>Codex WSL runtime log.</summary>
+    public FileLog Log => log;
+
+    /// <summary>Reads the Windows CLI version and every configured distro's runtime version.</summary>
+    public async Task<CodexWslStatus> CheckAsync(CancellationToken ct)
+    {
+        var package = await appx.GetInstalledAsync(config.Codex.PackageName, ct).ConfigureAwait(false);
+        if (package is null)
+        {
+            return new CodexWslStatus(null, [], "the Codex desktop app is not installed");
+        }
+
+        var windowsVersion = await windowsCli.ReadVersionAsync(package, ct).ConfigureAwait(false);
+        if (windowsVersion is null)
+        {
+            return new CodexWslStatus(null, [], "cannot read the CLI version from the installed app package");
+        }
+
+        var running = await RunningDistrosAsync(ct).ConfigureAwait(false);
+        var distros = new List<CodexWslDistroStatus>();
+        foreach (var distro in config.Wsl.Distros)
+        {
+            if (!running.Contains(distro.Name))
+            {
+                distros.Add(new CodexWslDistroStatus(distro.Name, null, Running: false));
+                continue;
+            }
+
+            try
+            {
+                distros.Add(new CodexWslDistroStatus(
+                    distro.Name,
+                    await ReadRuntimeVersionAsync(distro, ct).ConfigureAwait(false),
+                    Running: true));
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                distros.Add(new CodexWslDistroStatus(distro.Name, null, Running: true, ex.Message));
+            }
+        }
+
+        return new CodexWslStatus(windowsVersion, distros);
+    }
+
+    /// <summary>
+    /// Brings the distro runtimes to the Windows CLI version: the chain is raised when the proxy
+    /// is down, the Linux package of the matching target is downloaded through it (verified
+    /// against the release manifest) and installed into every stale running distro. Distros that
+    /// are not running are left alone — the caller can start WSL and try again.
+    /// </summary>
+    public async Task<CodexWslUpdateResult> UpdateAsync(
+        IProgress<UpdateProgress>? progress,
+        IProgress<ChainStep>? chainProgress,
+        CancellationToken ct,
+        string? onlyDistro = null)
+    {
+        if (!IsConfigured)
+        {
+            throw new InvalidOperationException(
+                "the Codex WSL runtime is not configured (codex.enabled / codex.wsl.enabled / wsl.distros)");
+        }
+
+        progress?.Report(new UpdateProgress(UpdatePhase.Check, 0, 0, "checking the WSL Codex runtime"));
+        var before = await CheckAsync(ct).ConfigureAwait(false);
+        if (before.WindowsVersion is null)
+        {
+            throw new IOException(before.Detail ?? "cannot determine the Windows Codex CLI version");
+        }
+
+        var selected = before.Distros
+            .Where(d => d.Running
+                && (onlyDistro is null
+                    || string.Equals(d.Distro, onlyDistro, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        if (selected.Count == 0)
+        {
+            throw new IOException(onlyDistro is null
+                ? "no configured WSL distro is running — start the distro (or open a WSL project in Codex) and try again"
+                : $"the distro {onlyDistro} is not running or not configured");
+        }
+
+        var stale = selected.Where(d => !d.Matches(before.WindowsVersion)).ToList();
+        if (stale.Count == 0)
+        {
+            progress?.Report(new UpdateProgress(
+                UpdatePhase.Done, 0, 0, $"the WSL runtime is up to date ({before.WindowsVersion})"));
+            return new CodexWslUpdateResult(before.WindowsVersion, before.Distros, before.Distros);
+        }
+
+        await EnsureChainAsync(chainProgress, progress, ct).ConfigureAwait(false);
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, config.Codex.Wsl.TimeoutSeconds)));
+        try
+        {
+            var byTarget = new Dictionary<string, List<WslDistroConfig>>(StringComparer.Ordinal);
+            foreach (var status in stale)
+            {
+                var distro = config.Wsl.Distros.First(d =>
+                    string.Equals(d.Name, status.Distro, StringComparison.OrdinalIgnoreCase));
+                var target = await ReadTargetAsync(distro, timeout.Token).ConfigureAwait(false)
+                    ?? throw new IOException($"unsupported architecture in the distro {distro.Name}");
+                if (!byTarget.TryGetValue(target, out var list))
+                {
+                    byTarget[target] = list = [];
+                }
+
+                list.Add(distro);
+            }
+
+            foreach (var (target, distros) in byTarget)
+            {
+                var package = await EnsurePackageAsync(before.WindowsVersion, target, progress, timeout.Token)
+                    .ConfigureAwait(false);
+                var stage = await ExtractAsync(package, before.WindowsVersion, target, timeout.Token).ConfigureAwait(false);
+                try
+                {
+                    foreach (var distro in distros)
+                    {
+                        await InstallAsync(distro, stage, before.WindowsVersion, progress, timeout.Token).ConfigureAwait(false);
+                    }
+                }
+                finally
+                {
+                    DeleteQuietly(stage);
+                }
+            }
+
+            var after = await CheckAsync(timeout.Token).ConfigureAwait(false);
+            foreach (var status in after.Distros.Where(d => stale.Any(s =>
+                         string.Equals(s.Distro, d.Distro, StringComparison.OrdinalIgnoreCase))))
+            {
+                if (!status.Matches(before.WindowsVersion))
+                {
+                    throw new IOException(
+                        $"the distro {status.Distro} reports {status.Version ?? "no version"} instead of {before.WindowsVersion}");
+                }
+            }
+
+            progress?.Report(new UpdateProgress(
+                UpdatePhase.Done, 0, 0, $"the WSL runtime is {before.WindowsVersion}"));
+            return new CodexWslUpdateResult(before.WindowsVersion, before.Distros, after.Distros);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new IOException(
+                $"the WSL runtime update did not finish within {config.Codex.Wsl.TimeoutSeconds} s");
+        }
+    }
+
+    /// <summary>Step "Chain": a live CONNECT roundtrip; on failure an idempotent bring-up (UAC possible).</summary>
+    private async Task EnsureChainAsync(
+        IProgress<ChainStep>? chainProgress,
+        IProgress<UpdateProgress>? progress,
+        CancellationToken ct)
+    {
+        if (await healthCheck(ct).ConfigureAwait(false))
+        {
+            log.Info("codex-wsl: chain is alive");
+            progress?.Report(new UpdateProgress(UpdatePhase.Chain, 0, 0, "chain is alive"));
+            return;
+        }
+
+        progress?.Report(new UpdateProgress(UpdatePhase.Chain, 0, 0, "raising the chain"));
+        await chain.EnsureRunningAsync(chainProgress, ct).ConfigureAwait(false);
+        if (!await healthCheck(ct).ConfigureAwait(false))
+        {
+            throw new ChainException("health", new IOException("chain is up but the CONNECT roundtrip still fails"));
+        }
+
+        progress?.Report(new UpdateProgress(UpdatePhase.Chain, 0, 0, "chain is alive"));
+    }
+
+    // --- versions in the distro ---
+
+    private async Task<HashSet<string>> RunningDistrosAsync(CancellationToken ct)
+    {
+        string output;
+        try
+        {
+            output = await wsl.RunAsync(["--list", "--running", "--quiet"], null, Encoding.Unicode, ct)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception)
+        {
+            throw new IOException($"WSL is not available: {ex.Message}");
+        }
+
+        return output.Split('\n')
+            .Select(line => line.Trim().Trim('\0', '\r').TrimStart('*').Trim())
+            .Where(line => line.Length > 0)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The distro runtime version; null — the runtime is not installed.</summary>
+    private async Task<string?> ReadRuntimeVersionAsync(WslDistroConfig distro, CancellationToken ct)
+    {
+        var script = WslConfigGuard.NormalizeLf($$"""
+            set -eu
+            runtime="$HOME/{{DoubleQuote(config.Codex.Wsl.RuntimeRoot.Trim().Trim('/'))}}/current/codex"
+            if [ ! -x "$runtime" ]; then
+                printf '%s\n' PNR-NOCODEX
+                exit 0
+            fi
+            "$runtime" --version
+            """);
+        var output = await wsl.RunAsync(
+            ["-d", distro.Name, "-u", distro.User, "--", "bash", "-s"], script, Encoding.UTF8, ct).ConfigureAwait(false);
+        return output.Contains("PNR-NOCODEX", StringComparison.Ordinal) ? null : ParseVersion(output);
+    }
+
+    /// <summary>The runtime target of the distro (the CPU architecture its package is built for).</summary>
+    private async Task<string?> ReadTargetAsync(WslDistroConfig distro, CancellationToken ct)
+    {
+        var output = await wsl.RunAsync(
+            ["-d", distro.Name, "-u", distro.User, "--", "bash", "-s"], "uname -m\n", Encoding.UTF8, ct)
+            .ConfigureAwait(false);
+        var arch = output.Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.Length > 0);
+        return TargetForArch(arch);
+    }
+
+    // --- download and unpack ---
+
+    private async Task<string> EnsurePackageAsync(
+        string version,
+        string target,
+        IProgress<UpdateProgress>? progress,
+        CancellationToken ct)
+    {
+        var fileName = $"codex-package-{target}.tar.gz";
+        var baseUrl = config.Codex.Wsl.ReleaseBaseUrl.TrimEnd('/');
+        var releaseUrl = $"{baseUrl}/{Uri.EscapeDataString(version)}/release.json";
+
+        string manifest;
+        using (var manifestTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            manifestTimeout.CancelAfter(ManifestTimeout);
+            manifest = await http.GetStringAsync(releaseUrl, manifestTimeout.Token).ConfigureAwait(false);
+        }
+
+        var sha256 = FindPackageDigest(manifest, version, fileName)
+            ?? throw new IOException(
+                $"the release manifest of {version} names no {fileName} (or its tag/digest is wrong)");
+
+        var directory = Path.Combine(config.Codex.Wsl.CacheDir, version);
+        Directory.CreateDirectory(directory);
+        var file = Path.Combine(directory, fileName);
+        if (File.Exists(file) && string.Equals(
+                await Sha256Async(file, ct).ConfigureAwait(false), sha256, StringComparison.OrdinalIgnoreCase))
+        {
+            log.Debug($"codex-wsl: reusing the cached package {file}");
+            return file;
+        }
+
+        var url = $"{baseUrl}/{Uri.EscapeDataString(version)}/{fileName}";
+        log.Info($"codex-wsl: downloading {url}");
+        using var response = await http
+            .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct)
+            .ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        var total = response.Content.Headers.ContentLength ?? 0;
+        var temporary = file + ".part";
+        await using (var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+        await using (var destination = File.Create(temporary))
+        using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+        {
+            var buffer = new byte[81920];
+            long done = 0;
+            var lastReport = DateTimeOffset.MinValue;
+            int read;
+            while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            {
+                await destination.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                hash.AppendData(buffer, 0, read);
+                done += read;
+                if (total > 0 && DateTimeOffset.UtcNow - lastReport >= TimeSpan.FromMilliseconds(250))
+                {
+                    lastReport = DateTimeOffset.UtcNow;
+                    progress?.Report(new UpdateProgress(UpdatePhase.Download, total, done, $"downloading {fileName}"));
+                }
+            }
+
+            var actual = Convert.ToHexStringLower(hash.GetHashAndReset());
+            if (!string.Equals(actual, sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                File.Delete(temporary);
+                throw new IOException($"the downloaded {fileName} does not match its sha256 ({actual} != {sha256})");
+            }
+        }
+
+        File.Move(temporary, file, overwrite: true);
+        progress?.Report(new UpdateProgress(UpdatePhase.Download, total, total, $"downloaded {fileName}"));
+        return file;
+    }
+
+    /// <summary>Unpacks only the runtime entries of the package into a staging directory on the
+    /// Windows filesystem (the distro copies them through /mnt).</summary>
+    private async Task<string> ExtractAsync(string package, string version, string target, CancellationToken ct)
+    {
+        var root = Path.Combine(config.Codex.Wsl.CacheDir, version, $"{target}-stage");
+        if (Directory.Exists(root))
+        {
+            Directory.Delete(root, recursive: true);
+        }
+
+        Directory.CreateDirectory(root);
+        var wanted = new HashSet<string>(NeededEntries, StringComparer.Ordinal);
+        await using (var file = File.OpenRead(package))
+        await using (var gzip = new GZipStream(file, CompressionMode.Decompress))
+        using (var tar = new TarReader(gzip))
+        {
+            TarEntry? entry;
+            while ((entry = await tar.GetNextEntryAsync(cancellationToken: ct).ConfigureAwait(false)) is not null)
+            {
+                var name = entry.Name.Replace('\\', '/').TrimStart('.', '/');
+                if (!wanted.Contains(name)
+                    || entry.EntryType is not (TarEntryType.RegularFile or TarEntryType.V7RegularFile))
+                {
+                    continue;
+                }
+
+                var path = Path.Combine(root, name.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(path) ?? root);
+                await entry.ExtractToFileAsync(path, overwrite: true, cancellationToken: ct).ConfigureAwait(false);
+            }
+        }
+
+        foreach (var name in NeededEntries)
+        {
+            if (!File.Exists(Path.Combine(root, name.Replace('/', Path.DirectorySeparatorChar))))
+            {
+                throw new IOException($"the package {package} has no {name}");
+            }
+        }
+
+        await VerifyPackageJsonAsync(Path.Combine(root, "codex-package.json"), version, target, ct).ConfigureAwait(false);
+        return root;
+    }
+
+    private static async Task VerifyPackageJsonAsync(string path, string version, string target, CancellationToken ct)
+    {
+        var text = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
+        using var document = JsonDocument.Parse(text);
+        var root = document.RootElement;
+        var foundVersion = root.TryGetProperty("version", out var v) ? v.GetString() : null;
+        var foundTarget = root.TryGetProperty("target", out var t) ? t.GetString() : null;
+        if (!string.Equals(foundVersion, version, StringComparison.Ordinal)
+            || !string.Equals(foundTarget, target, StringComparison.Ordinal))
+        {
+            throw new IOException(
+                $"the package describes {foundVersion ?? "?"} / {foundTarget ?? "?"} instead of {version} / {target}");
+        }
+    }
+
+    // --- install into the distro ---
+
+    private async Task InstallAsync(
+        WslDistroConfig distro,
+        string stage,
+        string version,
+        IProgress<UpdateProgress>? progress,
+        CancellationToken ct)
+    {
+        log.Info($"codex-wsl: installing {version} into {distro.Name}");
+        progress?.Report(new UpdateProgress(UpdatePhase.Install, 0, 0, $"installing {version} into {distro.Name}"));
+        var script = BuildInstallScript(
+            config.Codex.Wsl.RuntimeRoot,
+            stage,
+            $"runtime-{Guid.NewGuid():D}");
+        var output = await wsl.RunAsync(
+            ["-d", distro.Name, "-u", distro.User, "--", "bash", "-s"], script, Encoding.UTF8, ct).ConfigureAwait(false);
+        if (!output.Contains("PNR-OK", StringComparison.Ordinal))
+        {
+            throw new IOException($"the WSL runtime install into {distro.Name} failed: {Tail(output)}");
+        }
+
+        var after = await ReadRuntimeVersionAsync(distro, ct).ConfigureAwait(false);
+        if (!string.Equals(after, version, StringComparison.Ordinal))
+        {
+            throw new IOException(
+                $"the installed runtime in {distro.Name} reports {after ?? "no version"} instead of {version}");
+        }
+
+        log.Info($"codex-wsl: {distro.Name} runs {version}");
+    }
+
+    /// <summary>
+    /// The install script the desktop app itself uses: a fresh runtime directory with the five
+    /// files, an atomic `current` switch, and the older runtimes dropped (each is hundreds of MB;
+    /// the previous one is kept as a fallback). LF-only — a distro bash dies on CRLF while wsl.exe
+    /// still exits 0.
+    /// </summary>
+    internal static string BuildInstallScript(string runtimeRoot, string windowsStage, string runtimeName)
+    {
+        var root = DoubleQuote(runtimeRoot.Trim().Trim('/'));
+        var stage = SingleQuote(windowsStage);
+        return WslConfigGuard.NormalizeLf($$"""
+            set -eu
+            umask 077
+            stage=$(wslpath -u {{stage}})
+            root="$HOME/{{root}}"
+            install_dir="$root/{{runtimeName}}"
+            mkdir -p -- "$root"
+            mkdir -m 700 -- "$install_dir"
+            trap 'rm -rf -- "$install_dir"' EXIT
+            mkdir -p -- "$install_dir/codex-resources"
+            cp -- "$stage/bin/codex" "$install_dir/codex"
+            cp -- "$stage/bin/codex-code-mode-host" "$install_dir/codex-code-mode-host"
+            cp -- "$stage/bin/codex-exec-server" "$install_dir/codex-exec-server"
+            cp -- "$stage/codex-resources/bwrap" "$install_dir/codex-resources/bwrap"
+            cp -- "$stage/codex-path/rg" "$install_dir/rg"
+            chmod 755 -- "$install_dir/codex" "$install_dir/codex-code-mode-host" "$install_dir/codex-exec-server" "$install_dir/codex-resources/bwrap" "$install_dir/rg"
+            ln -s -- "$install_dir" "$install_dir/current"
+            mv -Tf -- "$install_dir/current" "$root/current"
+            trap - EXIT
+            ls -1dt -- "$root"/runtime-* 2>/dev/null | tail -n +3 | xargs -r rm -rf --
+            printf 'PNR-OK %s\n' "$("$install_dir/codex" --version)"
+            """);
+    }
+
+    // --- parsing helpers ---
+
+    /// <summary>The version token of a `codex-cli X` banner (or a bare X), null when there is none.</summary>
+    internal static string? ParseVersion(string? output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return null;
+        }
+
+        var lines = output.Split('\n').Select(line => line.Trim().Trim('\0')).ToList();
+        foreach (var line in lines)
+        {
+            var index = line.IndexOf("codex-cli ", StringComparison.OrdinalIgnoreCase);
+            if (index < 0)
+            {
+                continue;
+            }
+
+            var token = line[(index + "codex-cli ".Length)..].Trim().Split(' ', '\t')[0];
+            return LooksLikeVersion(token) ? token : null;
+        }
+
+        foreach (var line in lines)
+        {
+            var token = line.Split(' ', '\t')[0];
+            if (LooksLikeVersion(token))
+            {
+                return token;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool LooksLikeVersion(string token) =>
+        token.Length > 0
+        && char.IsDigit(token[0])
+        && token.Contains('.')
+        && token.All(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_');
+
+    /// <summary>The release target of the distro CPU architecture.</summary>
+    internal static string? TargetForArch(string? arch) => arch?.Trim().ToLowerInvariant() switch
+    {
+        "x86_64" or "amd64" => "x86_64-unknown-linux-musl",
+        "aarch64" or "arm64" => "aarch64-unknown-linux-musl",
+        _ => null,
+    };
+
+    /// <summary>The sha256 of the named asset from a release.json (the tag must name the version).</summary>
+    internal static string? FindPackageDigest(string json, string version, string assetName)
+    {
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        if (!root.TryGetProperty("tag_name", out var tag)
+            || !string.Equals(tag.GetString(), $"rust-v{version}", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        if (!root.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        foreach (var asset in assets.EnumerateArray())
+        {
+            if (!asset.TryGetProperty("name", out var name)
+                || !string.Equals(name.GetString(), assetName, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!asset.TryGetProperty("digest", out var digest))
+            {
+                return null;
+            }
+
+            var text = digest.GetString() ?? "";
+            const string prefix = "sha256:";
+            return text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? text[prefix.Length..] : text;
+        }
+
+        return null;
+    }
+
+    private static async Task<string> Sha256Async(string file, CancellationToken ct)
+    {
+        await using var stream = File.OpenRead(file);
+        return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>A value safe inside a bash double-quoted string (the runtime root comes from the config).</summary>
+    internal static string DoubleQuote(string value) =>
+        value.Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("\"", "\\\"", StringComparison.Ordinal)
+            .Replace("$", "\\$", StringComparison.Ordinal)
+            .Replace("`", "\\`", StringComparison.Ordinal);
+
+    /// <summary>A value safe as a bash single-quoted word.</summary>
+    internal static string SingleQuote(string value) =>
+        "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
+
+    private static string Tail(string output) =>
+        output.Length <= 600 ? output.Trim() : "…" + output[^600..].Trim();
+
+    private void DeleteQuietly(string directory)
+    {
+        try
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log.Debug($"codex-wsl: cannot remove the staging directory {directory}: {ex.Message}");
+        }
+    }
+}

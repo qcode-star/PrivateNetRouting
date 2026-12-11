@@ -456,9 +456,11 @@ public partial class App : Application
     /// Background Codex update check on startup (ui.checkUpdatesOnStart): the Microsoft Store
     /// catalog answer is read-only — no chain, no UAC, the Store CDN is not part of the ban.
     /// An update — a dot on the Codex update button and a tray balloon; the Store being
-    /// unreachable is not announced (the dot just stays off). Runs a beat behind the Claude
-    /// check so two balloons do not fight for the tray. Not run for an app turned off
-    /// (codex.enabled=false).
+    /// unreachable is not announced (the dot just stays off). The WSL runtime is checked in the
+    /// same pass (read-only, no distro is started): a runtime older than the Windows CLI sets the
+    /// same dot with the WSL wording and the update is offered from the window. Runs a beat
+    /// behind the Claude check so two balloons do not fight for the tray. Not run for an app
+    /// turned off (codex.enabled=false).
     /// </summary>
     private async Task RunStartupCodexUpdateCheckAsync(MainWindow window)
     {
@@ -470,18 +472,66 @@ public partial class App : Application
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(4));
-            var check = await _runtime.CodexUpdater.CheckAsync(CancellationToken.None);
-            if (!check.UpdateAvailable)
+            var wslText = await CheckCodexWslOnStartAsync(window);
+            string? storeText = null;
+            try
             {
-                return;
+                var check = await _runtime.CodexUpdater.CheckAsync(CancellationToken.None);
+                if (check.UpdateAvailable)
+                {
+                    storeText = window.SetCodexUpdateNotice(check.Installed.Version, check.OfferedVersion);
+                }
+            }
+            catch (Exception ex)
+            {
+                _runtime.CodexUpdater.Log.Warn($"startup Codex update check failed: {ex.Message}");
             }
 
-            var text = window.SetCodexUpdateNotice(check.Installed.Version, check.OfferedVersion);
-            _tray?.ShowNotice(text);
+            var text = (storeText, wslText) switch
+            {
+                (null, null) => null,
+                (not null, null) => storeText,
+                (null, not null) => wslText,
+                _ => $"{storeText}\n{wslText}",
+            };
+            if (text is not null)
+            {
+                _tray?.ShowNotice(text);
+            }
         }
         catch (Exception ex)
         {
             _runtime.CodexUpdater.Log.Warn($"startup Codex update check failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// The WSL half of the startup Codex check: the Windows CLI version against every running
+    /// configured distro's runtime — read-only, no chain, no distro is started. A stale runtime
+    /// sets the Codex badge with the WSL wording; the update itself runs from the window.
+    /// </summary>
+    private async Task<string?> CheckCodexWslOnStartAsync(MainWindow window)
+    {
+        if (_runtime is null || !_runtime.CodexWsl.IsConfigured)
+        {
+            return null;
+        }
+
+        try
+        {
+            var status = await _runtime.CodexWsl.CheckAsync(CancellationToken.None);
+            var stale = status.StaleRunning.FirstOrDefault();
+            if (stale is null || status.WindowsVersion is null)
+            {
+                return null;
+            }
+
+            return window.SetCodexWslNotice(stale.Version, status.WindowsVersion);
+        }
+        catch (Exception ex)
+        {
+            _runtime.CodexWsl.Log.Warn($"startup WSL runtime check failed: {ex.Message}");
+            return null;
         }
     }
 

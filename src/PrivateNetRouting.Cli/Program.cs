@@ -735,12 +735,16 @@ internal static class Program
                 return await RunCodexLaunchAsync(options);
             case "update":
                 return await RunCodexUpdateAsync(options);
+            case "wsl":
+                return await RunCodexWslAsync(options);
             default:
                 // an unknown action is an error: the usage goes to stderr, only an asked-for help to stdout
                 var usage = action == "help" ? Console.Out : Console.Error;
                 usage.WriteLine("""
                     usage: pnr codex launch [--check-only] [--restart]
                            pnr codex update [--check]
+                           pnr codex wsl status
+                           pnr codex wsl update [--distro <name>]
 
                     launch  start the Codex desktop app with --proxy-server/--proxy-bypass-list
                             and the proxy env (Invoke-CommandInDesktopPackage, codex.* config),
@@ -748,6 +752,9 @@ internal static class Program
                             already running without our proxy and starts it again
                     update  update the app through the Microsoft Store (versions check first,
                             a running Codex is closed before the Store replaces the package)
+                    wsl     the Linux CLI of the WSL projects: status compares the Windows CLI
+                            version with every distro's runtime, update brings the running ones
+                            in step (the package comes from the release CDN through the proxy)
                     """);
                 return action == "help" ? 0 : 1;
         }
@@ -874,6 +881,144 @@ internal static class Program
 
         Console.WriteLine($"codex updated: {check.Installed.Version} -> {update.Package.Version}");
         return 0;
+    }
+
+    private static async Task<int> RunCodexWslAsync(List<string> rest)
+    {
+        var action = rest.FirstOrDefault() ?? "status";
+        var options = rest.Skip(1).ToList();
+        switch (action)
+        {
+            case "status":
+                return await RunCodexWslStatusAsync(options);
+            case "update":
+                return await RunCodexWslUpdateAsync(options);
+            default:
+                var usage = action == "help" ? Console.Out : Console.Error;
+                usage.WriteLine("""
+                    usage: pnr codex wsl status
+                           pnr codex wsl update [--distro <name>]
+
+                    status  the Windows CLI version and every configured distro's runtime version
+                    update  bring the running distros' runtimes to the Windows CLI version; the
+                            Linux package is downloaded from the release CDN through the proxy
+                            chain (the host is under the direct-access ban)
+                    """);
+                return action == "help" ? 0 : 1;
+        }
+    }
+
+    private static async Task<int> RunCodexWslStatusAsync(List<string> rest)
+    {
+        if (rest.Count > 0)
+        {
+            Console.Error.WriteLine($"unknown option: {rest[0]}");
+            return 1;
+        }
+
+        var config = LoadConfig();
+        if (!config.Codex.Enabled)
+        {
+            Console.Error.WriteLine("Codex is disabled in config (codex.enabled=false)");
+            return 1;
+        }
+
+        await using var runtime = ProxyRuntime.FromConfig(config, profile: _profile);
+        if (!runtime.CodexWsl.IsConfigured)
+        {
+            Console.WriteLine("the Codex WSL runtime is not configured (codex.wsl.enabled / wsl.distros)");
+            return 0;
+        }
+
+        var status = await runtime.CodexWsl.CheckAsync(Interrupt.Token);
+        if (status.WindowsVersion is null)
+        {
+            Console.Error.WriteLine(status.Detail ?? "cannot read the Windows Codex CLI version");
+            return 1;
+        }
+
+        Console.WriteLine($"windows CLI: {status.WindowsVersion}");
+        foreach (var distro in status.Distros)
+        {
+            if (!distro.Running)
+            {
+                Console.WriteLine($"  {distro.Distro}: not running");
+                continue;
+            }
+
+            var version = distro.Version ?? "not provisioned";
+            Console.WriteLine(distro.Matches(status.WindowsVersion)
+                ? $"  {distro.Distro}: {version} (up to date)"
+                : $"  {distro.Distro}: {version} (update needed)");
+        }
+
+        return 0;
+    }
+
+    private static async Task<int> RunCodexWslUpdateAsync(List<string> rest)
+    {
+        string? onlyDistro = null;
+        for (var i = 0; i < rest.Count; i++)
+        {
+            switch (rest[i])
+            {
+                case "--distro" when i + 1 < rest.Count:
+                    onlyDistro = rest[++i];
+                    break;
+                default:
+                    Console.Error.WriteLine($"unknown option: {rest[i]} (--distro <name>)");
+                    return 1;
+            }
+        }
+
+        var config = LoadConfig();
+        if (!config.Codex.Enabled)
+        {
+            Console.Error.WriteLine("Codex is disabled in config (codex.enabled=false)");
+            return 1;
+        }
+
+        await using var runtime = ProxyRuntime.FromConfig(config, profile: _profile);
+        if (!runtime.CodexWsl.IsConfigured)
+        {
+            Console.Error.WriteLine("the Codex WSL runtime is not configured (codex.wsl.enabled / wsl.distros)");
+            return 1;
+        }
+
+        var progress = new SyncProgress<UpdateProgress>(p => Console.WriteLine($"[{p.Phase}] {p.Message}"));
+        var chainProgress = new SyncProgress<ChainStep>(step =>
+            Console.WriteLine($"[{step.Status,-7}] {step.Component}: {step.Detail}"));
+        CodexWslUpdateResult result;
+        try
+        {
+            result = await HandOverOnFailureAsync(
+                runtime,
+                () => runtime.CodexWsl.UpdateAsync(progress, chainProgress, Interrupt.Token, onlyDistro));
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"codex WSL runtime: {ex.Message}");
+            return 1;
+        }
+
+        await runtime.WatchdogControl.LastAutoStart; // a raise re-arms the stopper — the spawn must survive this process
+        var handedOver = await HandOverProxyAsync(runtime, ChainLeftUpMessage);
+        foreach (var after in result.After)
+        {
+            var before = result.Before.FirstOrDefault(b =>
+                string.Equals(b.Distro, after.Distro, StringComparison.OrdinalIgnoreCase));
+            if (before is null)
+            {
+                continue;
+            }
+
+            Console.WriteLine(before.Version == after.Version
+                ? $"  {after.Distro}: {after.Version ?? "not provisioned"} (unchanged)"
+                : $"  {after.Distro}: {before.Version ?? "not provisioned"} -> {after.Version ?? "?"}");
+        }
+
+        Console.WriteLine($"codex WSL runtime: {result.WindowsVersion}");
+        return handedOver ? 0 : 1;
     }
 
     /// <summary>The apps whose processes keep this profile's chain alive (the same gate as the probe).</summary>
@@ -1495,6 +1640,12 @@ internal static class Program
                                  update the app through the Microsoft Store: the Store catalog
                                  is asked first (no chain, no UAC), a running Codex is closed
                                  before the Store replaces the package
+            pnr codex wsl status
+            pnr codex wsl update [--distro <name>]
+                                 the Linux CLI of the WSL projects: status compares the Windows
+                                 CLI version with every configured distro's runtime, update
+                                 brings the running ones in step (the Linux package comes from
+                                 the release CDN through the proxy chain)
             pnr update [--check] [--download-only] [--force] [--keep-file]
                        [--keep-running] [--url <url>] [--install-from <path>]
                                  update Claude Desktop (MSIX) through the proxy chain:
