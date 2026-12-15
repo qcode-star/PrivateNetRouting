@@ -648,21 +648,25 @@ public class AppConfigTests : IDisposable
     }
 
     [Fact]
-    public async Task LoadWaitsOutAShortSharingViolation()
+    public void LoadWaitsOutAShortSharingViolation()
     {
         AppConfigStore.LoadOrCreate(_path);
-        // a reader-hostile holder (no sharing at all) that lets go after a moment
+
+        // a reader-hostile holder (no sharing at all) that lets go after a moment — from a thread
+        // of its own: under the load of a full run a pool thread can come later than the
+        // loader's retry window, and the test would fail for the scheduler, not for the loader
         var holder = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.None);
-        var release = Task.Run(async () =>
+        var release = new Thread(() =>
         {
-            await Task.Delay(150);
+            Thread.Sleep(150);
             holder.Dispose();
         });
+        release.Start();
 
         var config = AppConfigStore.LoadOrCreate(_path);
 
         Assert.NotNull(config);
-        await release;
+        release.Join();
     }
 
     [Fact]
