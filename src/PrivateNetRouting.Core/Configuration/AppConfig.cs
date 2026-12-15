@@ -150,6 +150,8 @@ public sealed class ClaudeConfig
     [
         "claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com",
         "claudemcpclient.com", "claudemcpcontent.com", "claude.dev", "clau.de",
+        "claude.app", "claude.site", "claudestudio.com", "antspace.dev",
+        "www.claude.app", "www.claudestudio.com",
         "www.anthropic.com", "api.anthropic.com", "console.anthropic.com", "statsig.anthropic.com",
         "auth.anthropic.com", "oauth.anthropic.com", "a-api.anthropic.com", "a-cdn.anthropic.com",
         "api-staging.anthropic.com", "mcp-proxy.anthropic.com", "mcp-proxy-staging.anthropic.com",
@@ -167,13 +169,15 @@ public sealed class ClaudeConfig
     [
         "claude.ai", "claude.com", "anthropic.com", "claudeusercontent.com",
         "claudemcpclient.com", "claudemcpcontent.com", "claude.dev", "clau.de",
+        "claude.app", "claude.site", "claudestudio.com", "antspace.dev",
     ];
 
     /// <summary>
     /// Anthropic subnets for the firewall outbound Block: Anthropic runs its own network, so
     /// banning by destination IP is possible.
     /// </summary>
-    public List<string> FirewallSubnets { get; set; } = ["160.79.104.0/21", "2607:6bc0::/48", "2607:6bc0:11::/48"];
+    public List<string> FirewallSubnets { get; set; } =
+        ["160.79.104.0/21", "153.61.224.0/22", "2607:6bc0::/48", "2607:6bc0:11::/48"];
 
     public ClaudeUpdateConfig Update { get; set; } = new();
 }
@@ -272,6 +276,8 @@ public sealed class CodexConfig
     [
         "openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com", "chat.com", "sora.com",
         "chatgpt.site", "oaistatsig.com", "crixet.com",
+        "openai.org", "chatgpt-openai.com", "codex.com", "chatgpt-team.site",
+        "api.openai.org", "auth.api.openai.org", "platform.api.openai.org",
         "ab.chatgpt.com", "api.openai.com", "auth.openai.com", "platform.openai.com", "cdn.oaistatic.com",
         "persistent.oaistatic.com", "releases.openai.com",
         "openai.qualtrics.com", "chatgpt.livekit.cloud", "openai.com.cdn.cloudflare.net",
@@ -285,6 +291,7 @@ public sealed class CodexConfig
     [
         "openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com", "chat.com", "sora.com",
         "chatgpt.site", "oaistatsig.com", "crixet.com",
+        "openai.org", "chatgpt-openai.com", "codex.com", "chatgpt-team.site",
     ];
 
     /// <summary>

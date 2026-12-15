@@ -910,6 +910,33 @@ public class AppConfigTests : IDisposable
     }
 
     [Fact]
+    public void BanListsNameTheFirstPartyDomainsOfTheInstalledApps()
+    {
+        var config = new AppConfig();
+        // the desktop bundles' own domain lists and the Codex core's endpoint hosts: each one
+        // is a whole NRPT tree, and its apex sits in the hosts layer like every other apex
+        Assert.Contains("claude.app", config.Claude.BanTrees);
+        Assert.Contains("claude.site", config.Claude.BanTrees);
+        Assert.Contains("claudestudio.com", config.Claude.BanTrees);
+        Assert.Contains("antspace.dev", config.Claude.BanTrees);
+        Assert.Contains("openai.org", config.Codex.BanTrees);
+        Assert.Contains("chatgpt-openai.com", config.Codex.BanTrees);
+        Assert.Contains("codex.com", config.Codex.BanTrees);
+        Assert.Contains("chatgpt-team.site", config.Codex.BanTrees);
+
+        foreach (var (trees, hosts) in new[] { (config.Claude.BanTrees, config.Claude.BanHosts), (config.Codex.BanTrees, config.Codex.BanHosts) })
+        {
+            Assert.All(trees, apex => Assert.Contains(apex, hosts));
+        }
+
+        // Anthropic's published inbound ranges: the first IPv4 one sits inside the listed /21,
+        // the second is listed by itself
+        Assert.Contains("160.79.104.0/21", config.Claude.FirewallSubnets);
+        Assert.Contains("153.61.224.0/22", config.Claude.FirewallSubnets);
+        Assert.Contains("2607:6bc0::/48", config.Claude.FirewallSubnets);
+    }
+
+    [Fact]
     public void AppProxyEndpointMatrix()
     {
         // default shape: every client is pointed at the local listener

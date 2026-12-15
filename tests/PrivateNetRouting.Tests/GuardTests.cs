@@ -2832,8 +2832,8 @@ public class GuardTests : IDisposable
         File.WriteAllText(config.Guard.HostsFile, "127.0.0.1 localhost\r\n");
         var banOps = new FakeBanSystemOps
         {
-            // what the cmdlets read back for the configured lists: the IPv4 prefix in the mask form
-            Layers = new BanLayersState(1, AppliedNamespaces(config), 2, ["160.79.104.0/255.255.248.0", "2607:6bc0::/48", "2607:6bc0:11::/48"]),
+            // what the cmdlets read back for the configured lists: the IPv4 prefixes in the mask form
+            Layers = new BanLayersState(1, AppliedNamespaces(config), 2, ["160.79.104.0/255.255.248.0", "153.61.224.0/255.255.252.0", "2607:6bc0::/48", "2607:6bc0:11::/48"]),
         };
         HostsFileBlock.Apply(config.Guard.HostsFile, config.Guard.HostsBeginMarker, config.Guard.HostsEndMarker, config.Guard.HostsComment, config.BanHosts);
         var service = MakeService(
@@ -2866,7 +2866,7 @@ public class GuardTests : IDisposable
         config.Guard.HostsFile = Path.Combine(_tempDir, "hosts-stale-layers");
         File.WriteAllText(config.Guard.HostsFile, "127.0.0.1 localhost" + Environment.NewLine);
         HostsFileBlock.Apply(config.Guard.HostsFile, config.Guard.HostsBeginMarker, config.Guard.HostsEndMarker, config.Guard.HostsComment, config.BanHosts);
-        var subnets = new List<string> { "160.79.104.0/255.255.248.0", "2607:6bc0::/48", "2607:6bc0:11::/48" };
+        var subnets = new List<string> { "160.79.104.0/255.255.248.0", "153.61.224.0/255.255.252.0", "2607:6bc0::/48", "2607:6bc0:11::/48" };
         var banOps = new FakeBanSystemOps { Layers = new BanLayersState(1, AppliedNamespaces(config), 2, subnets) };
         var service = MakeService(config, new FakeEgressPolicyStore(), banOps, new FakeSystemProxyStore(), new FakeElevatedRunner(), out _);
         Assert.Equal(GuardState.On, (await service.GetStatusAsync(CancellationToken.None)).Ban.State);
