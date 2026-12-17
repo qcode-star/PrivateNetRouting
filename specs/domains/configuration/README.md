@@ -22,7 +22,7 @@ UI language resolution and the named profiles (`--profile <name>`, see
 
 ```csharp
 public sealed class AppConfig {
-    public List<string> BypassDomains;       // zones -> two spellings everywhere
+    public List<string> BypassDomains;       // zones -> two spellings everywhere, and the proxy's direct route
     public List<string> DirectTlds;          // *.tld never leaves the chain exit
     public int RestartGraceSeconds = 15, CloseWaitSeconds = 25, KillSettleSeconds = 3;
     public string PowerShellPath;            // %WINDIR%…powershell.exe

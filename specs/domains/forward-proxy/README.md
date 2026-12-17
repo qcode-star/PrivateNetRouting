@@ -8,7 +8,9 @@ address. It exists because the tailscale sidecar's own proxies resolve names wit
 resolver (the tsdial dialer never consults the netstack DNS) while the direct-access ban
 blackholes exactly those names, and because the clients speak HTTP CONNECT, which a plain
 SOCKS5 upstream does not answer. It is also the translator between the CONNECT world and the
-SOCKS5 sidecar (or a trusted SOCKS5/HTTP upstream in the other chain modes).
+SOCKS5 sidecar (or a trusted SOCKS5/HTTP upstream in the other chain modes), and the one place
+that can let the bypass zones out directly: a client that cannot keep a bypass list of its own
+still reaches the intranet through it.
 
 ## Key Files
 
@@ -16,6 +18,8 @@ SOCKS5 sidecar (or a trusted SOCKS5/HTTP upstream in the other chain modes).
 - `src/PrivateNetRouting.Core/Net/Proxy/ForwardProxySupervisor.cs` — listener placement (in-process vs detached worker), busy-port rule, stop channel, kill semantics, handover
 - `src/PrivateNetRouting.Core/Net/Proxy/ConnectRequestParser.cs` — CONNECT first-line parsing and host validation
 - `src/PrivateNetRouting.Core/Net/Proxy/ConnectTargetPolicy.cs` — target refusal rules
+- `src/PrivateNetRouting.Core/Net/Proxy/DirectRoutePolicy.cs` — which targets take the direct route (pure predicates)
+- `src/PrivateNetRouting.Core/Net/Proxy/DirectRoute.cs` — `DirectRoute`, the system resolver and the direct dialer behind interfaces
 - `src/PrivateNetRouting.Core/Net/Proxy/ProxyHealthCheck.cs` — CONNECT-roundtrip liveness check
 - `src/PrivateNetRouting.Core/Net/Proxy/ProxyStopChannel.cs` — session-local stop requests to an in-process owner
 - `src/PrivateNetRouting.Core/Net/Proxy/ProxyWorker.cs` — body of the `--proxy-worker` detached process
@@ -37,6 +41,10 @@ public interface IProxyStatistics {
 public interface IForwardProxyInstance : IProxyControl, IProxyStatistics;
 
 public sealed record ConnectRequest(string Host, int Port, bool IsProbe = false);
+
+// the direct route of the bypass zones: null — not configured
+public sealed record DirectRoute(IReadOnlyList<string> BypassZones, IReadOnlyList<string> BanTrees,
+    ISystemResolver Resolver, IDirectDialer Dialer);
 ```
 
 The supervisor (`ForwardProxySupervisor`) implements the same two interfaces over either the
@@ -49,7 +57,8 @@ to start/stop/detach.
 ```
 client -> ForwardProxyService.HandleClientAsync
            (detailed pipeline: connect-proxy.md)
-        -> upstream (SOCKS5 to the sidecar listener or the trusted upstream)
+        -> bypass zone: the system resolver + a direct dial from this machine
+        -> anything else: upstream (SOCKS5 to the sidecar listener or the trusted upstream)
 ```
 
 Per-mode shape (decided by `chain.mode` and `forwardProxy.enabled`):
@@ -61,6 +70,15 @@ Per-mode shape (decided by `chain.mode` and `forwardProxy.enabled`):
 | socks5 + disabled | does not exist | by the trusted upstream | clients point at `chain.socks5.upstream` itself |
 | http | never runs (`forwardProxy.enabled` ignored) | by the provided HTTP proxy | clients point at `chain.http.upstream` |
 
+**Direct route** ([ADR-009](../../decisions/009-direct-route-for-bypass-zones.md)): in both
+shapes where the local proxy runs, a CONNECT to a name inside a `bypassDomains` zone (and
+outside every ban tree) does not take the upstream column at all — the system resolver answers,
+the target policy checks the answer, the dial leaves this machine on its own network path.
+`DirectRoutePolicy.GoesDirect` is the whole decision (pure); the resolver and the dialer are
+behind `ISystemResolver`/`IDirectDialer` (`SystemDnsResolver`, `TcpDirectDialer` in
+production). The route is composed by `ProxyRuntime.FromConfig` only when at least one zone is
+configured; the skipped shapes have no proxy and no route.
+
 ## Invariants
 
 - A busy port is bound by nobody: a supervisor that finds the port listening reuses the running
@@ -69,6 +87,11 @@ Per-mode shape (decided by `chain.mode` and `forwardProxy.enabled`):
   foreign or unidentifiable owner is left alone with a warning.
 - The proxy refuses (403) CONNECT to loopback/link-local/unspecified targets before any dial,
   including addresses a name resolves to where the proxy resolves names.
+- A name inside a bypass zone takes the direct route in every shape where the proxy runs: the
+  system resolver answers and every answered address passes the target policy before the dial —
+  never a fall-back to the chain.
+- A name inside a ban tree never takes the direct route, whatever the bypass zones say; the
+  chain path never asks the system resolver.
 - Once `200 Connection Established` is on the wire, no proxy error bytes follow.
 - A failed `StartAsync` leaves nothing bound (rollback of every listener it bound).
 - `StartAsync`/`StopAsync`/`DisposeAsync` never capture the caller's `SynchronizationContext`
@@ -89,8 +112,11 @@ Per-mode shape (decided by `chain.mode` and `forwardProxy.enabled`):
 | `workerStartWaitSeconds` / `workerStopWaitSeconds` | 15 / 10 | worker spawn/stop polling bounds |
 | `handoverLockWaitSeconds` | 60 | handover lock wait bound |
 | `healthCheckHost` / `healthCheckPort` | public API host / 443 | CONNECT-roundtrip target |
-| `socksTimeoutSeconds`, `headerTimeoutSeconds` | 12, 30 | upstream dial, client header read |
+| `socksTimeoutSeconds`, `headerTimeoutSeconds` | 12, 30 | upstream dial, direct dial and system resolution, client header read |
 | `activityMarkerPath`, `activityTouchIntervalSeconds` | `%APPDATA%\PrivateNetRouting\proxy-activity`, 60 | see [Activity marker](../activity-marker.md) |
+
+The direct route has no key of its own: it follows the top-level `bypassDomains` (empty — no
+route), which every other consumer of the bypass list reads as well.
 
 ## Extension Points
 
@@ -108,4 +134,5 @@ Per-mode shape (decided by `chain.mode` and `forwardProxy.enabled`):
 - [DoH resolution](../doh-resolution.md) — name resolution in the tailscale mode
 - [SOCKS5 client](../socks5-client.md) — upstream dialing
 - [Chain](../chain/README.md) — the proxy is a chain link (`Proxy` step)
+- [ADR-009](../../decisions/009-direct-route-for-bypass-zones.md) — why the bypass zones leave directly
 - [Protocols](../../contracts/protocols.md) — the CONNECT wire contract

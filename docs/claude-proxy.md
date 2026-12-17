@@ -8,7 +8,8 @@ so should you.
 
 The guide uses the application's default proxy address `http://127.0.0.1:18081` — substitute your
 own. The proxy itself is assumed to be a local CONNECT proxy that resolves names on its own and
-dials through an upstream; what follows is the client side.
+dials through an upstream — except for the configured bypass zones, which it lets out directly;
+what follows is the client side.
 
 ## Claude Desktop on Windows
 
@@ -49,6 +50,13 @@ spellings. The base entries that are always worth having:
 plus `zone;*.zone` for each bypass zone of the environment (corporate zones, internal services).
 `100.64.0.0/10` is the CGNAT range — keep it bypassed when a tailscale-style overlay network is
 part of the picture, or the overlay's own addresses would try to ride the proxy.
+
+**Bypass zones under the policy.** With the policy active, the flags' bypass list does not reach
+the shell: its requests to a bypass zone arrive at the proxy as ordinary CONNECTs. The forward
+proxy lets them out directly — a CONNECT to a name inside a configured bypass zone (and outside
+the ban lists) is resolved by the system resolver and dialed from the machine itself, not through
+the chain. Nothing has to be configured for that on the client side; the other clients keep their
+own lists (`NO_PROXY`, the browser's) and they mean the same zones.
 
 **The single-instance trap.** Claude Desktop is single-instance: a start while a copy is already
 running only activates that copy's window — the flags of the new start never reach the running
@@ -193,7 +201,10 @@ switches and the attribution keys are not touched by it — none of them depend 
 address, so they are synced from the Windows side once and left alone.
 
 The Windows Claude Desktop app starts its WSL host in the distro itself; the sessions it runs
-there pick this env up, and that is what carries their traffic through the Windows proxy.
+there pick this env up, and that is what carries their traffic through the Windows proxy. A
+local (Windows) Code session started by the desktop app is another matter: when the app itself
+puts a proxy variable into the session's environment, that value gives the `settings.json` one
+no chance — the app exports its pinned proxy and a `NO_PROXY` of loopback and `.local` only.
 
 ## Verification
 
@@ -212,6 +223,9 @@ around the proxy is. From WSL, the same check with the gateway address:
 curl -s -x "http://$(ip route show default | awk '{print $3}'):18081" \
     -o /dev/null -w "%{http_code}" https://api.anthropic.com/v1/models
 ```
+
+A bypass zone asked through the proxy takes the direct route and never the chain — the same
+path the other clients take to it, whatever the chain behind the proxy can carry.
 
 ## Enforcement: catching what the flags miss (optional)
 

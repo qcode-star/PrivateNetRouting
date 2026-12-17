@@ -21,9 +21,13 @@ client                    ForwardProxyService                upstream
   |                                | parse first line ------------|--> 400 on non-CONNECT
   |                                | target policy ---------------|--> 403 on loopback/
   |                                |                              |    link-local/unspecified
-  |                     [tailscale] resolve name via DoH pool     |
+  |                                | name in a bypass zone and    |
+  |                                |   in no ban tree? -----------|--> system resolver, every
+  |                                |                              |    address re-checked (403 if
+  |                                |                              |    all forbidden), direct dial
+  |                     [tailscale] otherwise resolve via DoH pool|
   |                                |   re-check every resolved IP |--> 403 if all forbidden
-  |                     [socks5]   name rides the CONNECT         |
+  |                     [socks5]   otherwise name rides CONNECT  |
   |                                | dial upstream (SOCKS5,       |
   |                                |   ATYP 1/3/4) -------------->|
   |<-- HTTP/1.1 200 ----------------|                              |
@@ -97,7 +101,11 @@ The Codex Store update is the same skeleton with the Microsoft Store as the inst
   after the 200 the stream belongs to the client's TLS.
 - Health-probe requests (`X-Pnr-Probe` header) are served but never touch the activity marker.
 - The names a CONNECT carries are resolved by the proxy (DoH, tailscale mode) or by the trusted
-  upstream (socks5/http modes) — never by the poisoned system resolver along the chain path.
+  upstream (socks5/http modes) — never by the poisoned system resolver along the chain path. The
+  direct route of a bypass zone is the one exception, by design
+  ([ADR-009](../decisions/009-direct-route-for-bypass-zones.md)): it is not the chain path, the
+  system resolver is the one the intranet names are configured in, and it is never asked about a
+  name inside a ban tree.
 - Every chain link is marked raised before its start attempt; rollback stops exactly the raised
   links and nothing pre-existing.
 - The idle stopper always re-checks activity after the WSL pass and before stopping the chain.
@@ -106,7 +114,8 @@ The Codex Store update is the same skeleton with the Microsoft Store as the inst
 ## Anti-Patterns
 
 - **Resolving a target name with the system resolver inside the tailscale mode** — the direct-
-  access ban blackholes exactly those names there.
+  access ban blackholes exactly those names there. The direct route of a bypass zone is the
+  single place that resolver is used, and never for a ban name.
 - **Skipping the post-WSL activity re-check** — a client started during the minutes-long WSL
   pass would lose its chain.
 - **Wrapping `OperationCanceledException` into `ChainException`** — the GUI stop-during-bring-up

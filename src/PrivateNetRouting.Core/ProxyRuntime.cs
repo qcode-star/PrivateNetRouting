@@ -237,7 +237,13 @@ public sealed class ProxyRuntime : IAsyncDisposable
 
         ForwardProxyService? proxy = skipProxy
             ? null
-            : new ForwardProxyService(fp, resolver, socks, marker, log, passHostNameToUpstream: mode == ChainMode.Socks5);
+            : new ForwardProxyService(
+                fp, resolver, socks, marker, log,
+                passHostNameToUpstream: mode == ChainMode.Socks5,
+                // the bypass zones leave this machine directly, whichever chain mode is running
+                direct: config.BypassDomains.Count == 0
+                    ? null
+                    : new DirectRoute(config.BypassDomains, config.BanTrees, new SystemDnsResolver(), new TcpDirectDialer()));
 
         var ports = new TcpPortProbe();
         var processes = new WmiProcessFinder();

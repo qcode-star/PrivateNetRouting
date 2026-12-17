@@ -10,6 +10,8 @@ targets, resolve and dial the upstream, then relay bytes.
 - `src/PrivateNetRouting.Core/Net/Proxy/ForwardProxyService.cs` — `HandleClientAsync` pipeline, `RunAcceptLoopAsync`, tunnel relay, WSL bind loop
 - `src/PrivateNetRouting.Core/Net/Proxy/ConnectRequestParser.cs` — `ConnectRequest`, `ConnectRequestParser.TryParse`
 - `src/PrivateNetRouting.Core/Net/Proxy/ConnectTargetPolicy.cs` — `IsForbidden(host)`, `IsForbidden(address)`
+- `src/PrivateNetRouting.Core/Net/Proxy/DirectRoutePolicy.cs` — `GoesDirect(host, bypassZones, banTrees)`, `IsInside(host, zones)`
+- `src/PrivateNetRouting.Core/Net/Proxy/DirectRoute.cs` — `DirectRoute`, `ISystemResolver`, `IDirectDialer`
 - `src/PrivateNetRouting.Core/Net/WslGateway.cs` — `FindIpv4()` (the WSL NAT gateway address)
 
 ## Behavior
@@ -32,8 +34,15 @@ Pipeline order per accepted connection (`HandleClientAsync`):
    `0.0.0.0/8`), `255.255.255.255`, IPv4 link-local `169.254.0.0/16`, IPv6 `fe80::/10`;
    IPv4-mapped IPv6 is mapped down first. Forbidden -> `403 Forbidden` + Warn. Private ranges
    and the tailnet stay allowed.
-4. **Upstream dial** — two per-mode paths (constructor flag `passHostNameToUpstream`, set only
-   for the socks5 mode):
+4. **Route and dial** — three paths, the first one ahead of the mode flag:
+   - direct route ([ADR-009](../../decisions/009-direct-route-for-bypass-zones.md)): a name
+     inside a `bypassDomains` zone and outside every ban tree (`DirectRoutePolicy.GoesDirect`;
+     an IP literal never qualifies). The system resolver answers, within the dial timeout; an
+     answer with no address is a `502`. Every resolved address is re-checked with
+     `ConnectTargetPolicy` — here it guards this machine itself, a direct dial would reach its
+     own loopback: all forbidden -> `403`; some forbidden -> Warn and dial only the allowed ones
+     (`DialFirstAsync` over `IDirectDialer`, first success wins, last failure propagates).
+     No fall-back to the chain: a zone is reached directly or the CONNECT fails.
    - socks5 mode: `_socks.ConnectAsync(target.Host, target.Port, …)` — the name rides the
      CONNECT (ATYP=3), the trusted upstream resolves it; the resolved-IP refusal deliberately
      cannot apply here.
@@ -41,7 +50,8 @@ Pipeline order per accepted connection (`HandleClientAsync`):
      (`CachingDnsResolver` over `DohResolver`); an IP literal short-circuits. Every resolved
      address (primary + alternates) is re-checked with `ConnectTargetPolicy` (DNS-rebinding
      defense): all forbidden -> `403`; some forbidden -> Warn and dial only the allowed ones
-     (`DialFirstAsync`, first success wins, last failure propagates).
+     (`DialFirstAsync` over `Socks5Client`, first success wins, last failure propagates).
+   Both resolved paths share `AllowedAddressesAsync` for the check and the `403`.
 5. **Established** — write `HTTP/1.1 200 Connection Established`, touch the activity marker
    unless `target.IsProbe`, enable TCP keepalive on both sockets (best-effort), forward bytes
    pipelined behind the CONNECT header first, then `TunnelAsync`: two 64 KiB pumps until both
@@ -54,7 +64,8 @@ Pipeline order per accepted connection (`HandleClientAsync`):
 WSL bind (`BindWslGateway`, default on): a background loop for the life of the start binds the
 same port on `WslGateway.FindIpv4()` every 30 s — rebinds when the gateway address changes
 (recreated WSL NAT network), drops the listener when the gateway disappears. A non-loopback
-`listen` address logs a warning on start (anyone who reaches it can use the chain).
+`listen` address logs a warning on start (anyone who reaches it can use the chain). With a
+direct route configured, the start log names how many bypass zones take it (one Info line).
 
 Accept loop: backlog 128; a socket error backs off (50 ms doubling to 2 s, warn once per
 error code); a successful accept resets the backoff; listener shutdown ends the loop quietly.
@@ -68,11 +79,16 @@ error code); a successful accept resets the backoff; listener shutdown ends the 
 - `StartAsync` failure rolls back every listener already bound; the service remains restartable.
 - A resolver missing where the tailscale mode needs it surfaces as `502` (`InvalidOperationException`
   inside the pipeline).
+- On the direct route the system resolver failing or timing out, and a direct dial failing, are
+  `502` before the 200 — the zone is never retried over the chain.
 
 ## Invariants
 
 - The pipeline refuses a forbidden target before any upstream dial.
-- A name that resolves (partly) into forbidden addresses is never dialed at those addresses.
+- A name that resolves (partly) into forbidden addresses is never dialed at those addresses —
+  on the direct route as much as on the chain path.
+- A name inside a ban tree never takes the direct route; the system resolver is asked about
+  bypass zones only.
 - Probe-marked requests never touch the activity marker.
 - Bytes arriving behind the CONNECT header belong to the tunnel, not the parser.
 - A half-closed direction delivers the remaining answer (no truncation on clean client EOF).

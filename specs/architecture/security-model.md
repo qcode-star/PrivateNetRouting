@@ -48,6 +48,19 @@ A CONNECT that is not an absolute-form `CONNECT` request is answered `400`; plai
 never proxied. The refusal is defense-in-depth, not the primary guard: the socks5 mode's
 contract is that the trusted upstream resolves names.
 
+**The direct route** ([ADR-009](../decisions/009-direct-route-for-bypass-zones.md)) is the one
+path where a dial leaves this machine itself, so the same refusals carry more weight there:
+
+- it is offered to a name inside a `bypassDomains` zone only, and never to a name inside a ban
+  tree — the direct-access ban wins over any bypass entry, and the system resolver (poisoned for
+  the ban names) is never asked about one;
+- the system resolver's answer is checked with the target policy before any dial: a direct dial
+  to a loopback or link-local address would reach this machine's own services, not an upstream's;
+- the ban layers hold on it unchanged — the route relies on the system resolver and the host's
+  own routing, which is exactly what hosts, NRPT and the firewall rules sit on;
+- it opens nothing new: every local or WSL process that can reach the proxy could dial the same
+  addresses itself.
+
 ## Elevation Model
 
 - The application runs per-user and unelevated; elevation is a separate launch of the same

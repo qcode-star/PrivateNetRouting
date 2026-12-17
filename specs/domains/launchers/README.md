@@ -57,6 +57,13 @@ The bypass base entries are fixed in code: `<local>`, `localhost`, `127.0.0.1`, 
 private ranges (`10/8`, `172.16/12`, `192.168/16`), `169.254/16`, `100.64/10` (CGNAT/tailnet),
 `*.local`. The config contributes zone names only, each in both spellings.
 
+The flags are not what carries the bypass zones for every shell. Under the managed egress
+policy Claude Desktop sets its own proxy switches, and the policy's bypass list (loopback,
+`*.local`) replaces the one the launcher passed — for that shell the forward proxy's direct
+route is what lets the zones out
+([ADR-009](../../decisions/009-direct-route-for-bypass-zones.md)). The flags keep their value
+for a launch without the policy and for the other Chromium shells.
+
 The Codex launcher runs the same skeleton (steps 1-4 with "Codex" naming) and then a
 package-context start — see [Codex](codex.md).
 

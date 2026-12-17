@@ -107,3 +107,4 @@ Template: [`_template.md`](decisions/_template.md) (copy for a new ADR — see [
 | [006](decisions/006-detached-processes-no-autostart.md) | Detached processes, no services, no autostart |
 | [007](decisions/007-profiles.md) | Profiles — one process tree per config |
 | [008](decisions/008-manual-app-stop.md) | Manual stop of the desktop apps |
+| [009](decisions/009-direct-route-for-bypass-zones.md) | The direct route of the bypass zones in the forward proxy |

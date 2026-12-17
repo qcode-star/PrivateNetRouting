@@ -130,7 +130,7 @@ own forward-proxy port (and its own tailscale state/socket in the tailscale mode
 
 | Module | What it does | Spec | Implementation |
 |---|---|---|---|
-| ForwardProxy | local CONNECT proxy — the translator every client points at (CONNECT ↔ SOCKS5/DoH per chain mode, target refusals, listener placement and handover) | [forward-proxy](specs/domains/forward-proxy/README.md), [doh](specs/domains/doh-resolution.md) | `Core.Net.*`; `pnr proxy` |
+| ForwardProxy | local CONNECT proxy — the translator every client points at (CONNECT ↔ SOCKS5/DoH per chain mode, the direct route of the bypass zones, target refusals, listener placement and handover) | [forward-proxy](specs/domains/forward-proxy/README.md), [doh](specs/domains/doh-resolution.md) | `Core.Net.*`; `pnr proxy` |
 | ChainSupervisor | idempotent chain bring-up/shutdown in three shapes (`chain.mode`: tailscale/socks5/http), cross-process operation lock, daemon elevation | [chain](specs/domains/chain/README.md) | `Core.Chain`; `pnr chain up\|down\|status`, `pnr check` |
 | Launcher | Claude/Codex desktop launches through the chain (proxy flags, bypass lists, restart of a copy without flags), and the owner's manual stop of either app on Windows and in WSL | [launchers](specs/domains/launchers/README.md), [app-stop](specs/domains/launchers/app-stop.md) | `Core.Launcher`; `pnr launch`, `pnr codex launch` |
 | Browser profile | created-once browser profile (Firefox/Chromium) and its launch through the chain | [browser](specs/domains/browser/README.md) | `Core.Launcher.BrowserProfile` + `BrowserLauncher`; `pnr browser` |
@@ -151,6 +151,10 @@ Architecture essentials (the specs hold the details):
   written to autostart (rule #4). See [ADR-006](specs/decisions/006-detached-processes-no-autostart.md).
 - Elevation: only a separate runas helper of the same binary with validated, pinned arguments —
   never a restart of the app. See [elevated-helper](specs/domains/elevated-helper.md).
+- Routing: the forward proxy never resolves a chain-path name with the system resolver (the
+  direct-access ban poisons it); a name inside a `bypassDomains` zone is the one exception — it
+  leaves the machine directly, and a ban name never does. See
+  [ADR-009](specs/decisions/009-direct-route-for-bypass-zones.md).
 - Logs: one canonical file per log shared by all writers, size rotation, records in English. See
   [logging](specs/domains/logging.md).
 - UI: everything visual comes from the `App.xaml` token dictionary (code goes through `Theme`); a

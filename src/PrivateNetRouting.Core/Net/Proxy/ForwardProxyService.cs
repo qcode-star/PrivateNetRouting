@@ -50,7 +50,8 @@ public interface IForwardProxyInstance : IProxyControl, IProxyStatistics
 /// upstream — system resolution is not used (it is overridden by the bans) — and dials by IP
 /// over the same SOCKS5. In the socks5 mode the trusted external upstream resolves on its side:
 /// the target name rides the CONNECT itself (ATYP=3, no DoH machinery exists in that mode at
-/// all). It binds to the primary address from the config and on the WSL NAT gateway once the
+/// all). A name inside a configured bypass zone takes the direct route in both modes: it is
+/// resolved by the system resolver and dialed from this machine (<see cref="DirectRoute"/>). It binds to the primary address from the config and on the WSL NAT gateway once the
 /// adapter appears, following the gateway address if the WSL network is recreated. Normal mode — silence in the log: start/stop, warnings, errors;
 /// per-request tracing — Debug.
 /// </summary>
@@ -74,6 +75,7 @@ public sealed class ForwardProxyService : IForwardProxyInstance, IAsyncDisposabl
     private readonly ActivityMarker _marker;
     private readonly FileLog _log;
     private readonly bool _passHostName;
+    private readonly DirectRoute? _direct;
 
     /// <summary>Per start: StopAsync cancels the token, and a fresh one is issued on the next
     /// StartAsync — a reused token would kill the accept loop the moment it starts. Everything
@@ -98,7 +100,8 @@ public sealed class ForwardProxyService : IForwardProxyInstance, IAsyncDisposabl
         Socks5Client socks,
         ActivityMarker marker,
         FileLog log,
-        bool passHostNameToUpstream = false)
+        bool passHostNameToUpstream = false,
+        DirectRoute? direct = null)
     {
         _config = config;
         _resolver = resolver;
@@ -106,6 +109,7 @@ public sealed class ForwardProxyService : IForwardProxyInstance, IAsyncDisposabl
         _marker = marker;
         _log = log;
         _passHostName = passHostNameToUpstream;
+        _direct = direct;
     }
 
     public bool IsRunning => _running;
@@ -168,6 +172,11 @@ public sealed class ForwardProxyService : IForwardProxyInstance, IAsyncDisposabl
                 if (_config.BindWslGateway)
                 {
                     _wslBindTask = Task.Run(() => WslBindWaitAsync(listen.Port, token), CancellationToken.None);
+                }
+
+                if (_direct is { ZoneCount: > 0 } direct)
+                {
+                    _log.Info($"forward-proxy: {direct.ZoneCount} bypass zone(s) take the direct route (the system resolver answers, the target policy checks)");
                 }
 
                 TestAfterBind?.Invoke();
@@ -468,7 +477,25 @@ public sealed class ForwardProxyService : IForwardProxyInstance, IAsyncDisposabl
 
             Socket upstreamSocket;
             string route;
-            if (_passHostName)
+            if (_direct is { } direct && direct.GoesDirect(target.Host))
+            {
+                // the bypass zone leaves this machine on its own network path: the system
+                // resolver knows the name, and what it answered is checked before any dial — a
+                // direct dial would reach this machine's own loopback for real
+                IPAddress[] resolved = await ResolveDirectAsync(target.Host, direct, stopToken);
+                var dialable = await AllowedAddressesAsync(resolved, target, stream, client,
+                    "a bypass zone resolved to a loopback or link-local address only, which a direct dial would reach on this machine",
+                    stopToken);
+                if (dialable is null)
+                {
+                    return;
+                }
+
+                (upstreamSocket, var dialed) = await DialFirstAsync(
+                    dialable, target, (address, timeout) => direct.Dialer.ConnectAsync(address, target.Port, timeout, stopToken), stopToken);
+                route = $"{dialed} (direct)";
+            }
+            else if (_passHostName)
             {
                 // the socks5 mode: the name rides the CONNECT, the trusted upstream resolves. The
                 // resolved address never surfaces here, so the resolved-IP refusal of the by-IP
@@ -485,25 +512,18 @@ public sealed class ForwardProxyService : IForwardProxyInstance, IAsyncDisposabl
                     ? new ResolveResult(literal, "literal", null)
                     : await resolver.ResolveAsync(target.Host, stopToken);
 
-                // a resolved address is a dial target just as much as the CONNECT literal: a name
-                // that resolves into the upstream host's own loopback/link-local must not be
-                // dialed (DNS rebinding, a hostile or misconfigured resolver)
                 IPAddress[] addresses = [destination.Ip, .. destination.Alternates ?? []];
-                var dialable = addresses.Where(address => !ConnectTargetPolicy.IsForbidden(address)).ToArray();
-                if (dialable.Length == 0)
+                var dialable = await AllowedAddressesAsync(addresses, target, stream, client,
+                    "resolved to a loopback or link-local address, which would reach the upstream's own host",
+                    stopToken);
+                if (dialable is null)
                 {
-                    await stream.WriteAsync(ForbiddenResponse, stopToken);
-                    _log.Warn($"forward-proxy: {DescribeRemote(client)} -> {target}: refused (resolved to a loopback or link-local address, which would reach the upstream's own host)");
                     return;
                 }
 
-                if (dialable.Length < addresses.Length)
-                {
-                    _log.Warn($"forward-proxy: {target}: dropped {addresses.Length - dialable.Length} loopback/link-local address(es) of the resolution, dialing the rest only");
-                }
-
                 // a name with several addresses: the first one that the upstream manages to dial
-                (upstreamSocket, var dialed) = await DialFirstAsync(dialable, target, stopToken);
+                (upstreamSocket, var dialed) = await DialFirstAsync(
+                    dialable, target, (address, timeout) => _socks.ConnectAsync(address, target.Port, timeout, stopToken), stopToken);
                 route = $"{dialed} ({destination.Source})";
             }
 
@@ -568,16 +588,57 @@ public sealed class ForwardProxyService : IForwardProxyInstance, IAsyncDisposabl
         }
     }
 
-    /// <summary>Dials the addresses of one name in order; the last failure is the one that propagates.</summary>
+    /// <summary>The system resolver's answer for a bypass zone, within the dial timeout; no address at all is a failure (502), not a refusal.</summary>
+    private async Task<IPAddress[]> ResolveDirectAsync(string host, DirectRoute direct, CancellationToken stopToken)
+    {
+        IPAddress[] resolved;
+        using (var budget = CancellationTokenSource.CreateLinkedTokenSource(stopToken))
+        {
+            budget.CancelAfter(TimeSpan.FromSeconds(_config.SocksTimeoutSeconds));
+            resolved = await direct.Resolver.ResolveAsync(host, budget.Token);
+        }
+
+        return resolved.Length > 0
+            ? resolved
+            : throw new IOException($"{host}: the system resolver returned no address");
+    }
+
+    /// <summary>
+    /// The addresses of a resolution that may be dialed; null — every one of them is forbidden
+    /// and the 403 is already on its way (a refusal is policy, not a failed CONNECT). A resolved
+    /// address is a dial target just as much as the CONNECT literal: a name that resolves into
+    /// a loopback or link-local address must not be dialed there (DNS rebinding, a hostile or
+    /// misconfigured resolver).
+    /// </summary>
+    private async Task<IPAddress[]?> AllowedAddressesAsync(
+        IReadOnlyList<IPAddress> addresses, ConnectRequest target, NetworkStream stream, TcpClient client, string refusal, CancellationToken stopToken)
+    {
+        var dialable = addresses.Where(address => !ConnectTargetPolicy.IsForbidden(address)).ToArray();
+        if (dialable.Length == 0)
+        {
+            await stream.WriteAsync(ForbiddenResponse, stopToken);
+            _log.Warn($"forward-proxy: {DescribeRemote(client)} -> {target}: refused ({refusal})");
+            return null;
+        }
+
+        if (dialable.Length < addresses.Count)
+        {
+            _log.Warn($"forward-proxy: {target}: dropped {addresses.Count - dialable.Length} loopback/link-local address(es) of the resolution, dialing the rest only");
+        }
+
+        return dialable;
+    }
+
+    /// <summary>Dials the addresses of one name in order, each one with <paramref name="dial"/>; the last failure is the one that propagates.</summary>
     private async Task<(Socket Socket, IPAddress Address)> DialFirstAsync(
-        IReadOnlyList<IPAddress> addresses, ConnectRequest target, CancellationToken stopToken)
+        IReadOnlyList<IPAddress> addresses, ConnectRequest target, Func<IPAddress, TimeSpan, Task<Socket>> dial, CancellationToken stopToken)
     {
         var timeout = TimeSpan.FromSeconds(_config.SocksTimeoutSeconds);
         for (var i = 0; ; i++)
         {
             try
             {
-                return (await _socks.ConnectAsync(addresses[i], target.Port, timeout, stopToken), addresses[i]);
+                return (await dial(addresses[i], timeout), addresses[i]);
             }
             catch (Exception) when (i < addresses.Count - 1 && !stopToken.IsCancellationRequested)
             {

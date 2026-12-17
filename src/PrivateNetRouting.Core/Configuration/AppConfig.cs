@@ -14,7 +14,10 @@ public sealed class AppConfig
     /// Proxy bypass zones shared by every consumer: both apps' --proxy-bypass-list flags,
     /// NO_PROXY of the settings sync (Claude/Codex/WSL), the system proxy bypass, the browser
     /// profile. Each zone goes into the lists in two forms (zone and *.zone); the base entries
-    /// (localhost, private ranges) are fixed in code.
+    /// (localhost, private ranges) are fixed in code. The forward proxy honors them too: a
+    /// CONNECT to a name inside a zone takes the direct route and leaves the machine on its own
+    /// network path (DirectRoutePolicy) — a client that cannot keep a bypass list of its own
+    /// is still let out directly.
     /// </summary>
     public List<string> BypassDomains { get; set; } = [];
 

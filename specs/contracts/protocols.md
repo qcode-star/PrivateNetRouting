@@ -33,6 +33,11 @@ CONNECT request line `CONNECT <authority> HTTP/1.1` + `Host:` header; the option
 `403 Forbidden` (forbidden target), `502 Bad Gateway` (upstream failure before the 200). After
 the 200 the connection is an opaque byte tunnel (half-close aware).
 
+Where the tunnel goes is the proxy's business and invisible on this wire: a CONNECT to a name
+inside a `bypassDomains` zone is answered from the machine's own network path (the direct route,
+[ADR-009](../decisions/009-direct-route-for-bypass-zones.md)) with the same statuses — a zone
+that cannot be resolved or reached directly is a `502`, never a detour through the chain.
+
 SOCKS5: method offer (no-auth or RFC 1929 pair), CONNECT with ATYP 1 (IPv4) / 3 (name) / 4
 (IPv6); REP != 0 is a refusal. DoH: `GET /dns-query?dns=<base64url>` with
 `Accept: application/dns-message`; a 200 body is a DNS wire message; A records + min TTL are
@@ -55,6 +60,9 @@ If you change X, you MUST also update Y:
 - Change a status code, the probe header, or the accepted authority forms -> the client docs
   (`docs/claude-proxy.md`, `docs/codex-proxy.md`), `ConnectRequestParserTests`/
   `ForwardProxyEndToEndTests`, and the health-check expectations (`ProxyHealthCheckTests`).
+- Change what takes the direct route (`DirectRoutePolicy`) -> `DirectRoutePolicyTests`, the
+  direct-route cases of `ForwardProxyEndToEndTests`, the security model and the bypass-list
+  paragraph of `docs/claude-proxy.md`.
 - Change the SOCKS5 method/ATYP set -> `Socks5ClientTests` and every mode contract that names
   the addressing (the socks5 mode's "name rides CONNECT" rule).
 - Change the DoH request/response handling -> `DohClientTests`/`DnsWireTests` and the pool

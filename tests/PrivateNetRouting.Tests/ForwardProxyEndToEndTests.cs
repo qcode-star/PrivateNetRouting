@@ -537,6 +537,241 @@ public class ForwardProxyEndToEndTests : IAsyncDisposable
         Assert.Equal([(1, FixtureIp)], _relayRequests.ToArray()); // one dial, by IPv4, of the allowed address only
     }
 
+    // ----- the direct route of the bypass zones -----
+
+    /// <summary>
+    /// A name inside a bypass zone leaves the machine directly: the system resolver answers, the
+    /// direct dialer gets the address and the port, and neither the DoH resolver nor the SOCKS5
+    /// upstream sees the request.
+    /// </summary>
+    [Fact]
+    public async Task ABypassZoneTakesTheDirectRoute()
+    {
+        var origin = await StartEchoServerAsync();
+        var originPort = ((IPEndPoint)origin.LocalEndpoint).Port;
+        var socksUpstream = await StartCountingSocksAsync();
+        var system = new FakeSystemResolver(_ => [IPAddress.Parse("192.0.2.1"), FixtureIp]);
+        var dialer = new FakeDirectDialer(originPort, address => address.Equals(IPAddress.Parse("192.0.2.1")));
+        var chainResolutions = 0;
+        var (proxy, proxyEndpoint) = await StartProxyAsync(
+            socksUpstream,
+            host =>
+            {
+                chainResolutions++;
+                return new ResolveResult(FixtureIp, "fake", 300);
+            },
+            direct: new DirectRoute(["corp.example"], ["claude.ai"], system, dialer));
+
+        using var client = new TcpClient();
+        await client.ConnectAsync(proxyEndpoint);
+        var stream = client.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes($"CONNECT wiki.corp.example:{originPort} HTTP/1.1\r\n\r\n"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Assert.StartsWith("HTTP/1.1 200", await ReadLineAsync(stream, timeout.Token));
+
+        await stream.WriteAsync("ping"u8.ToArray());
+        var echo = new byte[16];
+        var read = await stream.ReadAsync(echo, timeout.Token);
+        Assert.Equal("pong"u8.ToArray(), echo[..read]);
+        Assert.Equal(["wiki.corp.example"], system.Asked.ToArray());
+        Assert.Equal([(IPAddress.Parse("192.0.2.1"), originPort), (FixtureIp, originPort)], dialer.Dials.ToArray()); // the refused address first, then the one that answers
+        Assert.Equal(0, chainResolutions); // the DoH/chain resolver was never asked
+        Assert.Equal(0, _upstreamDials); // nothing rode the chain
+        Assert.Equal(0, proxy.FailedConnections);
+    }
+
+    /// <summary>A name outside every zone keeps riding the chain, with the direct route configured or without.</summary>
+    [Fact]
+    public async Task ANameOutsideTheZonesStillRidesTheChain()
+    {
+        var origin = await StartEchoServerAsync();
+        var originPort = ((IPEndPoint)origin.LocalEndpoint).Port;
+        var socksUpstream = await StartRelaySocksAsync();
+        var system = new FakeSystemResolver(_ => [FixtureIp]);
+        var dialer = new FakeDirectDialer(originPort);
+        var (proxy, proxyEndpoint) = await StartProxyAsync(
+            socksUpstream,
+            host => new ResolveResult(FixtureIp, "fake", 300),
+            direct: new DirectRoute(["corp.example"], ["claude.ai"], system, dialer));
+
+        using var client = new TcpClient();
+        await client.ConnectAsync(proxyEndpoint);
+        var stream = client.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes($"CONNECT target.example:{originPort} HTTP/1.1\r\n\r\n"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Assert.StartsWith("HTTP/1.1 200", await ReadLineAsync(stream, timeout.Token));
+
+        await stream.WriteAsync("ping"u8.ToArray());
+        var echo = new byte[16];
+        var read = await stream.ReadAsync(echo, timeout.Token);
+        Assert.Equal("pong"u8.ToArray(), echo[..read]);
+        Assert.Empty(system.Asked);
+        Assert.Empty(dialer.Dials);
+        Assert.Equal([(1, FixtureIp)], _relayRequests.ToArray()); // by IPv4, through the upstream
+    }
+
+    /// <summary>A zone wide enough to cover a ban tree: the ban wins, the name stays on the chain path.</summary>
+    [Fact]
+    public async Task ABanNameInsideABypassZoneNeverGoesDirect()
+    {
+        var origin = await StartEchoServerAsync();
+        var originPort = ((IPEndPoint)origin.LocalEndpoint).Port;
+        var socksUpstream = await StartRelaySocksAsync();
+        var system = new FakeSystemResolver(_ => [FixtureIp]);
+        var dialer = new FakeDirectDialer(originPort);
+        var (proxy, proxyEndpoint) = await StartProxyAsync(
+            socksUpstream,
+            host => new ResolveResult(FixtureIp, "fake", 300),
+            direct: new DirectRoute(["example"], ["blocked.example"], system, dialer));
+
+        using var client = new TcpClient();
+        await client.ConnectAsync(proxyEndpoint);
+        var stream = client.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes($"CONNECT api.blocked.example:{originPort} HTTP/1.1\r\n\r\n"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Assert.StartsWith("HTTP/1.1 200", await ReadLineAsync(stream, timeout.Token));
+
+        Assert.Empty(system.Asked); // the poisoned system resolver is never asked about a ban name
+        Assert.Empty(dialer.Dials);
+        Assert.Equal([(1, FixtureIp)], _relayRequests.ToArray());
+    }
+
+    /// <summary>
+    /// A direct dial would reach this machine's own loopback for real: the target policy is
+    /// checked on the system resolver's answer before any dial.
+    /// </summary>
+    [Fact]
+    public async Task ABypassZoneThatResolvesToLoopbackOnlyIsRefused()
+    {
+        var socksUpstream = await StartCountingSocksAsync();
+        var dialer = new FakeDirectDialer(9);
+        var (proxy, proxyEndpoint) = await StartProxyAsync(
+            socksUpstream,
+            host => new ResolveResult(FixtureIp, "fake", 300),
+            direct: new DirectRoute(["corp.example"], [], new FakeSystemResolver(_ => [IPAddress.Loopback]), dialer));
+
+        using var client = new TcpClient();
+        await client.ConnectAsync(proxyEndpoint);
+        var stream = client.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes("CONNECT wiki.corp.example:22 HTTP/1.1\r\n\r\n"));
+
+        Assert.StartsWith("HTTP/1.1 403", await ReadLineAsync(stream));
+        Assert.Empty(dialer.Dials);
+        Assert.Equal(0, _upstreamDials);
+        Assert.Equal(0, proxy.FailedConnections); // a refusal is policy, not a failure
+    }
+
+    [Fact]
+    public async Task ABypassZoneTheSystemResolverDoesNotKnowIs502()
+    {
+        var socksUpstream = await StartCountingSocksAsync();
+        var dialer = new FakeDirectDialer(9);
+        var (proxy, proxyEndpoint) = await StartProxyAsync(
+            socksUpstream,
+            host => new ResolveResult(FixtureIp, "fake", 300),
+            direct: new DirectRoute(
+                ["corp.example"], [],
+                new FakeSystemResolver(_ => throw new SocketException((int)SocketError.TryAgain)),
+                dialer));
+
+        using var client = new TcpClient();
+        await client.ConnectAsync(proxyEndpoint);
+        var stream = client.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes("CONNECT wiki.corp.example:22 HTTP/1.1\r\n\r\n"));
+
+        Assert.StartsWith("HTTP/1.1 502", await ReadLineAsync(stream));
+        Assert.Empty(dialer.Dials);
+        Assert.Equal(1, proxy.FailedConnections);
+        Assert.Equal(0, _upstreamDials); // no fall-back to the chain: the zone is either direct or nothing
+    }
+
+    [Fact]
+    public async Task AFailedDirectDialIs502()
+    {
+        var socksUpstream = await StartCountingSocksAsync();
+        var dialer = new FakeDirectDialer(9, _ => true);
+        var (proxy, proxyEndpoint) = await StartProxyAsync(
+            socksUpstream,
+            host => new ResolveResult(FixtureIp, "fake", 300),
+            direct: new DirectRoute(["corp.example"], [], new FakeSystemResolver(_ => [FixtureIp]), dialer));
+
+        using var client = new TcpClient();
+        await client.ConnectAsync(proxyEndpoint);
+        var stream = client.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes("CONNECT wiki.corp.example:22 HTTP/1.1\r\n\r\n"));
+
+        Assert.StartsWith("HTTP/1.1 502", await ReadLineAsync(stream));
+        Assert.Equal([(FixtureIp, 22)], dialer.Dials.ToArray());
+        Assert.Equal(1, proxy.FailedConnections);
+        Assert.Equal(0, _upstreamDials);
+    }
+
+    /// <summary>The real dialer: a connection it can make, and a cancelled one ends cancelled with nothing left open.</summary>
+    [Fact]
+    public async Task TheTcpDialerConnectsAndHonoursCancellation()
+    {
+        var origin = await StartEchoServerAsync();
+        var originPort = ((IPEndPoint)origin.LocalEndpoint).Port;
+        var dialer = new TcpDirectDialer();
+
+        using (var socket = await dialer.ConnectAsync(IPAddress.Loopback, originPort, TimeSpan.FromSeconds(5), CancellationToken.None))
+        {
+            Assert.True(socket.Connected);
+            using var stream = new NetworkStream(socket, ownsSocket: false);
+            await stream.WriteAsync("ping"u8.ToArray());
+            var echo = new byte[4];
+            await stream.ReadExactlyAsync(echo);
+            Assert.Equal("pong"u8.ToArray(), echo);
+        }
+
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => dialer.ConnectAsync(IPAddress.Loopback, originPort, TimeSpan.FromSeconds(5), cancelled.Token));
+    }
+
+    /// <summary>The system resolver as the tests need it: a canned answer per name, and the names it was asked.</summary>
+    private sealed class FakeSystemResolver(Func<string, IPAddress[]> answer) : ISystemResolver
+    {
+        public ConcurrentQueue<string> Asked { get; } = new();
+
+        public Task<IPAddress[]> ResolveAsync(string host, CancellationToken ct)
+        {
+            Asked.Enqueue(host);
+            return Task.FromResult(answer(host));
+        }
+    }
+
+    /// <summary>
+    /// The direct dialer standing in for "this machine reached the target": records every dial,
+    /// fails where told to, and otherwise opens a connection to the echo server on the loopback.
+    /// </summary>
+    private sealed class FakeDirectDialer(int echoPort, Func<IPAddress, bool>? fails = null) : IDirectDialer
+    {
+        public ConcurrentQueue<(IPAddress Address, int Port)> Dials { get; } = new();
+
+        public async Task<Socket> ConnectAsync(IPAddress address, int port, TimeSpan timeout, CancellationToken ct)
+        {
+            Dials.Enqueue((address, port));
+            if (fails?.Invoke(address) == true)
+            {
+                throw new SocketException((int)SocketError.ConnectionRefused);
+            }
+
+            var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+            try
+            {
+                await socket.ConnectAsync(IPAddress.Loopback, echoPort, ct);
+                return socket;
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        }
+    }
+
     private int _upstreamDials;
 
     /// <summary>SOCKS5 upstream that only counts handshakes: the refusal tests assert nothing ever reaches it.</summary>
@@ -867,7 +1102,8 @@ public class ForwardProxyEndToEndTests : IAsyncDisposable
         string? user = null,
         string? password = null,
         int headerTimeoutSeconds = 5,
-        TimeProvider? markerTime = null)
+        TimeProvider? markerTime = null,
+        DirectRoute? direct = null)
     {
         var log = new FileLog(Path.Combine(_tempDir, "proxy.log"));
         var config = new ForwardProxyConfig
@@ -882,7 +1118,8 @@ public class ForwardProxyEndToEndTests : IAsyncDisposable
             new FakeResolver(resolve),
             new Socks5Client(socksUpstream, user, password),
             new ActivityMarker(Path.Combine(_tempDir, "marker"), TimeSpan.FromSeconds(60), markerTime),
-            log);
+            log,
+            direct: direct);
         await proxy.StartAsync(CancellationToken.None);
         return (proxy, ParseIpEndPoint(proxy.ListenerEndpoints[0]));
     }
