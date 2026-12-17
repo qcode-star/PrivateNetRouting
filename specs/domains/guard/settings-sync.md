@@ -12,7 +12,7 @@ inside distros.
 
 - `src/PrivateNetRouting.Core/Guard/ClaudeSettingsShape.cs` — the maintained key manifest
 - `src/PrivateNetRouting.Core/Guard/ClaudeSettingsGuard.cs` — `ClaudeSettingsGuard`, `ClaudeEnvValues`, backup machinery
-- `src/PrivateNetRouting.Core/Guard/CodexSettingsGuard.cs` — the `respect_system_proxy` flag, privacy switches and managed network-proxy block editor
+- `src/PrivateNetRouting.Core/Guard/CodexSettingsGuard.cs` — the `[features]` flags, privacy switches and managed network-proxy block editor
 - `src/PrivateNetRouting.Core/Guard/CodexEnvFile.cs` — the `.env` merge (shared with the Codex launcher)
 
 ## Behavior
@@ -24,7 +24,7 @@ inside distros.
 | Proxy env (9 spellings) | `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy`, `http_proxy`, `ALL_PROXY`, `all_proxy`, `CLAUDE_CODE_HTTP_PROXY`, `CLAUDE_CODE_HTTPS_PROXY`, `grpc_proxy` | the AppProxyEndpoint URL |
 | No-proxy (2 cases) | `NO_PROXY`, `no_proxy` | `BuildNoProxy(bypassDomains)` |
 | Resolution switch | `CLAUDE_CODE_PROXY_RESOLVES_HOSTS` | `"1"` |
-| Privacy (10 keys) | `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `DISABLE_BUG_COMMAND`, `DISABLE_FEEDBACK_COMMAND`, `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_AUTOUPDATER`, `DISABLE_GROWTHBOOK`, `DO_NOT_TRACK`, `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL` | `"1"` |
+| Privacy (11 keys) | `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `DISABLE_BUG_COMMAND`, `DISABLE_FEEDBACK_COMMAND`, `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_FEATURE_FLAGS`, `DISABLE_GROWTHBOOK`, `DO_NOT_TRACK`, `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL` | `"1"` |
 | Attribution | `includeCoAuthoredBy` (root, `false`), `attribution = {commit:"", pr:""}` | empty trailers |
 
 `NO_PROXY` = `localhost`, `127.0.0.1`, `.local` + each `bypassDomains` zone in two forms
@@ -36,7 +36,7 @@ JSON — comments of the original are not kept). A non-object `env`/root is a ha
 
 | Table / key | Keys | Value |
 |---|---|---|
-| `[features]` | `respect_system_proxy` | `false` |
+| `[features]` | `respect_system_proxy`, `system_proxy_fallback` | `false`, `false` |
 | `[features.network_proxy]` | `enabled`, `allow_upstream_proxy`, `enable_socks5` | `true`, `true`, `false` |
 | `[features.network_proxy.domains]` | `"*"` | `"allow"` |
 | `[analytics]` | `enabled` | `false` |
@@ -49,12 +49,22 @@ ignored — login token exchange (`auth.openai.com/oauth/token`) and the desktop
 requests then go direct and fail. With `false` the core keeps reqwest's default proxy behavior,
 which reads `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` from `.env`; that is the transport.
 
+The second flag of the same table is maintained **off** as well: `system_proxy_fallback` is a
+stable core feature, on by default, that lets the core's bootstrap calls (login, token exchange)
+retry a replay-safe request through the system proxy while the system-proxy switch is off — the
+one route by which a request could leave outside the proxy env. Off, the transport has a single
+path; the ordinary HTTP transport never used the fallback and does not change. Both flags are
+edited by the same routine (`CodexSettingsGuard.Apply`, one pass per key): each one is rewritten
+in place or inserted after the `[features]` header, after the first dotted sibling, or into the
+inline table — a table defined by dotted keys gets the second flag as a dotted key too, never a
+second `[features]` header.
+
 The network-proxy block turns on Codex's own managed proxy for the commands a permission profile
 lets out to the network, and `allow_upstream_proxy` makes that proxy use the proxy env of
 `.env` for its upstream — the command traffic then leaves through the AppProxyEndpoint instead of
 a direct route. The domain entry allows every host: the layer is a chaining layer, not a filter.
 The permission profile still decides whether the sandbox has network at all; the guard never
-edits `[permissions]` or `default_permissions`. The editor recognizes the flag inside
+edits `[permissions]` or `default_permissions`. The editor recognizes the flags inside
 `[features]`, the top-level dotted form and an inline `features = { … }` table; it rewrites the
 line in place (keeping key spelling, spacing and inline comment), inserts after `[features]` or a
 dotted sibling, or appends the section. Multi-line values are tracked so a header inside a string
@@ -67,8 +77,11 @@ The privacy switches are maintained in the same file. `analytics.enabled = false
 switch: it disables OpenAI analytics across Codex surfaces; the desktop shell keys its Sentry
 error reporting, website reporting and Datadog sink off the same flag, and the Statsig metrics
 exporter follows it. `feedback.enabled = false` disables feedback uploads and background Guardian
-review retention. `check_for_update_on_startup = false` stops the CLI core's startup update check
-(the desktop app updates through the Microsoft Store). `analytics` and `feedback` are edited by
+review retention. `check_for_update_on_startup = false` stops the CLI core's startup update check.
+The desktop app updates itself on its own — as a Store package, or through its built-in
+in-app updater, which is on by default and checks and installs updates by itself (it is switched
+off only in Codex's managed configuration, `requirements.toml`, which the guard does not touch);
+`pnr codex update` is the manual Store pass. `analytics` and `feedback` are edited by
 section form only — an inline table or dotted keys are refused with `InvalidDataException`; the
 top-level key is rewritten in place or inserted before the first table header (after a header it
 would belong to that table). An already-correct text is returned unchanged (idempotence).
@@ -122,6 +135,8 @@ written or created, its status reads `Off` with "not synced", and its half has n
   network is the app's decision; the network block only chains traffic that the profile allows.
 - `respect_system_proxy` is always `false`: the `.env` proxy env is the transport. `true` switches
   the core to the system proxy and, with the system proxy off, disables env routing altogether.
+- `system_proxy_fallback` is always `false`: with the system-proxy switch off it is the one
+  route by which a core request could leave outside the proxy env.
 - The privacy switches are always `false` (analytics, feedback) and the update check always off;
   a top-level key never lands below a table header, where it would belong to that table.
 - The Codex commit/PR attribution policy is server-side (`commit_attribution_enabled`): the guard

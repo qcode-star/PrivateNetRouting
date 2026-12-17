@@ -257,9 +257,9 @@ public sealed class CodexConfig
     public string ProcessName { get; set; } = "ChatGPT";
 
     /// <summary>
-    /// config.toml of Codex (desktop and CLI) — the settings sync adds
-    /// `[features] respect_system_proxy = false` there (the .env proxy env is the transport);
-    /// surgical edits, .pnr-bak-* backups.
+    /// config.toml of Codex (desktop and CLI) — the settings sync keeps two flags of its
+    /// `[features]` table there, `respect_system_proxy = false` and `system_proxy_fallback =
+    /// false` (the .env proxy env is the transport); surgical edits, .pnr-bak-* backups.
     /// </summary>
     public string SettingsPath { get; set; } = @"%USERPROFILE%\.codex\config.toml";
 

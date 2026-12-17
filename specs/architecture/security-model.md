@@ -14,11 +14,11 @@ Layers, from policy to packet (each is independently observable in the guard sta
 
 | Layer | Mechanism | Covers |
 |---|---|---|
-| Managed policy | HKLM `SOFTWARE\Policies\Claude\egressProxyUrl` + `disableWslSessions=0` | Claude Desktop's own egress |
+| Managed policy | HKLM `SOFTWARE\Policies\Claude`: `egressProxyUrl` + `disableWslSessions=0` + `disableAutoUpdates=1` | Claude Desktop's own egress; its built-in updater off (that updater's requests bypass the pinned proxy) |
 | hosts block | managed block between config markers in the hosts file | finite known names |
 | NRPT | one rule for all subtree apexes (`guard.nrptRuleName`) | wildcard DNS trees |
 | Firewall | outbound Block rules by subnet, grouped (`guard.firewallGroup`) | direct-by-IP paths |
-| Settings sync | proxy env + privacy keys in `settings.json`; proxy env in Codex `.env`; `respect_system_proxy = false` and the privacy switches (`[analytics]`/`[feedback]` off, update check off) in `config.toml` (the env is the transport) | the CLI cores inside both apps |
+| Settings sync | proxy env + privacy keys in `settings.json`; proxy env in Codex `.env`; `respect_system_proxy = false`, `system_proxy_fallback = false` and the privacy switches (`[analytics]`/`[feedback]` off, update check off) in `config.toml` (the env is the transport, with no way around it) | the CLI cores inside both apps |
 | WSL layer | startup script + profile.d snippet per distro | the CLI cores inside WSL |
 | WinINET | system proxy on/off with save/restore | other Windows apps (opt-in) |
 

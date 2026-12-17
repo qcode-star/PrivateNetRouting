@@ -39,7 +39,7 @@ though it is not an address. Refresh the file before every launch: a WSL codex s
 to the WSL gateway address (below), which is unreachable from Windows once WSL is down — with a
 stale address the core would silently stop reaching anything.
 
-## config.toml: respect_system_proxy must be off
+## config.toml: respect_system_proxy and system_proxy_fallback must be off
 
 `%USERPROFILE%\.codex\config.toml` (owned by the app itself; a `[features]` section is typically
 absent until added):
@@ -47,12 +47,13 @@ absent until added):
 ```toml
 [features]
 respect_system_proxy = false
+system_proxy_fallback = false
 ```
 
-The flag must stay **false** (or absent — false is the default). With `true` Codex resolves the
-system proxy first; when the system proxy is disabled the route resolves to direct and the client
-calls `no_proxy()`, so the proxy env of `.env` is **ignored**. The core then goes direct: login
-fails with `Token exchange failed: error sending request for url
+The first flag must stay **false** (or absent — false is the default). With `true` Codex resolves the
+system proxy first; when the system proxy is disabled the route resolves to direct and the
+client calls `no_proxy()`, so the proxy env of `.env` is **ignored**. The core then goes direct:
+login fails with `Token exchange failed: error sending request for url
 (https://auth.openai.com/oauth/token)` (`is_connect=true` in the log), and the desktop's
 account/workspace lookup fails (`authenticatedAccountPresent=false`; the workspace routes answer
 432 "Workspace routing is unavailable"). With `false` the core keeps reqwest's default proxy
@@ -60,8 +61,16 @@ behavior, which reads `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` from `.env` — tha
 this setup relies on. Do not turn the flag on "just in case": on a machine without a system proxy
 it silently disables the `.env` layer.
 
+The second flag closes the gap the first one leaves. `system_proxy_fallback` is a stable feature
+of the core, on by default: with the system-proxy switch off it still lets the core's bootstrap
+calls (login, token exchange) retry a request that is safe to replay through the system proxy —
+the one route by which a request could leave outside the `.env`. The key is not in the public
+config reference, but the core honors it both as `features.system_proxy_fallback = false` and as
+the `--disable system_proxy_fallback` switch. Off, the transport has a single path; ordinary HTTP
+requests never used the fallback and do not change.
+
 The app rewrites the file on its own, so the edit must be surgical: every other line survives byte for byte, the
-newline style is kept, the key is inserted into an existing `[features]` section (or one is
+newline style is kept, each key is inserted into an existing `[features]` section (or one is
 appended), and the top-level dotted spelling `features.respect_system_proxy = false` is an
 equivalent form.
 
@@ -194,8 +203,9 @@ refreshes the `.env` back to the loopback form before every launch, so the two d
 fight over the file. (The sed above is the minimal shape: it rewrites existing lines only. The
 application's version of the same merge also adds missing keys and preserves foreign lines.)
 
-The guard also maintains the flag `respect_system_proxy = false`, the privacy switches and the
-managed-proxy block in the distro's own `~/.codex/config.toml` (`[features.network_proxy]` plus
+The guard also maintains the flags `respect_system_proxy = false` and
+`system_proxy_fallback = false`, the privacy switches and the managed-proxy block in the distro's
+own `~/.codex/config.toml` (`[features.network_proxy]` plus
 the allow-everything domain entry; `[analytics]`/`[feedback]` off and
 `check_for_update_on_startup = false`), so the codex core running inside WSL gets the same
 transport and privacy policy as the Windows one: the flag off makes it read the proxy env the
@@ -206,9 +216,13 @@ distro's sync fail with the reason instead of rewriting the file.
 
 ## Updates
 
-The app updates through the Microsoft Store; the Store's own CDN needs neither the proxy nor
-elevation. The only piece that can sit behind a direct-access block is the provider's version
-manifest — ask for it through the live proxy when in doubt.
+The app updates itself: as a Microsoft Store package — the Store's own CDN needs neither the
+proxy nor the elevation — or through its built-in in-app updater, which is on by default and
+checks and installs updates on its own. That updater is switched off only in Codex's managed
+configuration (`requirements.toml`, `[features] in_app_updates = false`), which the settings
+sync does not touch. The only piece that can sit behind a direct-access block is the provider's
+version manifest — ask for it through the live proxy when in doubt. `pnr codex update` is the
+manual Store pass.
 
 The Linux CLI the app runs inside the distro is installed once and never refreshed by the app,
 while the model catalog it receives is gated by its version — a stale runtime misses newly
@@ -248,6 +262,6 @@ the Codex dot when the runtime lags.
 
 `pnr codex launch` does the whole sequence (chain check → `.env` refresh → the package-context
 start with the flags and the env, restart offer for a running copy); the guard's settings sync
-writes the config.toml flag **off**, the privacy switches, the network-proxy block and the `.env`
+writes the config.toml flags **off**, the privacy switches, the network-proxy block and the `.env`
 (including `NODE_USE_ENV_PROXY`); `pnr guard wsl sync` installs the profile.d layer and the same
-flag, privacy switches and block into the distro's `config.toml`.
+flags, privacy switches and block into the distro's `config.toml`.

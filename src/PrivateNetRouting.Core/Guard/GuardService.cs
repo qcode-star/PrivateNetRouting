@@ -245,10 +245,10 @@ public sealed class GuardService(
             var expected = ClaudeEnvValues.WindowsProxyUrl(config);
             var values = policy.Read();
             policyStatus = values.EgressProxyUrl is null
-                ? new EgressPolicyStatus(GuardState.Off, null, expected, values.DisableWslSessions)
-                : values.EgressProxyUrl == expected && values.DisableWslSessions == 0
-                    ? new EgressPolicyStatus(GuardState.On, values.EgressProxyUrl, expected, values.DisableWslSessions)
-                    : new EgressPolicyStatus(GuardState.Partial, values.EgressProxyUrl, expected, values.DisableWslSessions);
+                ? new EgressPolicyStatus(GuardState.Off, null, expected, values.DisableWslSessions, values.DisableAutoUpdates)
+                : values.EgressProxyUrl == expected && values.DisableWslSessions == 0 && values.DisableAutoUpdates == 1
+                    ? new EgressPolicyStatus(GuardState.On, values.EgressProxyUrl, expected, values.DisableWslSessions, values.DisableAutoUpdates)
+                    : new EgressPolicyStatus(GuardState.Partial, values.EgressProxyUrl, expected, values.DisableWslSessions, values.DisableAutoUpdates);
             if (!config.Guard.ManagePolicy)
             {
                 // read for display only: another profile owns the one machine-wide value
@@ -271,7 +271,7 @@ public sealed class GuardService(
         new LocalBanStatus(GuardState.Unknown, 0, false, 0, [], 0, []) { Detail = ex.Message };
 
     private static EgressPolicyStatus UnknownPolicy(Exception ex) =>
-        new EgressPolicyStatus(GuardState.Unknown, null, "", null) { Detail = ex.Message };
+        new(GuardState.Unknown, null, "", null, null) { Detail = ex.Message };
 
     /// <summary>Ready-made English status strings for the CLI; the GUI formats from the typed fields.</summary>
     internal static IReadOnlyList<GuardItemStatus> BuildItems(
@@ -286,10 +286,12 @@ public sealed class GuardService(
         [
             new(GuardKind.LocalBan, ban.State, ban.Detail ?? $"hosts: {ban.HostsEntries} names{(ban.HostsCurrent || ban.HostsEntries == 0 ? "" : " (stale list)")}; NRPT: {ban.NrptRules} rule(s) on {ban.NrptNamespaces.Count} namespaces{(ban.NrptCurrent ? "" : " (stale list)")}; firewall: {ban.FirewallRules} rule(s) on {ban.FirewallSubnets.Count} subnets{(ban.FirewallCurrent ? "" : " (stale list)")}"),
             new(GuardKind.EgressPolicy, policy.Managed ? policy.State : GuardState.Off, policy.Detail ?? (policy.State == GuardState.On
-                ? $"egressProxyUrl={policy.CurrentUrl}, disableWslSessions={policy.DisableWslSessions}"
+                ? $"egressProxyUrl={policy.CurrentUrl}, disableWslSessions={policy.DisableWslSessions}, disableAutoUpdates={policy.DisableAutoUpdates}"
                 : policy.State == GuardState.Off
                     ? "policy is not set"
-                    : $"egressProxyUrl={policy.CurrentUrl} (expected {policy.ExpectedUrl})")),
+                    : policy.CurrentUrl == policy.ExpectedUrl
+                        ? $"disableWslSessions={policy.DisableWslSessions?.ToString() ?? "<none>"}, disableAutoUpdates={policy.DisableAutoUpdates?.ToString() ?? "<none>"} (expected 0 and 1)"
+                        : $"egressProxyUrl={policy.CurrentUrl} (expected {policy.ExpectedUrl})")),
             new(GuardKind.ClaudeSettings, settings.State, settings.FileMissing
                 ? "settings.json not found"
                 : settings.Detail ?? (settings.State == GuardState.On
@@ -305,9 +307,9 @@ public sealed class GuardService(
                     }.Where(part => part is not null)))),
             new(GuardKind.CodexSettings, codex.State, codex.Detail ?? (codex.State switch
             {
-                GuardState.On => "respect_system_proxy = false (the proxy env is the transport), network_proxy block up to date, analytics/feedback off, update check off, .env proxy env up to date",
+                GuardState.On => "respect_system_proxy = false (the proxy env is the transport), system_proxy_fallback = false, network_proxy block up to date, analytics/feedback off, update check off, .env proxy env up to date",
                 GuardState.Off => "config.toml and .env not found",
-                _ => $"respect_system_proxy={Word(codex.Enabled)}, network_proxy={(codex.NetworkProxyUpToDate ? "up to date" : "not set")}, privacy={(codex.PrivacyUpToDate ? "off" : "not set")}, .env proxy env {(codex.EnvUpToDate ? "up to date" : "stale or missing")}",
+                _ => $"respect_system_proxy={Word(codex.Enabled)}, system_proxy_fallback={Word(codex.SystemProxyFallback)}, network_proxy={(codex.NetworkProxyUpToDate ? "up to date" : "not set")}, privacy={(codex.PrivacyUpToDate ? "off" : "not set")}, .env proxy env {(codex.EnvUpToDate ? "up to date" : "stale or missing")}",
             })),
             new(GuardKind.WslConfig, wsl.State, wsl.Distros.Count == 0
                 ? wsl.Reason

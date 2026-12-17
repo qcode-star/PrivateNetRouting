@@ -16,7 +16,7 @@ namespace PrivateNetRouting.Tests;
 
 internal sealed class FakeEgressPolicyStore : IEgressPolicyStore
 {
-    public EgressPolicyValues Values { get; set; } = new(false, null, null);
+    public EgressPolicyValues Values { get; set; } = new(false, null, null, null);
 
     public string? AppliedUrl { get; private set; }
 
@@ -608,6 +608,7 @@ public class GuardTests : IDisposable
         Assert.Equal("1", (string?)env["DISABLE_BUG_COMMAND"]);
         Assert.Equal("1", (string?)env["DISABLE_FEEDBACK_COMMAND"]);
         Assert.Equal("1", (string?)env["DISABLE_AUTOUPDATER"]);
+        Assert.Equal("1", (string?)env["CLAUDE_CODE_DISABLE_FEATURE_FLAGS"]);
         Assert.Equal("1", (string?)env["DISABLE_GROWTHBOOK"]);
         Assert.Equal("1", (string?)env["DO_NOT_TRACK"]);
         Assert.Equal("1", (string?)env["CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL"]);
@@ -748,6 +749,7 @@ public class GuardTests : IDisposable
         var lines = File.ReadAllLines(config.Codex.SettingsPath);
         Assert.Contains("[features]", lines);
         Assert.Contains("respect_system_proxy = false", lines);
+        Assert.Contains("system_proxy_fallback = false", lines);
         Assert.Contains("[features.network_proxy]", lines);
         Assert.Contains("allow_upstream_proxy = true", lines);
         Assert.Contains("[features.network_proxy.domains]", lines);
@@ -757,7 +759,7 @@ public class GuardTests : IDisposable
         Assert.Contains("check_for_update_on_startup = false", lines);
         var before = File.ReadAllLines(result.BackupPath!);
         Assert.All(before, line => Assert.Contains(line, lines)); // every original line survived byte for byte
-        Assert.Equal(before.Length + 19, lines.Length); // flag block (3) + network block (8) + privacy (6) + update check with its blank (2)
+        Assert.Equal(before.Length + 20, lines.Length); // flags block (4) + network block (8) + privacy (6) + update check with its blank (2)
 
         // the second sync finds the flag already correct: no rewrite, no backup
         var again = guard.Sync();
@@ -775,7 +777,7 @@ public class GuardTests : IDisposable
 
         Assert.True(result.Written);
         Assert.Equal(
-            "check_for_update_on_startup = false\n\n[features]\nrespect_system_proxy = false\nfoo = \"bar\"\n\n[other]\nkey = 1\n\n[features.network_proxy]\nenabled = true\nallow_upstream_proxy = true\nenable_socks5 = false\n\n[features.network_proxy.domains]\n\"*\" = \"allow\"\n\n[analytics]\nenabled = false\n\n[feedback]\nenabled = false\n",
+            "check_for_update_on_startup = false\n\n[features]\nrespect_system_proxy = false\nsystem_proxy_fallback = false\nfoo = \"bar\"\n\n[other]\nkey = 1\n\n[features.network_proxy]\nenabled = true\nallow_upstream_proxy = true\nenable_socks5 = false\n\n[features.network_proxy.domains]\n\"*\" = \"allow\"\n\n[analytics]\nenabled = false\n\n[feedback]\nenabled = false\n",
             File.ReadAllText(config.Codex.SettingsPath));
     }
 
@@ -791,7 +793,7 @@ public class GuardTests : IDisposable
 
         Assert.True(result.Written);
         Assert.Equal(
-            "check_for_update_on_startup = false\r\n\r\n[features]\r\nrespect_system_proxy = false  # let the app decide\r\nother = 1\r\n\r\n[features.network_proxy]\r\nenabled = true\r\nallow_upstream_proxy = true\r\nenable_socks5 = false\r\n\r\n[features.network_proxy.domains]\r\n\"*\" = \"allow\"\r\n\r\n[analytics]\r\nenabled = false\r\n\r\n[feedback]\r\nenabled = false\r\n",
+            "check_for_update_on_startup = false\r\n\r\n[features]\r\nsystem_proxy_fallback = false\r\nrespect_system_proxy = false  # let the app decide\r\nother = 1\r\n\r\n[features.network_proxy]\r\nenabled = true\r\nallow_upstream_proxy = true\r\nenable_socks5 = false\r\n\r\n[features.network_proxy.domains]\r\n\"*\" = \"allow\"\r\n\r\n[analytics]\r\nenabled = false\r\n\r\n[feedback]\r\nenabled = false\r\n",
             File.ReadAllText(config.Codex.SettingsPath)); // the inline comment and the CRLF style survive
         Assert.Equal(GuardState.On, guard.Read().State);
     }
@@ -811,39 +813,46 @@ public class GuardTests : IDisposable
 
         Assert.True(result.Written);
         Assert.Equal(
-            "instructions = \"\"\"\n[features]\nrespect_system_proxy = true\n\"\"\"\nfeatures.respect_system_proxy = false\n\ncheck_for_update_on_startup = false\n\n[features.network_proxy]\nenabled = true\nallow_upstream_proxy = true\nenable_socks5 = false\n\n[features.network_proxy.domains]\n\"*\" = \"allow\"\n\n[analytics]\nenabled = false\n\n[feedback]\nenabled = false\n",
-            File.ReadAllText(config.Codex.SettingsPath)); // the dotted key is rewritten, the string is untouched
+            "instructions = \"\"\"\n[features]\nrespect_system_proxy = true\n\"\"\"\nfeatures.respect_system_proxy = false\nfeatures.system_proxy_fallback = false\n\ncheck_for_update_on_startup = false\n\n[features.network_proxy]\nenabled = true\nallow_upstream_proxy = true\nenable_socks5 = false\n\n[features.network_proxy.domains]\n\"*\" = \"allow\"\n\n[analytics]\nenabled = false\n\n[feedback]\nenabled = false\n",
+            File.ReadAllText(config.Codex.SettingsPath)); // the dotted keys, the string is untouched
         Assert.Equal(GuardState.On, guard.Read().State);
     }
 
     [Theory]
     // a trailing comment on the table header
-    [InlineData("[features] # tweaks\nother = 1\n", "[features] # tweaks\nrespect_system_proxy = false\nother = 1\n")]
-    [InlineData("[features]# tweaks\nrespect_system_proxy = true\n", "[features]# tweaks\nrespect_system_proxy = false\n")]
+    [InlineData("[features] # tweaks\nother = 1\n", "[features] # tweaks\nrespect_system_proxy = false\nsystem_proxy_fallback = false\nother = 1\n")]
+    // the flag already there keeps its place: the missing one goes right after the header
+    [InlineData("[features]# tweaks\nrespect_system_proxy = true\n", "[features]# tweaks\nsystem_proxy_fallback = false\nrespect_system_proxy = false\n")]
     // the table as an inline table
-    [InlineData("features = { other = 1 }\n", "features = { respect_system_proxy = false, other = 1 }\n")]
-    [InlineData("features = {}\n", "features = { respect_system_proxy = false }\n")]
-    [InlineData("features = { respect_system_proxy = true, other = 1 }\n", "features = { respect_system_proxy = false, other = 1 }\n")]
-    // the table defined by top-level dotted keys
-    [InlineData("features.other = true\n[desktop]\nx = 1\n", "features.other = true\nfeatures.respect_system_proxy = false\n[desktop]\nx = 1\n")]
-    // a multi-line value of the dotted sibling is not split: the flag goes after its last line
-    [InlineData("features.list = [\n  \"a\",\n  \"b]\",\n]\n\n[desktop]\nx = 1\n", "features.list = [\n  \"a\",\n  \"b]\",\n]\nfeatures.respect_system_proxy = false\n\n[desktop]\nx = 1\n")]
-    [InlineData("features.nested = [[1, 2],\n  [3]] # done\nother = 2\n", "features.nested = [[1, 2],\n  [3]] # done\nfeatures.respect_system_proxy = false\nother = 2\n")]
-    [InlineData("features.text = \"\"\"\nline [\n\"\"\"\n", "features.text = \"\"\"\nline [\n\"\"\"\nfeatures.respect_system_proxy = false\n")]
+    [InlineData("features = { other = 1 }\n", "features = { respect_system_proxy = false, system_proxy_fallback = false, other = 1 }\n")]
+    [InlineData("features = {}\n", "features = { respect_system_proxy = false, system_proxy_fallback = false }\n")]
+    [InlineData("features = { respect_system_proxy = true, other = 1 }\n", "features = { system_proxy_fallback = false, respect_system_proxy = false, other = 1 }\n")]
+    // the table defined by top-level dotted keys: the second flag joins as a dotted key too —
+    // a [features] header would define the table a second time
+    [InlineData("features.other = true\n[desktop]\nx = 1\n", "features.other = true\nfeatures.respect_system_proxy = false\nfeatures.system_proxy_fallback = false\n[desktop]\nx = 1\n")]
+    [InlineData("features.respect_system_proxy = true\n", "features.respect_system_proxy = false\nfeatures.system_proxy_fallback = false\n")]
+    [InlineData("features.system_proxy_fallback = true\n", "features.system_proxy_fallback = false\nfeatures.respect_system_proxy = false\n")]
+    // a multi-line value of the dotted sibling is not split: the flags go after its last line
+    [InlineData("features.list = [\n  \"a\",\n  \"b]\",\n]\n\n[desktop]\nx = 1\n", "features.list = [\n  \"a\",\n  \"b]\",\n]\nfeatures.respect_system_proxy = false\nfeatures.system_proxy_fallback = false\n\n[desktop]\nx = 1\n")]
+    [InlineData("features.nested = [[1, 2],\n  [3]] # done\nother = 2\n", "features.nested = [[1, 2],\n  [3]] # done\nfeatures.respect_system_proxy = false\nfeatures.system_proxy_fallback = false\nother = 2\n")]
+    [InlineData("features.text = \"\"\"\nline [\n\"\"\"\n", "features.text = \"\"\"\nline [\n\"\"\"\nfeatures.respect_system_proxy = false\nfeatures.system_proxy_fallback = false\n")]
     // a key-like line inside another key's multi-line array is not a sibling
-    [InlineData("x = [\n  \"features.y = 1\",\n]\n", "x = [\n  \"features.y = 1\",\n]\n\n[features]\nrespect_system_proxy = false\n")]
+    [InlineData("x = [\n  \"features.y = 1\",\n]\n", "x = [\n  \"features.y = 1\",\n]\n\n[features]\nrespect_system_proxy = false\nsystem_proxy_fallback = false\n")]
     // a longer key ending in the flag's name is not the flag
-    [InlineData("features = { no_respect_system_proxy = false }\n", "features = { respect_system_proxy = false, no_respect_system_proxy = false }\n")]
-    [InlineData("features = { a.respect_system_proxy = false }\n", "features = { respect_system_proxy = false, a.respect_system_proxy = false }\n")]
-    [InlineData("features = { \"respect_system_proxy\" = false }\n", "features = { respect_system_proxy = false }\n")]
+    [InlineData("features = { no_respect_system_proxy = false }\n", "features = { respect_system_proxy = false, system_proxy_fallback = false, no_respect_system_proxy = false }\n")]
+    [InlineData("features = { a.respect_system_proxy = false }\n", "features = { respect_system_proxy = false, system_proxy_fallback = false, a.respect_system_proxy = false }\n")]
+    [InlineData("features = { \"respect_system_proxy\" = false }\n", "features = { system_proxy_fallback = false, respect_system_proxy = false }\n")]
+    // the fallback flag alone: the first flag is already right, the wrong one is rewritten in place
+    [InlineData("[features]\nrespect_system_proxy = false\nsystem_proxy_fallback = true  # keep\n", "[features]\nrespect_system_proxy = false\nsystem_proxy_fallback = false  # keep\n")]
     // a """ inside a comment opens no string, so the real header after it is still seen
-    [InlineData("# a \"\"\" b\n[features]\nother = 1\n", "# a \"\"\" b\n[features]\nrespect_system_proxy = false\nother = 1\n")]
+    [InlineData("# a \"\"\" b\n[features]\nother = 1\n", "# a \"\"\" b\n[features]\nrespect_system_proxy = false\nsystem_proxy_fallback = false\nother = 1\n")]
     public void CodexSettingsApplyRecognizesEveryFormOfTheFeaturesTable(string existing, string expected)
     {
         var applied = CodexSettingsGuard.Apply(existing);
 
         Assert.Equal(expected, applied);
         Assert.Equal(false, CodexSettingsGuard.FindValue(applied));
+        Assert.Equal(false, CodexSettingsGuard.FindFallbackValue(applied));
         Assert.Equal(applied, CodexSettingsGuard.Apply(applied)); // idempotent
     }
 
@@ -854,6 +863,12 @@ public class GuardTests : IDisposable
         Assert.Null(CodexSettingsGuard.FindValue("features = { other = 1 }\n"));
         Assert.Null(CodexSettingsGuard.FindValue("features = { no_respect_system_proxy = false }\n"));
         Assert.Null(CodexSettingsGuard.FindValue("features = { note = \"respect_system_proxy = true\" }\n"));
+
+        // the fallback flag is read on its own, whatever the first one says
+        Assert.Null(CodexSettingsGuard.FindFallbackValue("[features]\nrespect_system_proxy = false\n"));
+        Assert.Equal(true, CodexSettingsGuard.FindFallbackValue("[features]\nsystem_proxy_fallback = true\n"));
+        Assert.Equal(false, CodexSettingsGuard.FindFallbackValue("features = { system_proxy_fallback = false }\n"));
+        Assert.Null(CodexSettingsGuard.FindFallbackValue("features = { no_system_proxy_fallback = false }\n"));
     }
 
     // ----- the managed network proxy block of config.toml -----
@@ -1004,6 +1019,32 @@ public class GuardTests : IDisposable
     }
 
     [Fact]
+    public void CodexStatusRequiresTheSystemProxyFallbackFlag()
+    {
+        // the first flag is off, but the fallback is on: the transport keeps a second path
+        var config = CodexConfig();
+        File.WriteAllText(config.Codex.SettingsPath, CodexSettingsGuard.ApplyPrivacy(CodexSettingsGuard.ApplyNetworkProxy(
+            "[features]\nrespect_system_proxy = false\nsystem_proxy_fallback = true  # keep\n")));
+        CodexEnvFile.Write(config);
+        var guard = new CodexSettingsGuard(config);
+
+        var partial = guard.Read();
+
+        Assert.Equal(GuardState.Partial, partial.State);
+        Assert.True(partial.NetworkProxyUpToDate); // everything else is in place
+        Assert.True(partial.PrivacyUpToDate);
+        Assert.True(partial.SystemProxyFallback);
+        Assert.Equal("system_proxy_fallback = true (expected false)", partial.Detail); // the one thing that lags
+        Assert.False(CodexSettingsGuard.ConfigUpToDate(File.ReadAllText(config.Codex.SettingsPath)));
+
+        guard.Sync();
+        var on = guard.Read();
+        Assert.Equal(GuardState.On, on.State);
+        Assert.False(on.SystemProxyFallback);
+        Assert.Contains("system_proxy_fallback = false  # keep", File.ReadAllText(config.Codex.SettingsPath));
+    }
+
+    [Fact]
     public void CodexSettingsSyncCreatesTheFileAndStatusDetectsStates()
     {
         var config = CodexConfig();
@@ -1022,6 +1063,7 @@ public class GuardTests : IDisposable
                 "",
                 "[features]",
                 "respect_system_proxy = false",
+                "system_proxy_fallback = false",
                 "",
                 "[features.network_proxy]",
                 "enabled = true",
@@ -1306,9 +1348,9 @@ public class GuardTests : IDisposable
         + $"SETTINGS=present\n{FullSettingsJson(proxy)}\nSETTINGS=END\n"
         + CodexConfigInSync;
 
-    /// <summary>The flag, managed-proxy block and privacy switches of the distro config.toml as the probe reads it back.</summary>
+    /// <summary>The flags, managed-proxy block and privacy switches of the distro config.toml as the probe reads it back.</summary>
     private const string CodexConfigInSync =
-        "CODEXCFG=present\ncheck_for_update_on_startup = false\n\n[features]\nrespect_system_proxy = false\n\n[features.network_proxy]\nenabled = true\nallow_upstream_proxy = true\nenable_socks5 = false\n\n[features.network_proxy.domains]\n\"*\" = \"allow\"\n\n[analytics]\nenabled = false\n\n[feedback]\nenabled = false\nCODEXCFG=END\n";
+        "CODEXCFG=present\ncheck_for_update_on_startup = false\n\n[features]\nrespect_system_proxy = false\nsystem_proxy_fallback = false\n\n[features.network_proxy]\nenabled = true\nallow_upstream_proxy = true\nenable_socks5 = false\n\n[features.network_proxy.domains]\n\"*\" = \"allow\"\n\n[analytics]\nenabled = false\n\n[feedback]\nenabled = false\nCODEXCFG=END\n";
 
     /// <summary>The NO_PROXY export of the Codex snippet as the probe reads it back (no bypass domains configured).</summary>
     private const string CodexNoProxyLine = "    export NO_PROXY='localhost,127.0.0.1,.local'\n";
@@ -1645,6 +1687,24 @@ public class GuardTests : IDisposable
         Assert.Equal(GuardState.Partial, status.Distros[0].State);
         Assert.Contains("codex config.toml does not set respect_system_proxy = false", status.Distros[0].Reason);
         Assert.Contains("codex config.toml has no network_proxy block", status.Distros[0].Reason);
+    }
+
+    [Fact]
+    public async Task WslStatusRequiresTheSystemProxyFallbackFlagInTheDistroConfig()
+    {
+        // the fallback left on in the distro: the transport there keeps a second path too
+        var runner = new FakeWslRunner
+        {
+            Installed = ["d1"],
+            Running = ["d1"],
+            ProbeOutput = _ => WslProbeInSync("u1").Replace("system_proxy_fallback = false", "system_proxy_fallback = true"),
+        };
+        var guard = new WslConfigGuard(WslConfig("on", ("d1", "u1")), runner, gatewayProvider: () => IPAddress.Parse("192.0.2.1"));
+
+        var status = await guard.ReadAsync(CancellationToken.None);
+
+        Assert.Equal(GuardState.Partial, status.Distros[0].State);
+        Assert.Contains("codex config.toml sets system_proxy_fallback = true (expected false)", status.Distros[0].Reason);
     }
 
     [Fact]
@@ -2263,7 +2323,7 @@ public class GuardTests : IDisposable
     private static GuardSnapshot Snapshot(
         GuardState ban, GuardState policy, GuardState claude, GuardState codex, WslConfigStatus wsl) => new(
         new LocalBanStatus(ban, 0, true, 0, [], 0, []),
-        new EgressPolicyStatus(policy, null, "", null),
+        new EgressPolicyStatus(policy, null, "", null, null),
         new ClaudeSettingsStatus(claude, null, null, "", "", false),
         new CodexSettingsStatus(codex, null, false, true),
         wsl,
@@ -2322,7 +2382,7 @@ public class GuardTests : IDisposable
     {
         var snapshot = new GuardSnapshot(
             new LocalBanStatus(GuardState.On, 0, true, 0, [], 0, []),
-            new EgressPolicyStatus(GuardState.Partial, null, "", null) { Managed = false },
+            new EgressPolicyStatus(GuardState.Partial, null, "", null, null) { Managed = false },
             new ClaudeSettingsStatus(GuardState.On, null, null, "", "", false),
             new CodexSettingsStatus(GuardState.On, null, false, true),
             WslConfigStatus.LayerOff("no distros configured"),
@@ -2838,7 +2898,7 @@ public class GuardTests : IDisposable
         HostsFileBlock.Apply(config.Guard.HostsFile, config.Guard.HostsBeginMarker, config.Guard.HostsEndMarker, config.Guard.HostsComment, config.BanHosts);
         var service = MakeService(
             config,
-            new FakeEgressPolicyStore { Values = new EgressPolicyValues(true, "http://127.0.0.1:18082", 0) },
+            new FakeEgressPolicyStore { Values = new EgressPolicyValues(true, "http://127.0.0.1:18082", 0, 1) },
             banOps,
             new FakeSystemProxyStore { Status = new SystemProxyStatus(true, "127.0.0.1:18082", "localhost") { Ours = true } },
             new FakeElevatedRunner(),
@@ -2853,6 +2913,7 @@ public class GuardTests : IDisposable
         Assert.Contains($"NRPT: 1 rule(s) on {config.BanTrees.Count * 2} namespaces;", snapshot[GuardKind.LocalBan].Detail);
         Assert.DoesNotContain("stale", snapshot[GuardKind.LocalBan].Detail);
         Assert.Contains("egressProxyUrl=http://127.0.0.1:18082", snapshot[GuardKind.EgressPolicy].Detail);
+        Assert.Contains("disableAutoUpdates=1", snapshot[GuardKind.EgressPolicy].Detail);
     }
 
     /// <summary>The NRPT namespaces the apply writes for the configured subtrees.</summary>
@@ -3030,7 +3091,7 @@ public class GuardTests : IDisposable
         config.Guard.BanProbes = ["probe.invalid"];
         var service = MakeService(
             config,
-            new FakeEgressPolicyStore { Values = new EgressPolicyValues(true, "http://10.0.0.9:1", 0) },
+            new FakeEgressPolicyStore { Values = new EgressPolicyValues(true, "http://10.0.0.9:1", 0, 1) },
             new FakeBanSystemOps { Layers = new BanLayersState(1, [".claude.ai"], 0, []) }, // no firewall
             new FakeSystemProxyStore(),
             new FakeElevatedRunner(),
@@ -3041,6 +3102,35 @@ public class GuardTests : IDisposable
         Assert.Equal(GuardState.Partial, snapshot.Policy.State);
         Assert.Contains("expected http://127.0.0.1:18082", snapshot[GuardKind.EgressPolicy].Detail);
         Assert.Equal(GuardState.Off, snapshot[GuardKind.SystemProxy].State);
+    }
+
+    [Fact]
+    public async Task APolicyWithoutTheAutoUpdateSwitchIsPartialAndNamesTheLaggingValue()
+    {
+        // a policy written before the switch existed, or switched off by hand: the URL is right,
+        // the layer is not — and the detail names the value that lags, not the URL
+        var config = new AppConfig { Guard = new GuardConfig { HostsFile = Path.Combine(_tempDir, "hosts-policy-updates") } };
+        var policyStore = new FakeEgressPolicyStore { Values = new EgressPolicyValues(true, ClaudeEnvValues.WindowsProxyUrl(config), 0, null) };
+        var service = MakeService(config, policyStore, new FakeBanSystemOps(), new FakeSystemProxyStore(), new FakeElevatedRunner(), out _);
+
+        var snapshot = await service.GetStatusAsync(CancellationToken.None);
+        Assert.Equal(GuardState.Partial, snapshot.Policy.State);
+        Assert.Contains("disableWslSessions=0, disableAutoUpdates=<none> (expected 0 and 1)", snapshot[GuardKind.EgressPolicy].Detail);
+
+        policyStore.Values = policyStore.Values with { DisableAutoUpdates = 0 };
+        snapshot = await service.GetStatusAsync(CancellationToken.None);
+        Assert.Equal(GuardState.Partial, snapshot.Policy.State);
+        Assert.Contains("disableAutoUpdates=0", snapshot[GuardKind.EgressPolicy].Detail);
+
+        policyStore.Values = policyStore.Values with { DisableAutoUpdates = 1, DisableWslSessions = 1 };
+        snapshot = await service.GetStatusAsync(CancellationToken.None);
+        Assert.Equal(GuardState.Partial, snapshot.Policy.State);
+        Assert.Contains("disableWslSessions=1", snapshot[GuardKind.EgressPolicy].Detail);
+
+        policyStore.Values = policyStore.Values with { DisableAutoUpdates = 1, DisableWslSessions = 0 };
+        snapshot = await service.GetStatusAsync(CancellationToken.None);
+        Assert.Equal(GuardState.On, snapshot.Policy.State);
+        Assert.Contains("disableAutoUpdates=1", snapshot[GuardKind.EgressPolicy].Detail);
     }
 
     [Fact]
@@ -3115,7 +3205,7 @@ public class GuardTests : IDisposable
         var config = new AppConfig();
         config.Guard.HostsFile = Path.Combine(_tempDir, "hosts-status-unmanaged");
         config.Guard.ManagePolicy = false;
-        var policy = new FakeEgressPolicyStore { Values = new EgressPolicyValues(true, "http://127.0.0.1:18081", 0) };
+        var policy = new FakeEgressPolicyStore { Values = new EgressPolicyValues(true, "http://127.0.0.1:18081", 0, 1) };
         var service = MakeService(config, policy, new FakeBanSystemOps(), new FakeSystemProxyStore(), new FakeElevatedRunner(), out _);
 
         var (_, policyStatus) = await service.GetCoreStatusAsync(CancellationToken.None);
@@ -3681,7 +3771,7 @@ public class GuardTests : IDisposable
         var all = Assert.ThrowsAny<IOException>(() => GuardElevatedCommands.ApplyAll(config, log, allOps, policy, enable: false));
         Assert.Equal(["nrpt-off", "fw-off", "flush"], allOps.Calls);
         Assert.True(policy.Removed);
-        Assert.Contains("egressProxyUrl and disableWslSessions removed", all.Message);
+        Assert.Contains("egressProxyUrl, disableWslSessions and disableAutoUpdates removed", all.Message);
         Assert.Contains("hosts block was NOT removed", all.Message);
         Assert.Equal(hosts, File.ReadAllText(config.Guard.HostsFile));
     }
@@ -3745,13 +3835,13 @@ public class GuardTests : IDisposable
         Assert.Equal(["nrpt-on", "fw-on", "flush"], ops.Calls);
         Assert.Equal("http://127.0.0.1:18082", policy.AppliedUrl);
         Assert.False(policy.Removed);
-        Assert.Contains("egressProxyUrl=http://127.0.0.1:18082", onDetail);
+        Assert.Contains("egressProxyUrl=http://127.0.0.1:18082, disableWslSessions=0, disableAutoUpdates=1", onDetail);
 
         var offDetail = GuardElevatedCommands.ApplyAll(config, log, ops, policy, enable: false);
 
         Assert.Equal(["nrpt-on", "fw-on", "flush", "nrpt-off", "fw-off", "flush"], ops.Calls);
         Assert.True(policy.Removed);
-        Assert.Contains("removed", offDetail);
+        Assert.Contains("egressProxyUrl, disableWslSessions and disableAutoUpdates removed", offDetail);
     }
 
     /// <summary>

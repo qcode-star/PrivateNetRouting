@@ -230,11 +230,11 @@ public static class GuardElevatedCommands
         {
             var url = ClaudeEnvValues.WindowsProxyUrl(config);
             policy.Apply(url);
-            return $"egressProxyUrl={url}, disableWslSessions=0";
+            return $"egressProxyUrl={url}, disableWslSessions=0, disableAutoUpdates=1";
         }
 
         policy.Remove();
-        return "egressProxyUrl and disableWslSessions removed";
+        return "egressProxyUrl, disableWslSessions and disableAutoUpdates removed";
     }
 
     private static string ProbeVerdict(bool? blocked) => blocked switch

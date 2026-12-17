@@ -45,8 +45,10 @@ public static class ClaudeSettingsShape
     /// <summary>
     /// The nonessential-traffic env switches, provisioned together with the proxy env: telemetry,
     /// error reporting, the feedback paths (both names of the command switch), the session surveys,
-    /// feature-flag fetching, the auto-updater and the plugin-marketplace auto-install (the one
-    /// channel the umbrella switch does not cover).
+    /// feature-flag fetching (both names: CLAUDE_CODE_DISABLE_FEATURE_FLAGS is the documented
+    /// switch of engines 2.1.319 and newer, DISABLE_GROWTHBOOK the superseded name that those
+    /// engines still honor and the older ones need), the auto-updater and the
+    /// plugin-marketplace auto-install (the one channel the umbrella switch does not cover).
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> PrivacyEnv = new Dictionary<string, string>
     {
@@ -57,6 +59,7 @@ public static class ClaudeSettingsShape
         ["CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY"] = "1",
         ["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1",
         ["DISABLE_AUTOUPDATER"] = "1",
+        ["CLAUDE_CODE_DISABLE_FEATURE_FLAGS"] = "1",
         ["DISABLE_GROWTHBOOK"] = "1",
         ["DO_NOT_TRACK"] = "1",
         ["CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL"] = "1",

@@ -1663,10 +1663,12 @@ internal static class Program
                                  WSL config; --live adds DNS/direct/proxied probes
             pnr guard ban on|off local ban on direct access: hosts + NRPT + firewall (UAC)
             pnr guard policy on|off
-                                 managed policy egressProxyUrl + disableWslSessions=0 (UAC)
+                                 managed policy egressProxyUrl + disableWslSessions=0 +
+                                 disableAutoUpdates=1 (UAC)
             pnr guard settings sync
                                  write env (proxy + NO_PROXY) into Claude Code settings.json,
-                                 [features] respect_system_proxy = false, the privacy switches
+                                 [features] respect_system_proxy = false and
+                                 system_proxy_fallback = false, the privacy switches
                                  (analytics/feedback off, update check off) into Codex config.toml
                                  and the proxy env into the .env of CODEX_HOME
             pnr guard wsl sync   update the WSL layer of the distros (wsl.distros): the startup

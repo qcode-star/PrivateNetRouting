@@ -5,13 +5,13 @@ public enum GuardKind
     /// <summary>Local direct-access ban: hosts + NRPT + firewall.</summary>
     LocalBan,
 
-    /// <summary>Managed policy of Claude egressProxyUrl + disableWslSessions=0.</summary>
+    /// <summary>Managed policy of Claude: egressProxyUrl + disableWslSessions=0 + disableAutoUpdates=1.</summary>
     EgressPolicy,
 
     /// <summary>env (HTTPS_PROXY/HTTP_PROXY/NO_PROXY) in settings.json of Claude Code, Windows.</summary>
     ClaudeSettings,
 
-    /// <summary>The flag `[features] respect_system_proxy` in config.toml of Codex (desktop and CLI).</summary>
+    /// <summary>The flags `[features] respect_system_proxy` / `system_proxy_fallback` in config.toml of Codex (desktop and CLI).</summary>
     CodexSettings,
 
     /// <summary>WSL: startup script with the proxy address + settings.json in the distro.</summary>
@@ -63,6 +63,7 @@ public sealed record EgressPolicyStatus(
     string? CurrentUrl,
     string ExpectedUrl,
     int? DisableWslSessions,
+    int? DisableAutoUpdates,
     string? Detail = null)
 {
     /// <summary>
@@ -115,7 +116,7 @@ public sealed record SystemProxyStatus(bool Enabled, string? Server, string? Ove
 }
 
 /// <summary>
-/// Status of the Codex settings layer: the flag and the managed-proxy block are read from
+/// Status of the Codex settings layer: the flags and the managed-proxy block are read from
 /// config.toml, the proxy env from the .env of the same CODEX_HOME (the embedded core loads it
 /// itself — see CodexEnvFile). Files that are absent (Codex is not installed or has never run)
 /// mean the layer is off, a flag, block or env that is absent or stale — partial.
@@ -127,6 +128,8 @@ public sealed record CodexSettingsStatus(
     bool EnvUpToDate,
     string? Detail = null)
 {
+    /// <summary>The value of `[features] system_proxy_fallback`; null — not set.</summary>
+    public bool? SystemProxyFallback { get; init; }
     /// <summary>Whether config.toml carries the `[features.network_proxy]` block the guard maintains.</summary>
     public bool NetworkProxyUpToDate { get; init; }
 

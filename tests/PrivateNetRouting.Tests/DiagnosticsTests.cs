@@ -121,7 +121,7 @@ public class DiagnosticsTests : IDisposable
         probe.Result = HealthProbeResult.OkIn(10, "HTTP/1.1 200 Connection Established");
         guardCore.Status = (
             new LocalBanStatus(GuardState.On, 38, true, 1, ["claude.ai"], 3, ["160.79.104.0/21"]),
-            new EgressPolicyStatus(GuardState.On, "http://127.0.0.1:18082", "http://127.0.0.1:18082", 0));
+            new EgressPolicyStatus(GuardState.On, "http://127.0.0.1:18082", "http://127.0.0.1:18082", 0, 1));
         _gateway = IPAddress.Parse("192.0.2.77");
 
         var summary = await service.GetSummaryAsync(CancellationToken.None);
@@ -190,7 +190,7 @@ public class DiagnosticsTests : IDisposable
         probe.Result = HealthProbeResult.OkIn(320, "HTTP/1.1 200 Connection Established");
         guardCore.Status = (
             new LocalBanStatus(GuardState.On, 38, true, 1, ["claude.ai", "openai.com"], 3, ["160.79.104.0/21"]),
-            new EgressPolicyStatus(GuardState.On, "http://127.0.0.1:18082", "http://127.0.0.1:18082", 0));
+            new EgressPolicyStatus(GuardState.On, "http://127.0.0.1:18082", "http://127.0.0.1:18082", 0, 1));
 
         var summary = await service.GetSummaryAsync(CancellationToken.None);
 
@@ -434,7 +434,7 @@ public class DiagnosticsTests : IDisposable
         };
         var policy = new FakeEgressPolicyStore
         {
-            Values = new EgressPolicyValues(true, ClaudeEnvValues.WindowsProxyUrl(config), 0),
+            Values = new EgressPolicyValues(true, ClaudeEnvValues.WindowsProxyUrl(config), 0, 1),
         };
         var log = new FileLog(Path.Combine(_tempDir, $"guard-{Guid.NewGuid():N}.log"));
         var guard = new GuardService(
@@ -592,7 +592,7 @@ public class DiagnosticsTests : IDisposable
     private sealed class FakeGuardCore
     {
         public (LocalBanStatus, EgressPolicyStatus) Status { get; set; } =
-            (LocalBanStatus.Off, new EgressPolicyStatus(GuardState.Off, null, "http://127.0.0.1:18082", null));
+            (LocalBanStatus.Off, new EgressPolicyStatus(GuardState.Off, null, "http://127.0.0.1:18082", null, null));
 
         public Task<(LocalBanStatus Ban, EgressPolicyStatus Policy)> Next(CancellationToken ct) =>
             Task.FromResult(Status);

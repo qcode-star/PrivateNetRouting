@@ -309,12 +309,14 @@ public sealed class DiagnosticsService(
             {
                 GuardState.On => new DiagLine(
                     "egress policy",
-                    $"egressProxyUrl={policy.CurrentUrl}, disableWslSessions={policy.DisableWslSessions}",
+                    $"egressProxyUrl={policy.CurrentUrl}, disableWslSessions={policy.DisableWslSessions}, disableAutoUpdates={policy.DisableAutoUpdates}",
                     DiagMark.Good),
                 GuardState.Off => new DiagLine("egress policy", "not set (Claude may go direct)", DiagMark.Bad),
                 GuardState.Partial => new DiagLine(
                     "egress policy",
-                    $"{policy.CurrentUrl} (expected {policy.ExpectedUrl})",
+                    policy.CurrentUrl == policy.ExpectedUrl
+                        ? $"disableWslSessions={policy.DisableWslSessions?.ToString() ?? "<none>"}, disableAutoUpdates={policy.DisableAutoUpdates?.ToString() ?? "<none>"} (expected 0 and 1)"
+                        : $"{policy.CurrentUrl} (expected {policy.ExpectedUrl})",
                     DiagMark.Warn),
                 _ => new DiagLine("egress policy", policy.Detail ?? "unknown", DiagMark.Neutral),
             };

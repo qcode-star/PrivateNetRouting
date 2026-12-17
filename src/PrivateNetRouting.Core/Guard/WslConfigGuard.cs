@@ -1594,6 +1594,13 @@ public sealed class WslConfigGuard(
                 : "codex config.toml does not set respect_system_proxy = false");
         }
 
+        if (proxyEnvExpected && CodexSettingsGuard.FindFallbackValue(read.CodexConfigText) != false)
+        {
+            parts.Add(CodexSettingsGuard.FindFallbackValue(read.CodexConfigText) is { } flag
+                ? $"codex config.toml sets system_proxy_fallback = {flag.ToString().ToLowerInvariant()} (expected false)"
+                : "codex config.toml does not set system_proxy_fallback = false");
+        }
+
         if (proxyEnvExpected && !CodexSettingsGuard.NetworkProxyUpToDate(read.CodexConfigText))
         {
             parts.Add("codex config.toml has no network_proxy block");

@@ -12,8 +12,24 @@ dials through an upstream; what follows is the client side.
 
 ## Claude Desktop on Windows
 
-Claude Desktop is an Electron/Chromium application: the proxy is given by Chromium command-line
-flags at process start.
+Claude Desktop is an Electron/Chromium application. Two layers point it at the proxy, and under
+the managed policy the policy is the one that holds.
+
+**The managed policy — the primary path.** `HKLM\SOFTWARE\Policies\Claude` (writing it needs
+admin rights):
+
+| Value | Type | Effect |
+|---|---|---|
+| `egressProxyUrl` | string | The proxy URL. The app pins itself to it and ignores the OS proxy settings; only an HTTP proxy is accepted (no SOCKS, no `user:pass@`), and a request is not sent until the proxy is really in effect. The app sets Chromium's proxy switches itself, and they replace whatever the launch carried — including its own bypass list, which is loopback and `*.local`. |
+| `disableWslSessions` | DWORD `0` (or the string `false`) | Any value under the policy key puts the app into managed mode, where Code sessions inside WSL are disabled by default; an explicit `0` at the machine level brings them back. |
+| `disableAutoUpdates` | DWORD `1` | The built-in updater stops asking for updates altogether. Its update downloads are among the requests the pinned proxy does not carry, so they would go straight to hosts under the direct-access ban; Claude is updated through the application's own updater instead. The Claude Code engines the app downloads for its Code sessions are a separate mechanism — the key does not touch them. |
+
+The pinned proxy does not carry everything, whatever the config says: the Linux VM of the app,
+EDR sensors, credential helper scripts, update downloads, the OS identity broker and the system
+browser keep their own paths. A launch that finds the policy missing or pointing elsewhere is
+warned about in the log, never blocked.
+
+**The command-line flags** — what the launcher passes, and what a launch without the policy has:
 
 ```text
 claude-desktop.exe --proxy-server=http://127.0.0.1:18081 --proxy-bypass-list=<list>
@@ -36,15 +52,9 @@ part of the picture, or the overlay's own addresses would try to ride the proxy.
 
 **The single-instance trap.** Claude Desktop is single-instance: a start while a copy is already
 running only activates that copy's window — the flags of the new start never reach the running
-processes. A copy started outside the launcher keeps its own (direct) network path until it is
-closed. So: detect the running copy, close it gracefully (a window close request), force-kill what
-survives the grace period, then start with the flags.
-
-**Coverage beyond the flags.** Flags apply only to launches that carry them. The layer that takes
-effect for any launch method is the managed policy: `HKLM\SOFTWARE\Policies\Claude`, string value
-`egressProxyUrl` = the proxy URL (needs admin rights to set). Keep `disableWslSessions = 0` there
-if the WSL integration is wanted. A missing or mismatched policy deserves a warning at launch
-time — it is the safety net, not the primary path.
+processes. A copy started outside the launcher keeps its own network path until it is closed. So:
+detect the running copy, close it gracefully (a window close request), force-kill what survives
+the grace period, then start with the flags.
 
 ## Claude Code on Windows
 
@@ -72,6 +82,7 @@ inside them, and the engine built into the desktop app reads the same file:
     "DISABLE_BUG_COMMAND": "1",
     "DISABLE_FEEDBACK_COMMAND": "1",
     "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_FEATURE_FLAGS": "1",
     "DISABLE_GROWTHBOOK": "1",
     "DO_NOT_TRACK": "1",
     "CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL": "1",
@@ -94,8 +105,10 @@ hands name resolution to the proxy, so the names ride the CONNECT and the local 
 out of the path. `NO_PROXY` is curl-style: each zone is two entries — `zone` and `.zone`
 (subdomains) — unlike Chromium's `*.zone` spelling. The same file also carries the
 nonessential-traffic switches (telemetry, error reporting, the feedback paths, the session
-surveys, feature-flag fetching, the auto-updater, the plugin-marketplace auto-install) and the
-attribution keys (no `Co-Authored-By` trailer on commits, no attribution line on pull requests).
+surveys, feature-flag fetching — under both names: `CLAUDE_CODE_DISABLE_FEATURE_FLAGS` for
+engines 2.1.319 and newer, `DISABLE_GROWTHBOOK` for the older ones — the auto-updater, the
+plugin-marketplace auto-install) and the attribution keys (no `Co-Authored-By` trailer on
+commits, no attribution line on pull requests).
 Edit
 surgically: preserve every other key of the file, and keep a timestamped backup before a rewrite —
 the file belongs to Claude, not to the proxy setup.
@@ -206,7 +219,8 @@ Flags and env cover only the launches that carry them. When direct access must b
 layer the rest — each layer with stable identifiers of its own, so that re-running the setup
 maintains the existing rules instead of piling up parallel ones:
 
-- the managed `egressProxyUrl` policy — applies to any launch method;
+- the managed policy of Claude Desktop (`egressProxyUrl`, `disableWslSessions`,
+  `disableAutoUpdates`) — applies to any launch method;
 - a hosts-file block for the service domains;
 - one NRPT rule for their subtrees, pointing them at a resolver address where nothing answers —
   name resolution for them simply fails;
@@ -219,7 +233,8 @@ connect.
 ## What the application automates
 
 `pnr launch` does the desktop part (chain check → flags → restart offer for a running copy);
-`pnr guard settings sync` writes the Windows settings.json (proxy env, `NO_PROXY`, the privacy
-switches and the attribution keys); `pnr guard wsl sync` installs the
+`pnr guard policy on` writes the three policy values (one elevation, UAC); `pnr guard settings
+sync` writes the Windows settings.json (proxy env, `NO_PROXY`, the privacy switches and the
+attribution keys); `pnr guard wsl sync` installs the
 startup script and the distro settings.json (backups first, files touched only on an actual
 change); `pnr check` is the CONNECT roundtrip.

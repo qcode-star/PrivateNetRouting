@@ -5,12 +5,12 @@ namespace PrivateNetRouting.Core.Guard;
 
 /// <summary>
 /// The persistent guard layer of Codex (ChatGPT desktop and the CLI), two files of CODEX_HOME:
-/// the flag `[features] respect_system_proxy = false` and the `[features.network_proxy]` block in
-/// `~/.codex/config.toml` — the latter turns on Codex's managed network proxy for sandboxed
-/// commands and lets it honour the proxy env for its upstream, so command traffic leaves through
-/// the application's forward proxy instead of a direct route. The permission profile still decides
-/// whether the sandbox has network at all; the guard never edits `[permissions]` or
-/// `default_permissions`. The second file is the proxy env
+/// the flags `[features] respect_system_proxy = false` and `system_proxy_fallback = false`, the
+/// `[features.network_proxy]` block in `~/.codex/config.toml` — the block turns on Codex's
+/// managed network proxy for sandboxed commands and lets it honour the proxy env for its
+/// upstream, so command traffic leaves through the application's forward proxy instead of a
+/// direct route. The permission profile still decides whether the sandbox has network at all;
+/// the guard never edits `[permissions]` or `default_permissions`. The second file is the proxy env
 /// (HTTP_PROXY/HTTPS_PROXY/ALL_PROXY/NO_PROXY/NODE_USE_ENV_PROXY) in `~/.codex/.env`.
 /// The embedded CLI core loads .env after its own start: the desktop app strips the inherited
 /// proxy env variables from the processes it spawns, so this file is what actually carries the
@@ -22,6 +22,13 @@ namespace PrivateNetRouting.Core.Guard;
 /// account requests then go direct and fail on a blocked network. With `false` the core keeps
 /// reqwest's default proxy behavior, which reads HTTP_PROXY/HTTPS_PROXY/ALL_PROXY from .env; that
 /// is the transport this guard relies on.
+///
+/// The second flag of the same table closes the gap that one leaves: `system_proxy_fallback =
+/// false`. The fallback is a stable core feature, on by default: with the system-proxy switch
+/// off it still lets the core's bootstrap calls (login, token exchange) retry a request that is
+/// safe to replay through the system proxy — the one route by which a request could leave
+/// outside the proxy env. It is maintained off, so the transport has a single path; the ordinary
+/// HTTP transport never used the fallback and does not change.
 ///
 /// The same file carries the privacy policy: `[analytics] enabled = false` (the desktop shell keys
 /// OpenAI analytics, Sentry error reporting, website reporting and its Datadog sink off the same
@@ -45,8 +52,12 @@ public sealed class CodexSettingsGuard(AppConfig config)
 {
     private const string SectionName = "features";
     private const string KeyName = "respect_system_proxy";
+    private const string FallbackKeyName = "system_proxy_fallback";
     private const string DottedKey = SectionName + "." + KeyName;
     private const string FlagValue = "false";
+
+    /// <summary>The `[features]` keys of the transport policy, in file order.</summary>
+    private static readonly string[] FeatureKeys = [KeyName, FallbackKeyName];
 
     // The sandbox network layer of newer Codex builds: Codex runs its own managed proxy for the
     // commands a permission profile lets out to the network, and that proxy honours the proxy env
@@ -95,12 +106,14 @@ public sealed class CodexSettingsGuard(AppConfig config)
             }
 
             var value = FindValue(flagText);
+            var fallback = FindFallbackValue(flagText);
             var networkOk = NetworkProxyUpToDate(flagText);
             var privacyOk = PrivacyUpToDate(flagText);
-            if (value == false && networkOk && privacyOk && envOk)
+            if (value == false && fallback == false && networkOk && privacyOk && envOk)
             {
                 return new CodexSettingsStatus(GuardState.On, false, FileMissing: false, EnvUpToDate: true)
                 {
+                    SystemProxyFallback = false,
                     NetworkProxyUpToDate = true,
                     PrivacyUpToDate = true,
                 };
@@ -118,6 +131,13 @@ public sealed class CodexSettingsGuard(AppConfig config)
                     true => $"{KeyName} = true (expected false)",
                     _ => $"{DottedKey} is not set",
                 });
+            }
+
+            if (flagText is not null && fallback != false)
+            {
+                parts.Add(fallback is { } set
+                    ? $"{FallbackKeyName} = {set.ToString().ToLowerInvariant()} (expected false)"
+                    : $"{SectionName}.{FallbackKeyName} is not set");
             }
 
             if (!networkOk)
@@ -138,6 +158,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
             return new CodexSettingsStatus(GuardState.Partial, value, !flagExists, envOk)
             {
                 Detail = string.Join("; ", parts),
+                SystemProxyFallback = fallback,
                 NetworkProxyUpToDate = networkOk,
                 PrivacyUpToDate = privacyOk,
             };
@@ -173,32 +194,54 @@ public sealed class CodexSettingsGuard(AppConfig config)
     }
 
     /// <summary>Value of the flag from a config.toml text; null — absent or unparsable.</summary>
-    internal static bool? FindValue(string? text)
+    internal static bool? FindValue(string? text) => FindFeatureValue(text, KeyName);
+
+    /// <summary>Value of the system-proxy fallback flag from a config.toml text; null — absent or unparsable.</summary>
+    internal static bool? FindFallbackValue(string? text) => FindFeatureValue(text, FallbackKeyName);
+
+    private static bool? FindFeatureValue(string? text, string key)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
             return null;
         }
 
-        return Locate(SplitLines(text)).Value;
+        return Locate(SplitLines(text), key).Value;
     }
 
-    /// <summary>Whether a config.toml carries the maintained Codex shape: the flag off, the managed-proxy block and the privacy switches.</summary>
+    /// <summary>Whether config.toml carries the maintained Codex shape: both flags off, the managed-proxy block and the privacy switches.</summary>
     internal static bool ConfigUpToDate(string? text) =>
-        FindValue(text) == false && NetworkProxyUpToDate(text) && PrivacyUpToDate(text);
+        FindValue(text) == false && FindFallbackValue(text) == false && NetworkProxyUpToDate(text) && PrivacyUpToDate(text);
 
     /// <summary>
-    /// The flag line inserted/updated in a config.toml text: an existing key is rewritten in place
-    /// (both the section form and the top-level dotted form), otherwise the key is inserted into
-    /// the existing `[features]` section or a new section is appended. null/empty input — a fresh
-    /// file with just the section.
+    /// The `[features]` flags inserted/updated in a config.toml text: an existing key is rewritten
+    /// in place (both the section form and the top-level dotted form), otherwise each key is
+    /// inserted into the existing `[features]` section or a new section is appended. null/empty
+    /// input — a fresh file with just the section.
     /// </summary>
     internal static string Apply(string? existing)
     {
         var newline = existing is not null && existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         var lines = SplitLines(existing ?? "");
-        var flagLine = $"{KeyName} = {FlagValue}";
-        var location = Locate(lines);
+
+        // every key lands right after the table's start (or after the first dotted sibling), so
+        // the keys go in reverse: each one then stands after the keys declared before it
+        for (var i = FeatureKeys.Length - 1; i >= 0; i--)
+        {
+            ApplyFeature(lines, FeatureKeys[i]);
+        }
+
+        return string.Join(newline, lines) + newline;
+    }
+
+    /// <summary>
+    /// One `[features]` key: an existing key is rewritten in place, otherwise it is inserted
+    /// after the section header, after the first dotted sibling, or the section is appended.
+    /// </summary>
+    private static void ApplyFeature(List<string> lines, string key)
+    {
+        var location = Locate(lines, key);
+        var flagLine = $"{key} = {FlagValue}";
 
         if (location.KeyIndex >= 0)
         {
@@ -207,7 +250,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
         else if (location.InlineIndex >= 0)
         {
             // features = { ... } is the table already: a second [features] would be invalid TOML
-            lines[location.InlineIndex] = SetInlineFlag(lines[location.InlineIndex]);
+            lines[location.InlineIndex] = SetInlineFlag(lines[location.InlineIndex], key);
         }
         else if (location.SectionStart >= 0)
         {
@@ -217,7 +260,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
         {
             // features.other = ... already defines the table by dotted keys; the flag joins them,
             // after the sibling's complete value (a multi-line array or string must not be split)
-            lines.Insert(AfterValue(StructuralLines(lines), location.DottedSiblingIndex), $"{DottedKey} = {FlagValue}");
+            lines.Insert(AfterValue(StructuralLines(lines), location.DottedSiblingIndex), $"{SectionName}.{key} = {FlagValue}");
         }
         else
         {
@@ -229,8 +272,6 @@ public sealed class CodexSettingsGuard(AppConfig config)
             lines.Add($"[{SectionName}]");
             lines.Add(flagLine);
         }
-
-        return string.Join(newline, lines) + newline;
     }
 
     /// <summary>
@@ -721,14 +762,19 @@ public sealed class CodexSettingsGuard(AppConfig config)
         int DottedSiblingIndex = -1);
 
     // the whole key, bare or quoted: not the tail of another bare key (no_respect_system_proxy)
-    // or of a dotted one (x.respect_system_proxy)
-    private static readonly System.Text.RegularExpressions.Regex InlineFlag =
-        new($@"(?<![\w.\-""'])([""']?){KeyName}\1\s*=\s*(true|false)\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    // or of a dotted one (x.respect_system_proxy); one pattern per maintained key
+    private static readonly Dictionary<string, System.Text.RegularExpressions.Regex> InlineFlags = [];
 
-    private static FlagLocation Locate(IReadOnlyList<string> lines)
+    private static System.Text.RegularExpressions.Regex InlineFlagOf(string key) =>
+        InlineFlags.TryGetValue(key, out var pattern)
+            ? pattern
+            : InlineFlags[key] = new($@"(?<![\w.\-""'])([""']?){key}\1\s*=\s*(true|false)\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static FlagLocation Locate(IReadOnlyList<string> lines, string key)
     {
         // lines inside a multi-line value are not structure: a section header or a key there means nothing
         var structural = StructuralLines(lines);
+        var dottedKey = SectionName + "." + key;
         var sectionStart = -1;
         var sectionEnd = -1;
         var current = "";
@@ -760,25 +806,25 @@ public sealed class CodexSettingsGuard(AppConfig config)
                 continue;
             }
 
-            var key = KeyOf(trimmed);
-            if (key is null)
+            var declared = KeyOf(trimmed);
+            if (declared is null)
             {
                 continue;
             }
 
-            var dotted = current.Length == 0 && key == DottedKey;
-            if (dotted || (current == SectionName && key == KeyName))
+            var dotted = current.Length == 0 && declared == dottedKey;
+            if (dotted || (current == SectionName && declared == key))
             {
                 return new FlagLocation(i, dotted, ParseBool(ValueOf(trimmed)), sectionStart, sectionEnd < 0 ? lines.Count : sectionEnd);
             }
 
-            if (current.Length == 0 && inlineIndex < 0 && key == SectionName && ValueOf(trimmed).StartsWith('{'))
+            if (current.Length == 0 && inlineIndex < 0 && declared == SectionName && ValueOf(trimmed).StartsWith('{'))
             {
                 inlineIndex = i;
-                var match = InlineFlag.Match(ValueOf(trimmed));
+                var match = InlineFlagOf(key).Match(ValueOf(trimmed));
                 inlineValue = match.Success ? ParseBool(match.Groups[2].Value) : null;
             }
-            else if (current.Length == 0 && siblingIndex < 0 && key.StartsWith(SectionName + ".", StringComparison.Ordinal))
+            else if (current.Length == 0 && siblingIndex < 0 && declared.StartsWith(SectionName + ".", StringComparison.Ordinal))
             {
                 siblingIndex = i;
             }
@@ -939,17 +985,18 @@ public sealed class CodexSettingsGuard(AppConfig config)
         return line;
     }
 
-    /// <summary>`features = { ... }` with the flag set to false: an existing value is rewritten, otherwise the key leads the table.</summary>
-    private static string SetInlineFlag(string line)
+    /// <summary>`features = { ... }` with the key set to false: an existing value is rewritten, otherwise the key leads the table.</summary>
+    private static string SetInlineFlag(string line, string key)
     {
-        if (InlineFlag.IsMatch(line))
+        var pattern = InlineFlagOf(key);
+        if (pattern.IsMatch(line))
         {
-            return InlineFlag.Replace(line, $"{KeyName} = {FlagValue}", 1);
+            return pattern.Replace(line, $"{key} = {FlagValue}", 1);
         }
 
         var brace = line.IndexOf('{', line.IndexOf('=') + 1);
         var rest = line[(brace + 1)..].TrimStart();
-        var insertion = rest.StartsWith('}') ? $" {KeyName} = {FlagValue} " : $" {KeyName} = {FlagValue}, ";
+        var insertion = rest.StartsWith('}') ? $" {key} = {FlagValue} " : $" {key} = {FlagValue}, ";
         return line[..(brace + 1)] + insertion + line[(brace + 1)..].TrimStart();
     }
 
