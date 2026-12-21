@@ -31,7 +31,7 @@ internal sealed class FakeEgressPolicyStore : IEgressPolicyStore
 
 internal sealed class FakeCodexRequirementsStore : ICodexRequirementsStore
 {
-    public CodexRequirementsValues Values { get; set; } = new(true, false, false, false);
+    public CodexRequirementsValues Values { get; set; } = new(true, false, false, false, false);
 
     public bool Applied { get; private set; }
 
@@ -42,7 +42,7 @@ internal sealed class FakeCodexRequirementsStore : ICodexRequirementsStore
     public void Apply()
     {
         Applied = true;
-        Values = new CodexRequirementsValues(true, false, false, false);
+        Values = new CodexRequirementsValues(true, false, false, false, false);
     }
 
     public void Remove()
@@ -373,12 +373,12 @@ public class GuardTests : IDisposable
     {
         var parts = ClaudeEnvValues.NoProxyParts(["corp.example.com", "", "*.sub.example.org", ".dot.example.net"]);
         Assert.Equal([
-            "localhost", "127.0.0.1", ".local",
+            "localhost", "127.0.0.1", "::1", ".local",
             "corp.example.com", ".corp.example.com",
             "sub.example.org", ".sub.example.org",
             "dot.example.net", ".dot.example.net",
         ], parts);
-        Assert.Equal("localhost,127.0.0.1,.local,corp.example.com,.corp.example.com", ClaudeEnvValues.BuildNoProxy(["corp.example.com"]));
+        Assert.Equal("localhost,127.0.0.1,::1,.local,corp.example.com,.corp.example.com", ClaudeEnvValues.BuildNoProxy(["corp.example.com"]));
     }
 
     [Fact]
@@ -497,7 +497,7 @@ public class GuardTests : IDisposable
         Assert.Equal("bar", (string?)json["env"]!["FOO"]);
         Assert.Equal("http://127.0.0.1:18082", (string?)json["env"]!["HTTPS_PROXY"]);
         Assert.Equal("http://127.0.0.1:18082", (string?)json["env"]!["HTTP_PROXY"]);
-        Assert.Equal("localhost,127.0.0.1,.local,corp.example.com,.corp.example.com", (string?)json["env"]!["NO_PROXY"]);
+        Assert.Equal("localhost,127.0.0.1,::1,.local,corp.example.com,.corp.example.com", (string?)json["env"]!["NO_PROXY"]);
 
         // the second sync finds the env already correct: no rewrite, no backup
         var again = guard.Sync();
@@ -629,7 +629,7 @@ public class GuardTests : IDisposable
 
         foreach (var key in ClaudeSettingsShape.NoProxyEnvKeys)
         {
-            Assert.Equal("localhost,127.0.0.1,.local,corp.example.com,.corp.example.com", (string?)env[key]);
+            Assert.Equal("localhost,127.0.0.1,::1,.local,corp.example.com,.corp.example.com", (string?)env[key]);
         }
 
         Assert.Equal("1", (string?)env["CLAUDE_CODE_PROXY_RESOLVES_HOSTS"]);
@@ -647,6 +647,7 @@ public class GuardTests : IDisposable
         Assert.False((bool)json["includeCoAuthoredBy"]!);
         Assert.Equal("", (string?)json["attribution"]!["commit"]);
         Assert.Equal("", (string?)json["attribution"]!["pr"]);
+        Assert.False((bool)json["attribution"]!["sessionUrl"]!);
         Assert.Equal(GuardState.On, guard.Read().State);
 
         // the second sync finds the file already in the maintained shape: no rewrite
@@ -686,15 +687,17 @@ public class GuardTests : IDisposable
         Assert.False(guard.Sync().Written);
         Assert.False((bool)JsonNode.Parse(File.ReadAllText(path))!["attribution"]!);
 
-        // a foreign sub-key survives; the hidden commit and PR parts are filled
+        // a foreign sub-key survives; the hidden commit, PR and session-link parts are filled
         root = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        root["attribution"] = new JsonObject { ["sessionUrl"] = true };
+        root["attribution"] = new JsonObject { ["sessionUrl"] = true, ["foreign"] = "keep" };
         File.WriteAllText(path, root.ToJsonString());
+        Assert.Contains("attribution.sessionUrl", guard.Read().Drift!);
         Assert.True(guard.Sync().Written);
         var attribution = JsonNode.Parse(File.ReadAllText(path))!["attribution"]!;
         Assert.Equal("", (string?)attribution["commit"]);
         Assert.Equal("", (string?)attribution["pr"]);
-        Assert.True((bool)attribution["sessionUrl"]!);
+        Assert.False((bool)attribution["sessionUrl"]!);
+        Assert.Equal("keep", (string?)attribution["foreign"]);
 
         // an attribution shape we do not maintain is left as written and reported as drift
         root = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
@@ -725,10 +728,11 @@ public class GuardTests : IDisposable
               "env": {
                 "HTTPS_PROXY": "http://127.0.0.1:18082",
                 "HTTP_PROXY": "http://127.0.0.1:18082",
-                "NO_PROXY": "localhost,127.0.0.1,.local,corp.example.com,.corp.example.com",
+                "NO_PROXY": "localhost,127.0.0.1,::1,.local,corp.example.com,.corp.example.com",
                 "DISABLE_TELEMETRY": true
               },
-              "includeCoAuthoredBy": true
+              "includeCoAuthoredBy": true,
+              "attribution": { "commit": "", "pr": "", "sessionUrl": true }
             }
             """);
 
@@ -739,6 +743,22 @@ public class GuardTests : IDisposable
         Assert.Contains("DISABLE_TELEMETRY", status.Drift!); // a wrong value counts as not set
         Assert.Contains("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", status.Drift!);
         Assert.Contains("includeCoAuthoredBy", status.Drift!);
+        Assert.Contains("attribution.sessionUrl", status.Drift!);
+    }
+
+    [Fact]
+    public void SettingsStatusReportsMissingAttributionObjectAsDrift()
+    {
+        var config = SettingsConfig();
+        var guard = new ClaudeSettingsGuard(config);
+        guard.Sync();
+
+        var root = JsonNode.Parse(File.ReadAllText(config.Claude.SettingsPath))!.AsObject();
+        root.Remove("attribution");
+        File.WriteAllText(config.Claude.SettingsPath, root.ToJsonString());
+
+        var status = guard.Read();
+        Assert.Equal(GuardState.Partial, status.State);
         Assert.Contains("attribution", status.Drift!);
     }
 
@@ -1245,7 +1265,7 @@ public class GuardTests : IDisposable
         Assert.True(written);
         Assert.NotNull(backup);
         Assert.Equal(
-            "HTTP_PROXY=http://127.0.0.1:18081\nHTTPS_PROXY=http://127.0.0.1:18081\nALL_PROXY=http://127.0.0.1:18081\nNO_PROXY=localhost,127.0.0.1,.local\nNODE_USE_ENV_PROXY=1\n",
+            "HTTP_PROXY=http://127.0.0.1:18081\nHTTPS_PROXY=http://127.0.0.1:18081\nALL_PROXY=http://127.0.0.1:18081\nNO_PROXY=localhost,127.0.0.1,::1,.local\nNODE_USE_ENV_PROXY=1\n",
             File.ReadAllText(config.Codex.EnvPath));
         var (again, noBackup) = CodexEnvFile.Write(config);
         Assert.False(again);
@@ -1366,7 +1386,7 @@ public class GuardTests : IDisposable
     private static string FullSettingsJson(string proxy)
     {
         var root = new JsonObject();
-        ClaudeSettingsShape.Apply(root, proxy, "localhost,127.0.0.1,.local");
+        ClaudeSettingsShape.Apply(root, proxy, "localhost,127.0.0.1,::1,.local");
         return root.ToJsonString();
     }
 
@@ -1383,7 +1403,7 @@ public class GuardTests : IDisposable
         "CODEXCFG=present\ncheck_for_update_on_startup = false\n\n[features]\nrespect_system_proxy = false\nsystem_proxy_fallback = false\n\n[features.network_proxy]\nenabled = true\nallow_upstream_proxy = true\nenable_socks5 = false\n\n[features.network_proxy.domains]\n\"*\" = \"allow\"\n\n[analytics]\nenabled = false\n\n[feedback]\nenabled = false\nCODEXCFG=END\n";
 
     /// <summary>The NO_PROXY export of the Codex snippet as the probe reads it back (no bypass domains configured).</summary>
-    private const string CodexNoProxyLine = "    export NO_PROXY='localhost,127.0.0.1,.local'\n";
+    private const string CodexNoProxyLine = "    export NO_PROXY='localhost,127.0.0.1,::1,.local'\n";
 
     /// <summary>The boot layer as the sync leaves it: the marked runner, wsl.conf pointing at it.</summary>
     private static readonly string WslBootWired =
@@ -1810,6 +1830,7 @@ public class GuardTests : IDisposable
         Assert.False((bool)root["includeCoAuthoredBy"]!);
         Assert.Equal("", (string?)root["attribution"]!["commit"]);
         Assert.Equal("", (string?)root["attribution"]!["pr"]);
+        Assert.False((bool)root["attribution"]!["sessionUrl"]!);
     }
 
     [Fact]
@@ -1898,7 +1919,7 @@ public class GuardTests : IDisposable
     [Fact]
     public void CodexProxyEnvScriptExportsTheProxyToCodexShellsOnly()
     {
-        var script = WslConfigGuard.BuildCodexProxyEnvScript(18082, "localhost,127.0.0.1,.local,corp.example.com,.corp.example.com");
+        var script = WslConfigGuard.BuildCodexProxyEnvScript(18082, "localhost,127.0.0.1,::1,.local,corp.example.com,.corp.example.com");
 
         // the marker the desktop app always passes into the distro for its own processes
         Assert.Contains("if [ -n \"${CODEX_HOME:-}\" ]; then", script);
@@ -1909,7 +1930,7 @@ public class GuardTests : IDisposable
         Assert.Contains("ip route show default", script);
         Assert.Contains("export HTTP_PROXY=\"http://$_pnr_url_host:$PNR_CODEX_PROXY_PORT\"", script);
         Assert.Contains("export NODE_USE_ENV_PROXY=1", script);
-        Assert.Contains("export NO_PROXY='localhost,127.0.0.1,.local,corp.example.com,.corp.example.com'", script);
+        Assert.Contains("export NO_PROXY='localhost,127.0.0.1,::1,.local,corp.example.com,.corp.example.com'", script);
         // the port line is what `pnr guard status` reads back
         Assert.Contains("PNR_CODEX_PROXY_PORT=18082", script);
         Assert.DoesNotContain("127.0.0.1:18082", script);
@@ -3179,16 +3200,16 @@ public class GuardTests : IDisposable
         var policyStore = new FakeEgressPolicyStore { Values = new EgressPolicyValues(true, ClaudeEnvValues.WindowsProxyUrl(config), 0, 1) };
         var requirements = new FakeCodexRequirementsStore
         {
-            Values = new CodexRequirementsValues(true, true, false, false),
+            Values = new CodexRequirementsValues(true, true, false, false, false),
         };
         var service = MakeService(config, policyStore, new FakeBanSystemOps(), new FakeSystemProxyStore(), new FakeElevatedRunner(), out _, codexRequirements: requirements);
 
         var snapshot = await service.GetStatusAsync(CancellationToken.None);
         Assert.Equal(GuardState.Partial, snapshot.Policy.State);
         Assert.False(snapshot.Policy.CodexRequirementsOn);
-        Assert.Contains("Codex requirements: in_app_updates=true, feedback.enabled=false, check_for_update_on_startup=false (expected false)", snapshot[GuardKind.EgressPolicy].Detail);
+        Assert.Contains("Codex requirements: in_app_updates=true, daemon_updates=false, feedback.enabled=false, check_for_update_on_startup=false (expected false)", snapshot[GuardKind.EgressPolicy].Detail);
 
-        requirements.Values = new CodexRequirementsValues(true, false, false, false);
+        requirements.Values = new CodexRequirementsValues(true, false, false, false, false);
         snapshot = await service.GetStatusAsync(CancellationToken.None);
         Assert.Equal(GuardState.On, snapshot.Policy.State);
         Assert.True(snapshot.Policy.CodexRequirementsOn);
@@ -3921,7 +3942,7 @@ public class GuardTests : IDisposable
         Assert.False(policy.Removed);
         Assert.True(requirements.Applied);
         Assert.Contains("egressProxyUrl=http://127.0.0.1:18082, disableWslSessions=0, disableAutoUpdates=1", onDetail);
-        Assert.Contains("codex requirements: in_app_updates=false", onDetail);
+        Assert.Contains("codex requirements: in_app_updates=false, daemon_updates=false", onDetail);
 
         var offDetail = GuardElevatedCommands.ApplyAll(config, log, ops, policy, requirements, enable: false);
 
@@ -3967,7 +3988,7 @@ public class GuardTests : IDisposable
     public void CodexRequirementsShapeIsAppliedSurgicallyAndRemoved()
     {
         var fresh = CodexSettingsGuard.ApplyRequirements(null);
-        Assert.Contains("[features]\nin_app_updates = false", fresh);
+        Assert.Contains("[features]\nin_app_updates = false\ndaemon_updates = false", fresh);
         Assert.Contains("[feedback]\nenabled = false", fresh);
         Assert.Contains("check_for_update_on_startup = false", fresh);
         Assert.True(CodexSettingsGuard.ReadRequirements(fresh).UpToDate);
@@ -3976,13 +3997,14 @@ public class GuardTests : IDisposable
         // foreign keys, comments and the CRLF newline style survive; inline/dotted shapes are refused
         const string foreign =
             "check_for_update_on_startup = true\r\nkeep_root = 1\r\n\r\n"
-            + "[features]\r\nin_app_updates = true\r\nkeep = 1\r\n\r\n"
+            + "[features]\r\nin_app_updates = true\r\ndaemon_updates = true\r\nkeep = 1\r\n\r\n"
             + "[feedback]\r\nenabled = true\r\nkeep = 2\r\n\r\n"
             + "[other]\r\nk = \"v\"\r\n";
         var applied = CodexSettingsGuard.ApplyRequirements(foreign);
         Assert.DoesNotContain("\n", applied.Replace("\r\n", ""));
         Assert.Contains("check_for_update_on_startup = false", applied);
         Assert.Contains("in_app_updates = false", applied);
+        Assert.Contains("daemon_updates = false", applied);
         Assert.Contains("enabled = false", applied);
         Assert.Contains("keep_root = 1", applied);
         Assert.Contains("keep = 1", applied);
@@ -3993,6 +4015,7 @@ public class GuardTests : IDisposable
         var removed = CodexSettingsGuard.RemoveRequirements(applied);
         Assert.NotNull(removed);
         Assert.DoesNotContain("in_app_updates", removed);
+        Assert.DoesNotContain("daemon_updates", removed);
         Assert.DoesNotContain("check_for_update_on_startup", removed);
         Assert.DoesNotContain("= false", removed);
         Assert.Contains("keep_root = 1", removed);
@@ -4018,8 +4041,9 @@ public class GuardTests : IDisposable
         Assert.True(store.Read().FileExists);
         Assert.True(store.Read().UpToDate);
         Assert.Contains("in_app_updates = false", File.ReadAllText(path));
+        Assert.Contains("daemon_updates = false", File.ReadAllText(path));
 
-        File.WriteAllText(path, "keep = 1\n\n[features]\nin_app_updates = true\n\n[other]\nk = \"v\"\n");
+        File.WriteAllText(path, "keep = 1\n\n[features]\nin_app_updates = true\ndaemon_updates = true\n\n[other]\nk = \"v\"\n");
         store.Apply();
         Assert.True(store.Read().UpToDate);
         Assert.Contains("keep = 1", File.ReadAllText(path));
@@ -4029,6 +4053,7 @@ public class GuardTests : IDisposable
         Assert.True(store.Read().FileExists); // foreign keys remain
         Assert.False(store.Read().UpToDate);
         Assert.DoesNotContain("in_app_updates", File.ReadAllText(path));
+        Assert.DoesNotContain("daemon_updates", File.ReadAllText(path));
         Assert.Contains("keep = 1", File.ReadAllText(path));
         Assert.Contains("[other]", File.ReadAllText(path));
 

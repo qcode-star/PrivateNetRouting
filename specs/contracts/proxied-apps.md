@@ -11,7 +11,7 @@ own configuration; every other byte of those files belongs to the app and must s
 |---|---|---|---|
 | Claude Code proxy env + privacy + attribution | `~/.claude/settings.json` | `ClaudeSettingsGuard` (sync), WSL startup script (the two proxy keys) | the Claude Code engine |
 | Managed egress policy | HKLM `SOFTWARE\Policies\Claude` (`egressProxyUrl`, `disableWslSessions`, `disableAutoUpdates`) | `EgressPolicyStore` (elevated) | Claude Desktop |
-| Managed Codex requirements | `%ProgramData%\OpenAI\Codex\requirements.toml` (`[features] in_app_updates = false`, `[feedback] enabled = false`, top-level `check_for_update_on_startup = false`) | `FileCodexRequirementsStore` (elevated, via `ICodexRequirementsStore`) | Codex desktop and CLI |
+| Managed Codex requirements | `%ProgramData%\OpenAI\Codex\requirements.toml` (`[features] in_app_updates = false`, `[features] daemon_updates = false`, `[feedback] enabled = false`, top-level `check_for_update_on_startup = false`) | `FileCodexRequirementsStore` (elevated, via `ICodexRequirementsStore`) | Codex desktop and CLI |
 | Codex proxy-mode flags + privacy switches + managed network proxy | `~/.codex/config.toml` (`[features] respect_system_proxy = false`, `system_proxy_fallback = false`, `[analytics] enabled = false`, `[feedback] enabled = false`, top-level `check_for_update_on_startup = false`, `[features.network_proxy]` + `.domains`) | `CodexSettingsGuard` | the Codex CLI core |
 | Codex proxy env | `~/.codex/.env` (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `NODE_USE_ENV_PROXY`) | `CodexEnvFile` (sync + launcher refresh + WSL snippet) | the Codex CLI core |
 | Codex flags + privacy switches + managed network proxy in the distro | `<distro>:~/.codex/config.toml` (`[features] respect_system_proxy = false`, `system_proxy_fallback = false`, `[analytics] enabled = false`, `[feedback] enabled = false`, top-level `check_for_update_on_startup = false`, `[features.network_proxy]` + `.domains`) | `WslConfigGuard` (the shared `CodexSettingsGuard` editor) | the Codex CLI core inside WSL |
@@ -37,8 +37,9 @@ TLD wildcards), the privacy/attribution constants, the `respect_system_proxy = f
 `system_proxy_fallback = false` flags, the Codex privacy switches (`analytics`/`feedback` off,
 update check off) and the managed-network-proxy block. Into the policy key: the endpoint URL,
 `disableWslSessions = 0` and `disableAutoUpdates = 1`. Into the Codex requirements file:
-`[features] in_app_updates = false`, `[feedback] enabled = false` and
-`check_for_update_on_startup = false` (foreign keys and comments survive). The block's `domains`
+`[features] in_app_updates = false`, `[features] daemon_updates = false`,
+`[feedback] enabled = false` and `check_for_update_on_startup = false` (foreign keys and
+comments survive). The block's `domains`
 entry allows every host; the permission profile, never this contract, decides whether the
 sandbox has network. Out of the files: nothing is read except for the drift comparison (status)
 and the `.env`-gateway-form acceptance.

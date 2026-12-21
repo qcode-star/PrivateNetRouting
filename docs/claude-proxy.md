@@ -91,8 +91,8 @@ inside them, and the engine built into the desktop app reads the same file:
     "CLAUDE_CODE_HTTPS_PROXY": "http://127.0.0.1:18081",
     "grpc_proxy": "http://127.0.0.1:18081",
     "CLAUDE_CODE_PROXY_RESOLVES_HOSTS": "1",
-    "NO_PROXY": "localhost,127.0.0.1,.local,corp.example.com,.corp.example.com",
-    "no_proxy": "localhost,127.0.0.1,.local,corp.example.com,.corp.example.com",
+    "NO_PROXY": "localhost,127.0.0.1,::1,.local,corp.example.com,.corp.example.com",
+    "no_proxy": "localhost,127.0.0.1,::1,.local,corp.example.com,.corp.example.com",
     "DISABLE_TELEMETRY": "1",
     "DISABLE_ERROR_REPORTING": "1",
     "DISABLE_BUG_COMMAND": "1",
@@ -108,7 +108,8 @@ inside them, and the engine built into the desktop app reads the same file:
   "includeCoAuthoredBy": false,
   "attribution": {
     "commit": "",
-    "pr": ""
+    "pr": "",
+    "sessionUrl": false
   }
 }
 ```
@@ -127,7 +128,8 @@ nonessential-traffic switches (telemetry, error reporting, the feedback paths, t
 surveys, feature-flag fetching — under both names: `CLAUDE_CODE_DISABLE_FEATURE_FLAGS` for
 engines 2.1.319 and newer, `DISABLE_GROWTHBOOK` for the older ones — the auto-updater, the
 plugin-marketplace auto-install) and the attribution keys (no `Co-Authored-By` trailer on
-commits, no attribution line on pull requests).
+commits, no attribution line on pull requests, no claude.ai session link in commits and pull
+requests).
 Edit
 surgically: preserve every other key of the file, and keep a timestamped backup before a rewrite —
 the file belongs to Claude, not to the proxy setup.

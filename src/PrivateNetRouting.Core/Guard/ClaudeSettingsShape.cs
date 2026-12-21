@@ -7,9 +7,10 @@ namespace PrivateNetRouting.Core.Guard;
 /// nonessential-traffic switches (telemetry, error reporting, the feedback paths, the session
 /// surveys, feature-flag fetching, the auto-updater, the marketplace auto-install) and the
 /// attribution keys (no Co-Authored-By trailer on commits, no attribution line
-/// on pull requests). The manifest is policy, not configuration — every synced file gets exactly
+/// on pull requests, no session link in commits and pull requests). The manifest is policy, not
+/// configuration — every synced file gets exactly
 /// these keys; foreign keys and values outside the manifest survive untouched. A maintained value
-/// counts as in sync only at its exact expected string, and the status reports every missing or
+/// counts as in sync only at its exact expected value, and the status reports every missing or
 /// different one by name. An "attribution" that is neither an object nor false is left as written
 /// (the owner fixes it, the status reports it) — only the "env" shape is a hard refusal.
 /// </summary>
@@ -67,9 +68,9 @@ public static class ClaudeSettingsShape
 
     /// <summary>
     /// Applies everything PNR maintains: the proxy env, the privacy switches,
-    /// includeCoAuthoredBy=false and attribution commit/pr hidden. Returns whether the root
-    /// changed; a maintained key whose value is not the expected string (a wrong type included)
-    /// is replaced.
+    /// includeCoAuthoredBy=false and attribution commit/pr hidden, sessionUrl off. Returns whether
+    /// the root changed; a maintained key whose value is not the expected type/value (a wrong
+    /// type included) is replaced.
     /// </summary>
     public static bool Apply(JsonObject root, string proxy, string noProxy)
     {
@@ -147,6 +148,11 @@ public static class ClaudeSettingsShape
                     drift.Add("attribution.pr");
                 }
 
+                if (!IsFalse(attribution["sessionUrl"]))
+                {
+                    drift.Add("attribution.sessionUrl");
+                }
+
                 break;
             case JsonValue value when value.TryGetValue<bool>(out var hidden) && !hidden:
                 break; // attribution hidden entirely — nothing is missing
@@ -184,18 +190,33 @@ public static class ClaudeSettingsShape
         return true;
     }
 
-    /// <summary>Commit trailer and PR attribution line hidden; a foreign sub-key survives.</summary>
+    private static bool SetBool(JsonObject obj, string key, bool value)
+    {
+        if (obj[key] is JsonValue current && current.TryGetValue<bool>(out var flag) && flag == value)
+        {
+            return false;
+        }
+
+        obj[key] = value;
+        return true;
+    }
+
+    private static bool IsFalse(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<bool>(out var flag) && !flag;
+
+    /// <summary>Commit trailer, PR attribution line and session link hidden; a foreign sub-key survives.</summary>
     private static bool ApplyAttribution(JsonObject root)
     {
         switch (root["attribution"])
         {
             case null:
-                root["attribution"] = new JsonObject { ["commit"] = "", ["pr"] = "" };
+                root["attribution"] = new JsonObject { ["commit"] = "", ["pr"] = "", ["sessionUrl"] = false };
                 return true;
             case JsonObject attribution:
                 var changed = false;
                 changed |= SetText(attribution, "commit", "");
                 changed |= SetText(attribution, "pr", "");
+                changed |= SetBool(attribution, "sessionUrl", false);
                 return changed;
             default:
                 // attribution: false (all hidden) or a shape we do not maintain — left as written

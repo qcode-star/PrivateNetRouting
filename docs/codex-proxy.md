@@ -28,7 +28,7 @@ file is plain `KEY=value` lines (an `export KEY=value` spelling is recognized to
 HTTP_PROXY=http://127.0.0.1:18081
 HTTPS_PROXY=http://127.0.0.1:18081
 ALL_PROXY=http://127.0.0.1:18081
-NO_PROXY=localhost,127.0.0.1,.local,corp.example.com,.corp.example.com
+NO_PROXY=localhost,127.0.0.1,::1,.local,corp.example.com,.corp.example.com
 NODE_USE_ENV_PROXY=1
 ```
 
@@ -182,7 +182,7 @@ if [ "$_codex_shell" = "1" ]; then
         export HTTPS_PROXY="$HTTP_PROXY"
         export ALL_PROXY="$HTTP_PROXY"
         export NODE_USE_ENV_PROXY=1
-        export NO_PROXY="localhost,127.0.0.1,.local,corp.example.com,.corp.example.com"
+        export NO_PROXY="localhost,127.0.0.1,::1,.local,corp.example.com,.corp.example.com"
         # The exports alone are not enough: the core loads "$CODEX_HOME/.env" over the
         # inherited environment, so the loopback form kept there would win — rewrite it.
         _env="$CODEX_HOME/.env"
@@ -218,13 +218,15 @@ distro's sync fail with the reason instead of rewriting the file.
 
 The app updates itself: as a Microsoft Store package - the Store's own CDN needs neither the
 proxy nor the elevation - or through its built-in in-app updater, which is on by default and
-checks and installs updates on its own. That updater is switched off by Codex's machine-wide
-requirements file (`%ProgramData%\OpenAI\Codex\requirements.toml`), which the guard's elevated
-policy action writes (`pnr guard policy on`, the guards card, or Enable all):
+checks and installs updates on its own. The CLI app-server daemon has its own updater as well.
+Both updates are switched off by Codex's machine-wide requirements file
+(`%ProgramData%\OpenAI\Codex\requirements.toml`), which the guard's elevated policy action
+writes (`pnr guard policy on`, the guards card, or Enable all):
 
 ```toml
 [features]
 in_app_updates = false
+daemon_updates = false
 
 [feedback]
 enabled = false
@@ -234,11 +236,11 @@ check_for_update_on_startup = false
 
 `pnr guard policy off` removes those maintained keys (foreign keys and comments survive; a
 foreign inline or dotted table is refused rather than rewritten). The same file carries the
-feedback switch and the startup update check, enforced machine-wide on top of the per-user
-`config.toml` sync. A local system requirements file ranks below a workspace Agent Security
-policy, so a cloud-managed workspace policy still has the last word. The only piece that can sit
-behind a direct-access block is the provider's version manifest - ask for it through the live
-proxy when in doubt. `pnr codex update` is the manual Store pass.
+feedback switch, the daemon updater switch and the startup update check, enforced machine-wide
+on top of the per-user `config.toml` sync. A local system requirements file ranks below a
+workspace Agent Security policy, so a cloud-managed workspace policy still has the last word. The
+only piece that can sit behind a direct-access block is the provider's version manifest - ask
+for it through the live proxy when in doubt. `pnr codex update` is the manual Store pass.
 
 The Linux CLI the app runs inside the distro is installed once and never refreshed by the app,
 while the model catalog it receives is gated by its version — a stale runtime misses newly

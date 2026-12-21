@@ -54,6 +54,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
     private const string KeyName = "respect_system_proxy";
     private const string FallbackKeyName = "system_proxy_fallback";
     private const string InAppUpdatesKey = "in_app_updates";
+    private const string DaemonUpdatesKey = "daemon_updates";
     private const string DottedKey = SectionName + "." + KeyName;
     private const string FlagValue = "false";
 
@@ -467,19 +468,20 @@ public sealed class CodexSettingsGuard(AppConfig config)
     /// <summary>
     /// The managed requirements file of Codex (the system requirements.toml): the maintained
     /// shape is `[features] in_app_updates = false` (the desktop app's own updater is off; a
-    /// Store package still updates through the Store), `[feedback] enabled = false` and the
+    /// Store package still updates through the Store), `[features] daemon_updates = false` (the
+    /// app-server daemon's own updater is off), `[feedback] enabled = false` and the
     /// top-level `check_for_update_on_startup = false` (the core's startup check).
     /// </summary>
     internal static CodexRequirementsValues ReadRequirements(string? text)
     {
         if (text is null)
         {
-            return new CodexRequirementsValues(false, null, null, null);
+            return new CodexRequirementsValues(false, null, null, null, null);
         }
 
         if (string.IsNullOrWhiteSpace(text))
         {
-            return new CodexRequirementsValues(true, null, null, null);
+            return new CodexRequirementsValues(true, null, null, null, null);
         }
 
         var lines = SplitLines(text);
@@ -488,6 +490,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
         return new CodexRequirementsValues(
             true,
             FindFeatureValue(text, InAppUpdatesKey),
+            FindFeatureValue(text, DaemonUpdatesKey),
             feedback is not null && feedback.TryGetValue("enabled", out var feedbackValue) ? ParseBool(feedbackValue) : null,
             FindRootKey(lines, structural, UpdateCheckKey) is { } update ? ParseBool(update.Value) : null);
     }
@@ -507,6 +510,8 @@ public sealed class CodexSettingsGuard(AppConfig config)
         var newline = existing is not null && existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         var lines = SplitLines(existing ?? "");
         RefuseUnsupportedPrivacyShapes(lines);
+        // reversed so a fresh [features] lists in_app_updates first, then daemon_updates
+        ApplyFeature(lines, DaemonUpdatesKey);
         ApplyFeature(lines, InAppUpdatesKey);
 
         var structural = StructuralLines(lines);
@@ -565,8 +570,8 @@ public sealed class CodexSettingsGuard(AppConfig config)
                 continue;
             }
 
-            if ((current.Length == 0 && key == SectionName + "." + InAppUpdatesKey)
-                || (current == SectionName && key == InAppUpdatesKey)
+            if ((current.Length == 0 && (key == SectionName + "." + InAppUpdatesKey || key == SectionName + "." + DaemonUpdatesKey))
+                || (current == SectionName && (key == InAppUpdatesKey || key == DaemonUpdatesKey))
                 || (current == "feedback" && key == "enabled")
                 || (current.Length == 0 && key == UpdateCheckKey))
             {

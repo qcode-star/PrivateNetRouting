@@ -6,20 +6,22 @@ namespace PrivateNetRouting.Core.Guard;
 public sealed record CodexRequirementsValues(
     bool FileExists,
     bool? InAppUpdates,
+    bool? DaemonUpdates,
     bool? FeedbackEnabled,
     bool? CheckForUpdate)
 {
-    /// <summary>The managed shape: in-app updates off, feedback off, startup update check off.</summary>
-    public bool UpToDate => InAppUpdates == false && FeedbackEnabled == false && CheckForUpdate == false;
+    /// <summary>The managed shape: in-app updates off, daemon updates off, feedback off, startup update check off.</summary>
+    public bool UpToDate => InAppUpdates == false && DaemonUpdates == false && FeedbackEnabled == false && CheckForUpdate == false;
 
-    public static CodexRequirementsValues Missing => new(false, null, null, null);
+    public static CodexRequirementsValues Missing => new(false, null, null, null, null);
 }
 
 /// <summary>
 /// The machine-wide managed requirements of Codex (the system requirements.toml): the policy
 /// layer that stops the desktop app's own in-app updater (the Store pass stays the manual update
-/// path), feedback uploads and the CLI's startup update check. Writing requires administrator
-/// rights (the elevated helper); reading is available to everyone.
+/// path), the CLI app-server daemon's own updater, feedback uploads and the CLI's startup update
+/// check. Writing requires administrator rights (the elevated helper); reading is available to
+/// everyone.
 /// </summary>
 public interface ICodexRequirementsStore
 {

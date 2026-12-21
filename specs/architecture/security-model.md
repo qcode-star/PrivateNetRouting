@@ -14,7 +14,7 @@ Layers, from policy to packet (each is independently observable in the guard sta
 
 | Layer | Mechanism | Covers |
 |---|---|---|
-| Managed policy | HKLM `SOFTWARE\Policies\Claude`: `egressProxyUrl` + `disableWslSessions=0` + `disableAutoUpdates=1`; `%ProgramData%\OpenAI\Codex\requirements.toml`: `[features] in_app_updates = false`, `[feedback] enabled = false`, `check_for_update_on_startup = false` | Claude Desktop's own egress; its built-in updater off (that updater's requests bypass the pinned proxy); Codex's in-app updater, feedback and startup check off |
+| Managed policy | HKLM `SOFTWARE\Policies\Claude`: `egressProxyUrl` + `disableWslSessions=0` + `disableAutoUpdates=1`; `%ProgramData%\OpenAI\Codex\requirements.toml`: `[features] in_app_updates = false`, `[features] daemon_updates = false`, `[feedback] enabled = false`, `check_for_update_on_startup = false` | Claude Desktop's own egress; its built-in updater off (that updater's requests bypass the pinned proxy); Codex's in-app updater, daemon updater, feedback and startup check off |
 | hosts block | managed block between config markers in the hosts file | finite known names |
 | NRPT | one rule for all subtree apexes (`guard.nrptRuleName`) | wildcard DNS trees |
 | Firewall | outbound Block rules by subnet, grouped (`guard.firewallGroup`) | direct-by-IP paths |

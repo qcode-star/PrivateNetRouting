@@ -220,7 +220,7 @@
     <s:String x:Key="Main.Guard.Policy.Off">политика не задана (Claude может пойти напрямую)</s:String>
     <s:String x:Key="Main.Guard.Policy.OtherFmt">{0} (ожидалось {1})</s:String>
     <s:String x:Key="Main.Guard.Policy.NotManaged">не управляется этим профилем (guard.managePolicy=false)</s:String>
-    <s:String x:Key="Main.Guard.Policy.CodexRequirementsStale">Требования Codex не заданы (встроенные обновления, отзывы и проверка обновлений при старте включены)</s:String>
+    <s:String x:Key="Main.Guard.Policy.CodexRequirementsStale">Требования Codex не заданы (встроенные обновления, обновления daemon, отзывы и проверка обновлений при старте включены)</s:String>
     <s:String x:Key="Main.Guard.Policy.OnDone">Политика задана: Claude всегда идёт через прокси.</s:String>
     <s:String x:Key="Main.Guard.Policy.OffDone">Политика снята.</s:String>
     <s:String x:Key="Main.Guard.Settings">settings.json + config.toml</s:String>

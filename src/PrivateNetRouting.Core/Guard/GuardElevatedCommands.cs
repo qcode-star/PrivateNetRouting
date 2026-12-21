@@ -254,7 +254,7 @@ public static class GuardElevatedCommands
             {
                 codexRequirements.Apply();
                 return $"egressProxyUrl={url}, disableWslSessions=0, disableAutoUpdates=1; "
-                    + "codex requirements: in_app_updates=false, feedback.enabled=false, check_for_update_on_startup=false";
+                    + "codex requirements: in_app_updates=false, daemon_updates=false, feedback.enabled=false, check_for_update_on_startup=false";
             }
 
             return $"egressProxyUrl={url}, disableWslSessions=0, disableAutoUpdates=1; "

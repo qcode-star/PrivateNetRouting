@@ -306,7 +306,7 @@ public sealed class GuardService(
         var requirements = policy.CodexRequirements is { } req
             ? req.UpToDate
                 ? "Codex requirements up to date"
-                : $"Codex requirements: in_app_updates={Word(req.InAppUpdates)}, feedback.enabled={Word(req.FeedbackEnabled)}, check_for_update_on_startup={Word(req.CheckForUpdate)} (expected false)"
+                : $"Codex requirements: in_app_updates={Word(req.InAppUpdates)}, daemon_updates={Word(req.DaemonUpdates)}, feedback.enabled={Word(req.FeedbackEnabled)}, check_for_update_on_startup={Word(req.CheckForUpdate)} (expected false)"
             : null;
         if (policy.CodexRequirementsError is { } error)
         {

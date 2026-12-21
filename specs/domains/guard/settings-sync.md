@@ -26,9 +26,9 @@ inside distros.
 | No-proxy (2 cases) | `NO_PROXY`, `no_proxy` | `BuildNoProxy(bypassDomains)` |
 | Resolution switch | `CLAUDE_CODE_PROXY_RESOLVES_HOSTS` | `"1"` |
 | Privacy (11 keys) | `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `DISABLE_BUG_COMMAND`, `DISABLE_FEEDBACK_COMMAND`, `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_FEATURE_FLAGS`, `DISABLE_GROWTHBOOK`, `DO_NOT_TRACK`, `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL` | `"1"` |
-| Attribution | `includeCoAuthoredBy` (root, `false`), `attribution = {commit:"", pr:""}` | empty trailers |
+| Attribution | `includeCoAuthoredBy` (root, `false`), `attribution = {commit:"", pr:"", sessionUrl:false}` | empty trailers, no session link |
 
-`NO_PROXY` = `localhost`, `127.0.0.1`, `.local` + each `bypassDomains` zone in two forms
+`NO_PROXY` = `localhost`, `127.0.0.1`, `::1`, `.local` + each `bypassDomains` zone in two forms
 (`zone`, `.zone`). Every other key of the file survives; the file is re-serialised (indented
 JSON — comments of the original are not kept). A non-object `env`/root is a hard refusal:
 `InvalidDataException`, file untouched.
@@ -89,7 +89,8 @@ that table). An already-correct text is returned unchanged (idempotence).
 
 **Codex managed requirements** (`codex.requirementsPath`, default
 `%ProgramData%\OpenAI\Codex\requirements.toml`): the policy layer writes the machine-wide shape
-`[features] in_app_updates = false` (the desktop app's own updater off), `[feedback] enabled =
+`[features] in_app_updates = false` (the desktop app's own updater off), `[features]
+daemon_updates = false` (the CLI app-server daemon's own updater off), `[feedback] enabled =
 false` and the top-level `check_for_update_on_startup = false`. It is written and removed by the
 elevated policy action (`pnr guard policy on|off`, the guards card, Enable all/Disable all) via
 `FileCodexRequirementsStore`; `guard.managePolicy` owns it with the Claude HKLM policy, and the
@@ -158,8 +159,9 @@ written or created, its status reads `Off` with "not synced", and its half has n
 - The privacy switches are always `false` (analytics, feedback) and the update check always off;
   a top-level key never lands below a table header, where it would belong to that table.
 - The machine-wide Codex requirements file maintains `in_app_updates = false`,
-  `feedback.enabled = false` and `check_for_update_on_startup = false`; the app disabled in the
-  config (`codex.enabled=false`) keeps its requirements file untouched by policy on/off.
+  `daemon_updates = false`, `feedback.enabled = false` and `check_for_update_on_startup = false`;
+  the app disabled in the config (`codex.enabled=false`) keeps its requirements file untouched
+  by policy on/off.
 - The Codex commit/PR attribution policy is server-side (`commit_attribution_enabled`): the guard
   never writes it into `config.toml` or any other file.
 - The sync is the same shape on Windows and in the WSL layer (shared manifest): the WSL layer
