@@ -54,15 +54,10 @@ public static class ClaudeEnvValues
     public static IReadOnlyList<string> NoProxyParts(IEnumerable<string> bypassDomains)
     {
         var parts = new List<string> { "localhost", "127.0.0.1", ".local" };
-        foreach (var domain in bypassDomains)
+        foreach (var zone in BypassZone.NormalizeAll(bypassDomains))
         {
-            if (string.IsNullOrWhiteSpace(domain))
-            {
-                continue;
-            }
-
-            parts.Add(domain);
-            parts.Add("." + domain);
+            parts.Add(zone);
+            parts.Add("." + zone);
         }
 
         return parts;

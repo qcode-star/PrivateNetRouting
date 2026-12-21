@@ -6,8 +6,9 @@ namespace PrivateNetRouting.Core.Net.Proxy;
 /// <summary>
 /// The system resolver of this machine: hosts, NRPT, the DNS of whatever network is up. It is
 /// the one resolver that knows the bypass zones (intranet names exist only there), and it is
-/// the poisoned one for the ban trees — which is why the direct route is never offered to a ban
-/// name (<see cref="DirectRoutePolicy"/>), and why the chain path never asks it.
+/// the poisoned one for the ban names - which is why the direct route is never offered to a ban
+/// name, hosts list and NRPT trees together (<see cref="DirectRoutePolicy"/>), and why the chain
+/// path never asks it.
 /// </summary>
 public interface ISystemResolver
 {
@@ -50,17 +51,18 @@ public sealed class TcpDirectDialer : IDirectDialer
 
 /// <summary>
 /// The direct route of the forward proxy: when a CONNECT takes it, and how the name is then
-/// resolved and dialed. Composed once by the runtime; null — there is no direct route at all
-/// (no bypass zone is configured, nothing could take it).
+/// resolved and dialed. The lists are providers rather than snapshots: the config reload
+/// replaces the bypass zones and copies the ban lists in place, and the next CONNECT must see
+/// the fresh zones and bans without recreating the proxy.
 /// </summary>
 public sealed record DirectRoute(
-    IReadOnlyList<string> BypassZones,
-    IReadOnlyList<string> BanTrees,
+    Func<IEnumerable<string>> BypassZones,
+    Func<IEnumerable<string>> BanNames,
     ISystemResolver Resolver,
     IDirectDialer Dialer)
 {
     /// <summary>The number of configured zones, blank entries aside (the start log line).</summary>
-    public int ZoneCount => BypassZones.Count(zone => !string.IsNullOrWhiteSpace(zone));
+    public int ZoneCount => DirectRoutePolicy.ZoneCount(BypassZones());
 
-    public bool GoesDirect(string host) => DirectRoutePolicy.GoesDirect(host, BypassZones, BanTrees);
+    public bool GoesDirect(string host) => DirectRoutePolicy.GoesDirect(host, BypassZones(), BanNames());
 }

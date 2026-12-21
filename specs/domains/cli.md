@@ -51,7 +51,7 @@ path` prints its path ([Profiles](configuration/profiles.md)).
 | `codex launch [--check-only] [--restart]` / `codex update [--check]` | Codex launch / Store update | 0 / 1 |
 | `update [--check] [--download-only] [--force] [--keep-file] [--keep-running] [--url <url>] [--install-from <path>]` | Claude MSIX update | 0 / 1 (`NoChange` = 1 except a `--force` reinstall) |
 | `watchdog` | foreground idle stopper | 0 (incl. "beside a running stopper") / 1 (chain not fully up) |
-| `guard status [--live] \| ban on\|off \| policy on\|off \| settings sync \| wsl sync \| sysproxy on\|off` | guard surface | 0 / 1 (ban not holding) |
+| `guard status [--live] \| ban on\|off \| policy on\|off (Claude registry policy + Codex requirements) \| settings sync \| wsl sync \| sysproxy on\|off` | guard surface | 0 / 1 (ban not holding) |
 | `config path\|init` | config path print / create | 0 |
 
 **Exit-code conventions**: 0 = success or a normal no-op refusal (watchdog beside a stopper,

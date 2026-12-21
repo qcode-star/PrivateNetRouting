@@ -72,17 +72,18 @@ override still wins).
 
 ## Guard ownership
 
-`HKLM\SOFTWARE\Policies\Claude` and the per-user WinINET switch are single-valued, so exactly one
-profile owns them:
+`HKLM\SOFTWARE\Policies\Claude`, the machine-wide Codex requirements file and the per-user
+WinINET switch are single-valued, so exactly one profile owns them:
 
-- `guard.managePolicy` (default true) — false: the layer is read for display, never judged,
-  never voted in the card, and `policy on|off` (GUI, CLI, the elevated helper's combined
-  `all on|off`) skips it.
-- `guard.manageSystemProxy` (default true) — false: the WinINET switch is displayed as not
+- `guard.managePolicy` (default true) - owns both machine-wide managed configurations, the
+  Claude HKLM policy and the Codex requirements file; false: the layer is read for display,
+  never judged, never voted in the card, and `policy on|off` (GUI, CLI, the elevated helper's
+  combined `all on|off`) skips it.
+- `guard.manageSystemProxy` (default true) - false: the WinINET switch is displayed as not
   managed and `pnr guard sysproxy on|off` refuses.
 
-The owner is the profile whose app the value names: the Claude profile owns the Claude policy;
-the system proxy belongs to whichever profile the owner wants WinINET applications to use.
+The owner is the profile the owner chooses for the machine-wide guards; the system proxy
+belongs to whichever profile the owner wants WinINET applications to use.
 
 ## Key Files
 

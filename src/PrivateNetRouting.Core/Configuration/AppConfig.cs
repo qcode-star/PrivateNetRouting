@@ -267,6 +267,14 @@ public sealed class CodexConfig
     public string SettingsPath { get; set; } = @"%USERPROFILE%\.codex\config.toml";
 
     /// <summary>
+    /// The system requirements file of Codex (machine-wide, administrator-written): the managed
+    /// policy layer keeps `[features] in_app_updates = false`, `[feedback] enabled = false` and
+    /// `check_for_update_on_startup = false` there. The file is pinned to the system location by
+    /// the elevated helper, like the hosts file; foreign keys survive.
+    /// </summary>
+    public string RequirementsPath { get; set; } = @"%ProgramData%\OpenAI\Codex\requirements.toml";
+
+    /// <summary>
     /// .env of Codex in the same CODEX_HOME — the settings sync keeps the proxy env there. The
     /// embedded CLI core loads this file after its own start: the desktop app strips the
     /// inherited proxy env from the processes it spawns, so this file is what carries the proxy
@@ -683,10 +691,11 @@ public sealed class GuardConfig
     public string FirewallGroup { get; set; } = "ai-direct-ban";
 
     /// <summary>
-    /// Whether this profile manages the machine-wide Claude policy
-    /// (<c>HKLM\SOFTWARE\Policies\Claude\egressProxyUrl</c>). One machine, one value: in a
-    /// two-profile setup exactly one profile may keep it on — the other reports the layer as
-    /// not managed and never applies or removes it.
+    /// Whether this profile manages the machine-wide managed policy: the Claude registry values
+    /// (<c>HKLM\SOFTWARE\Policies\Claude</c>) and the Codex requirements file
+    /// (<see cref="CodexConfig.RequirementsPath"/>). One machine, one owner: in a two-profile
+    /// setup exactly one profile may keep it on - the other reports the layer as not managed and
+    /// never applies or removes it.
     /// </summary>
     public bool ManagePolicy { get; set; } = true;
 

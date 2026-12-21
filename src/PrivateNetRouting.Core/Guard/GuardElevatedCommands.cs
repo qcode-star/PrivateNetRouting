@@ -48,14 +48,16 @@ public static class GuardElevatedCommands
             // administrator is pinned to the system locations instead of read from it
             PinSystemLocations(config, log);
             var powershell = new PowerShellRunner(config.PowerShellPath);
+            var registryPolicy = new RegistryEgressPolicyStore();
+            var codexRequirements = new FileCodexRequirementsStore(config.Codex.RequirementsPath);
             var detail = command switch
             {
                 BanOn => ApplyBanLayers(config, log, new PowerShellBanSystemOps(config, powershell), enable: true),
                 BanOff => ApplyBanLayers(config, log, new PowerShellBanSystemOps(config, powershell), enable: false),
-                PolicyOn => ApplyPolicy(config, new RegistryEgressPolicyStore(), enable: true),
-                PolicyOff => ApplyPolicy(config, new RegistryEgressPolicyStore(), enable: false),
-                AllOn => ApplyAll(config, log, new PowerShellBanSystemOps(config, powershell), new RegistryEgressPolicyStore(), enable: true),
-                AllOff => ApplyAll(config, log, new PowerShellBanSystemOps(config, powershell), new RegistryEgressPolicyStore(), enable: false),
+                PolicyOn => ApplyPolicy(config, registryPolicy, codexRequirements, enable: true),
+                PolicyOff => ApplyPolicy(config, registryPolicy, codexRequirements, enable: false),
+                AllOn => ApplyAll(config, log, new PowerShellBanSystemOps(config, powershell), registryPolicy, codexRequirements, enable: true),
+                AllOff => ApplyAll(config, log, new PowerShellBanSystemOps(config, powershell), registryPolicy, codexRequirements, enable: false),
                 _ => $"unknown command: {command}",
             };
             log.Info($"elevated {command}: {detail}");
@@ -92,8 +94,15 @@ public static class GuardElevatedCommands
             log.Warn($"elevated helper: guard.hostsFile '{config.Guard.HostsFile}' ignored, using the system hosts file");
         }
 
+        var codexRequirements = ElevatedHelperTrust.SystemCodexRequirementsFile();
+        if (!string.Equals(Path.GetFullPath(config.Codex.RequirementsPath), codexRequirements, StringComparison.OrdinalIgnoreCase))
+        {
+            log.Warn($"elevated helper: codex.requirementsPath '{config.Codex.RequirementsPath}' ignored, using the system requirements file");
+        }
+
         config.PowerShellPath = powershell;
         config.Guard.HostsFile = hosts;
+        config.Codex.RequirementsPath = codexRequirements;
     }
 
     /// <summary>
@@ -189,7 +198,13 @@ public static class GuardElevatedCommands
     /// layer that could not be removed does not keep the policy: it is removed too, and the
     /// failure is reported after it.
     /// </summary>
-    internal static string ApplyAll(AppConfig config, FileLog log, IBanSystemOps ops, IEgressPolicyStore policy, bool enable)
+    internal static string ApplyAll(
+        AppConfig config,
+        FileLog log,
+        IBanSystemOps ops,
+        IEgressPolicyStore policy,
+        ICodexRequirementsStore codexRequirements,
+        bool enable)
     {
         string ban;
         try
@@ -198,43 +213,63 @@ public static class GuardElevatedCommands
         }
         catch (BanPartiallyRemovedException ex) when (!enable)
         {
-            var removed = PolicyPart(config, policy, enable);
+            var removed = PolicyPart(config, policy, codexRequirements, enable);
             throw new BanPartiallyRemovedException($"{removed}; {ex.Message}", ex.InnerException ?? ex);
         }
 
-        return $"{ban}; {PolicyPart(config, policy, enable)}";
+        return $"{ban}; {PolicyPart(config, policy, codexRequirements, enable)}";
     }
 
     /// <summary>
     /// The policy half of the combined action: a profile that does not manage the machine-wide
     /// value skips it (the other profile owns it) instead of failing the whole action.
     /// </summary>
-    private static string PolicyPart(AppConfig config, IEgressPolicyStore policy, bool enable) =>
+    private static string PolicyPart(
+        AppConfig config,
+        IEgressPolicyStore policy,
+        ICodexRequirementsStore codexRequirements,
+        bool enable) =>
         config.Guard.ManagePolicy
-            ? ApplyPolicy(config, policy, enable)
+            ? ApplyPolicy(config, policy, codexRequirements, enable)
             : "policy skipped (guard.managePolicy=false)";
 
-    private static string ApplyPolicy(AppConfig config, bool enable) =>
-        ApplyPolicy(config, new RegistryEgressPolicyStore(), enable);
-
-    internal static string ApplyPolicy(AppConfig config, IEgressPolicyStore policy, bool enable)
+    internal static string ApplyPolicy(
+        AppConfig config,
+        IEgressPolicyStore policy,
+        ICodexRequirementsStore codexRequirements,
+        bool enable)
     {
         if (!config.Guard.ManagePolicy)
         {
             // defense in depth: the explicit policy commands never touch a value another profile owns
             throw new InvalidOperationException(
-                "guard.managePolicy=false - this profile does not manage the machine-wide Claude policy");
+                "guard.managePolicy=false - this profile does not manage the machine-wide managed policy");
         }
 
         if (enable)
         {
             var url = ClaudeEnvValues.WindowsProxyUrl(config);
             policy.Apply(url);
-            return $"egressProxyUrl={url}, disableWslSessions=0, disableAutoUpdates=1";
+            if (config.Codex.Enabled)
+            {
+                codexRequirements.Apply();
+                return $"egressProxyUrl={url}, disableWslSessions=0, disableAutoUpdates=1; "
+                    + "codex requirements: in_app_updates=false, feedback.enabled=false, check_for_update_on_startup=false";
+            }
+
+            return $"egressProxyUrl={url}, disableWslSessions=0, disableAutoUpdates=1; "
+                + "codex requirements skipped (codex.enabled=false)";
         }
 
         policy.Remove();
-        return "egressProxyUrl, disableWslSessions and disableAutoUpdates removed";
+        if (config.Codex.Enabled)
+        {
+            codexRequirements.Remove();
+            return "egressProxyUrl, disableWslSessions and disableAutoUpdates removed; codex requirements keys removed";
+        }
+
+        return "egressProxyUrl, disableWslSessions and disableAutoUpdates removed; "
+            + "codex requirements skipped (codex.enabled=false)";
     }
 
     private static string ProbeVerdict(bool? blocked) => blocked switch

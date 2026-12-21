@@ -443,6 +443,7 @@ public class DiagnosticsTests : IDisposable
             banOps,
             new ClaudeSettingsGuard(config),
             new CodexSettingsGuard(config),
+            new FakeCodexRequirementsStore(),
             new WslConfigGuard(config, new ThrowingWslRunner(), () => IPAddress.Parse("192.0.2.1")),
             new FakeSystemProxyStore(),
             new FakeElevatedRunner(),

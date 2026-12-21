@@ -146,6 +146,10 @@ public static partial class ElevatedHelperTrust
     public static string SystemHostsFile() =>
         Path.Combine(Environment.SystemDirectory, "drivers", "etc", "hosts");
 
+    /// <summary>The system-managed Codex requirements file (the elevated helper's pinned policy target).</summary>
+    public static string SystemCodexRequirementsFile() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "OpenAI", "Codex", "requirements.toml");
+
     /// <summary>The standard per-machine Tailscale install — the only binaries the elevated chain helper executes.</summary>
     public static string SystemTailscaled() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tailscale", "tailscaled.exe");

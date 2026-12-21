@@ -93,10 +93,10 @@ public class BrowserLauncherTests : IDisposable
     [Fact]
     public void FirefoxNoProxiesHasBothFormsAndTldsButNoCidr()
     {
-        var list = BrowserBypassList.BuildFirefoxNoProxies(["corp.example.com", ".team.example.net"], ["ru", "by"]);
+        var list = BrowserBypassList.BuildFirefoxNoProxies(["corp.example.com", ".team.example.net", "*.third.example.org"], ["ru", "by"]);
 
         Assert.Equal(
-            "localhost, 127.0.0.1, ::1, *.local, corp.example.com, .corp.example.com, team.example.net, .team.example.net, *.ru, *.by",
+            "localhost, 127.0.0.1, ::1, *.local, corp.example.com, .corp.example.com, team.example.net, .team.example.net, third.example.org, .third.example.org, *.ru, *.by",
             list);
         Assert.DoesNotContain("/", list); // Firefox does not understand CIDR, so private ranges are absent from the list
     }

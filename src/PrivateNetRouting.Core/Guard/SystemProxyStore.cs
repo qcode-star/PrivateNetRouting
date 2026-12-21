@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
+using PrivateNetRouting.Core.Configuration;
 
 namespace PrivateNetRouting.Core.Guard;
 
@@ -258,25 +259,17 @@ public static class SystemProxyBypass
             parts.Add($"172.{i}.*");
         }
 
-        parts.AddRange(directTlds.Select(TldBypassPart));
-        foreach (var domain in bypassDomains)
+        parts.AddRange(directTlds.Select(TldBypassPart).Where(part => part.Length > 0));
+        foreach (var zone in BypassZone.NormalizeAll(bypassDomains))
         {
-            if (string.IsNullOrWhiteSpace(domain))
-            {
-                continue;
-            }
-
-            parts.Add(domain);
-            parts.Add("*." + domain);
+            parts.Add(zone);
+            parts.Add("*." + zone);
         }
 
         return string.Join(";", parts);
     }
 
     /// <summary>A direct TLD becomes the bypass form "*.tld" (an already-spelled bypass entry is kept as is).</summary>
-    internal static string TldBypassPart(string tld)
-    {
-        var trimmed = tld.Trim();
-        return trimmed.StartsWith("*.") ? trimmed : "*." + trimmed.TrimStart('*', '.');
-    }
+    internal static string TldBypassPart(string tld) =>
+        BypassZone.Normalize(tld) is { } zone ? "*." + zone : "";
 }

@@ -12,8 +12,9 @@ inside distros.
 
 - `src/PrivateNetRouting.Core/Guard/ClaudeSettingsShape.cs` — the maintained key manifest
 - `src/PrivateNetRouting.Core/Guard/ClaudeSettingsGuard.cs` — `ClaudeSettingsGuard`, `ClaudeEnvValues`, backup machinery
-- `src/PrivateNetRouting.Core/Guard/CodexSettingsGuard.cs` — the `[features]` flags, privacy switches and managed network-proxy block editor
-- `src/PrivateNetRouting.Core/Guard/CodexEnvFile.cs` — the `.env` merge (shared with the Codex launcher)
+- `src/PrivateNetRouting.Core/Guard/CodexSettingsGuard.cs` - the `[features]` flags, privacy switches, managed network-proxy block and managed requirements editor
+- `src/PrivateNetRouting.Core/Guard/CodexEnvFile.cs` - the `.env` merge (shared with the Codex launcher)
+- `src/PrivateNetRouting.Core/Guard/CodexRequirementsStore.cs` - the elevated machine-wide Codex requirements store
 
 ## Behavior
 
@@ -51,12 +52,12 @@ which reads `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` from `.env`; that is the tran
 
 The second flag of the same table is maintained **off** as well: `system_proxy_fallback` is a
 stable core feature, on by default, that lets the core's bootstrap calls (login, token exchange)
-retry a replay-safe request through the system proxy while the system-proxy switch is off — the
+retry a replay-safe request through the system proxy while the system-proxy switch is off - the
 one route by which a request could leave outside the proxy env. Off, the transport has a single
 path; the ordinary HTTP transport never used the fallback and does not change. Both flags are
 edited by the same routine (`CodexSettingsGuard.Apply`, one pass per key): each one is rewritten
 in place or inserted after the `[features]` header, after the first dotted sibling, or into the
-inline table — a table defined by dotted keys gets the second flag as a dotted key too, never a
+inline table - a table defined by dotted keys gets the second flag as a dotted key too, never a
 second `[features]` header.
 
 The network-proxy block turns on Codex's own managed proxy for the commands a permission profile
@@ -78,13 +79,25 @@ switch: it disables OpenAI analytics across Codex surfaces; the desktop shell ke
 error reporting, website reporting and Datadog sink off the same flag, and the Statsig metrics
 exporter follows it. `feedback.enabled = false` disables feedback uploads and background Guardian
 review retention. `check_for_update_on_startup = false` stops the CLI core's startup update check.
-The desktop app updates itself on its own — as a Store package, or through its built-in
-in-app updater, which is on by default and checks and installs updates by itself (it is switched
-off only in Codex's managed configuration, `requirements.toml`, which the guard does not touch);
-`pnr codex update` is the manual Store pass. `analytics` and `feedback` are edited by
-section form only — an inline table or dotted keys are refused with `InvalidDataException`; the
-top-level key is rewritten in place or inserted before the first table header (after a header it
-would belong to that table). An already-correct text is returned unchanged (idempotence).
+The desktop app updates itself on its own - as a Store package, or through its built-in
+in-app updater, which is on by default and checks and installs updates by itself. The in-app
+updater is switched off in the machine-wide Codex requirements file (see below); `pnr codex
+update` is the manual Store pass. `analytics` and `feedback` are edited by section form only -
+an inline table or dotted keys are refused with `InvalidDataException`; the top-level key is
+rewritten in place or inserted before the first table header (after a header it would belong to
+that table). An already-correct text is returned unchanged (idempotence).
+
+**Codex managed requirements** (`codex.requirementsPath`, default
+`%ProgramData%\OpenAI\Codex\requirements.toml`): the policy layer writes the machine-wide shape
+`[features] in_app_updates = false` (the desktop app's own updater off), `[feedback] enabled =
+false` and the top-level `check_for_update_on_startup = false`. It is written and removed by the
+elevated policy action (`pnr guard policy on|off`, the guards card, Enable all/Disable all) via
+`FileCodexRequirementsStore`; `guard.managePolicy` owns it with the Claude HKLM policy, and the
+elevated helper pins the path to the system location. Foreign keys and comments survive; an
+already-correct text is returned unchanged; a foreign inline `feedback = { : }` or dotted
+`feedback.*` shape is refused with `InvalidDataException`; removing the maintained keys deletes
+the file when no other content remains. A system requirements file ranks below a workspace Agent
+Security policy, so a cloud-managed workspace policy still wins.
 
 Codex's own commit/PR attribution is deliberately not maintained here and is not a `config.toml`
 key: the core's `git-attribution` extension resolves `commit_attribution_enabled` from the
@@ -120,6 +133,11 @@ written or created, its status reads `Off` with "not synced", and its half has n
 - An inline `analytics = { … }` / `feedback = { … }` table or dotted `analytics.*` /
   `feedback.*` keys leave the privacy switches unedited: `Sync` refuses with
   `InvalidDataException`.
+- The managed Codex requirements editor refuses a foreign inline `feedback = { ... }` table or
+  dotted `feedback.*` keys with `InvalidDataException`; the elevated policy action reports the
+  refusal as the failure instead of rewriting the file. The elevated helper pins
+  `codex.requirementsPath` to the system location, ignoring a config value that differs
+  (logged as a warning).
 - Per-app failures are isolated (`SettingsSyncResult.ClaudeError`/`CodexError`) — one app's
   failure never stops the other's sync.
 - A write only happens when the content actually differs (idempotence); backups are still
@@ -139,6 +157,9 @@ written or created, its status reads `Off` with "not synced", and its half has n
   route by which a core request could leave outside the proxy env.
 - The privacy switches are always `false` (analytics, feedback) and the update check always off;
   a top-level key never lands below a table header, where it would belong to that table.
+- The machine-wide Codex requirements file maintains `in_app_updates = false`,
+  `feedback.enabled = false` and `check_for_update_on_startup = false`; the app disabled in the
+  config (`codex.enabled=false`) keeps its requirements file untouched by policy on/off.
 - The Codex commit/PR attribution policy is server-side (`commit_attribution_enabled`): the guard
   never writes it into `config.toml` or any other file.
 - The sync is the same shape on Windows and in the WSL layer (shared manifest): the WSL layer

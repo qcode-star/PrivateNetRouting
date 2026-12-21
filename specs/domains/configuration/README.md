@@ -10,7 +10,8 @@ UI language resolution and the named profiles (`--profile <name>`, see
 
 ## Key Files
 
-- `src/PrivateNetRouting.Core/Configuration/AppConfig.cs` — the model: `AppConfig` + section classes + coded defaults
+- `src/PrivateNetRouting.Core/Configuration/AppConfig.cs` - the model: `AppConfig` + section classes + coded defaults
+- `src/PrivateNetRouting.Core/Configuration/BypassZone.cs` - the shared bypass-zone normalizer (bare, leading dot, `*.zone`)
 - `src/PrivateNetRouting.Core/Configuration/AppConfigValidator.cs` — one validation pass with per-key messages
 - `src/PrivateNetRouting.Core/Configuration/AppProfile.cs` — the `--profile` option, name validation, config path and `ProfileContext`
 - `src/PrivateNetRouting.Core/Configuration/AppProxyEndpoint.cs` — `IsSkipped`/`Address`/`Url`/`EndPoint`/`Port`
@@ -22,7 +23,7 @@ UI language resolution and the named profiles (`--profile <name>`, see
 
 ```csharp
 public sealed class AppConfig {
-    public List<string> BypassDomains;       // zones -> two spellings everywhere, and the proxy's direct route
+    public List<string> BypassDomains;       // zones (bare/dot/wildcard normalize alike) -> two spellings everywhere, and the proxy's direct route
     public List<string> DirectTlds;          // *.tld never leaves the chain exit
     public int RestartGraceSeconds = 15, CloseWaitSeconds = 25, KillSettleSeconds = 3;
     public string PowerShellPath;            // %WINDIR%…powershell.exe

@@ -34,14 +34,8 @@ public static class BrowserBypassList
     public static string BuildFirefoxNoProxies(IEnumerable<string> domains, IEnumerable<string> tlds)
     {
         var parts = new List<string> { "localhost", "127.0.0.1", "::1", "*.local" };
-        foreach (var domain in domains)
+        foreach (var zone in BypassZone.NormalizeAll(domains))
         {
-            var zone = domain.Trim().TrimStart('.');
-            if (zone.Length == 0)
-            {
-                continue;
-            }
-
             parts.Add(zone);
             parts.Add("." + zone);
         }
@@ -50,10 +44,7 @@ public static class BrowserBypassList
         return string.Join(", ", parts);
     }
 
-    private static IEnumerable<string> TrimTlds(IEnumerable<string> tlds) =>
-        tlds
-            .Select(tld => tld.Trim().TrimStart('.').TrimStart('*').TrimStart('.'))
-            .Where(tld => tld.Length > 0);
+    private static IEnumerable<string> TrimTlds(IEnumerable<string> tlds) => BypassZone.NormalizeAll(tlds);
 }
 
 /// <summary>

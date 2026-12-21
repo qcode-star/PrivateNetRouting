@@ -53,11 +53,12 @@ public class LauncherTests : IDisposable
     [Fact]
     public void BypassListHasBothFormsOfEveryDomain()
     {
-        var list = ClaudeBypassList.Build(["corp.example.com", ".team.example.net"]);
+        var list = ClaudeBypassList.Build(["corp.example.com", ".team.example.net", "*.third.example.org"]);
 
         Assert.Equal(
             "<local>;localhost;127.0.0.1;[::1];10.0.0.0/8;172.16.0.0/12;192.168.0.0/16;169.254.0.0/16;100.64.0.0/10;*.local"
-            + ";corp.example.com;*.corp.example.com;team.example.net;*.team.example.net",
+            + ";corp.example.com;*.corp.example.com;team.example.net;*.team.example.net"
+            + ";third.example.org;*.third.example.org",
             list);
     }
 

@@ -94,6 +94,8 @@ public class CodexWslTests : IDisposable
         Assert.Contains("root=\"$HOME/.local/share/codex/desktop-cli/public\"", script);
         Assert.Contains("/runtime-00000000-0000-0000-0000-000000000000", script);
         Assert.Contains("mv -Tf -- \"$install_dir/current\" \"$root/current\"", script);
+        Assert.Contains("while IFS= read -r old; do rm -rf -- \"$old\"; done", script);
+        Assert.DoesNotContain("xargs", script); // spaces in the runtime root must survive the cleanup
         Assert.Contains("chmod 755", script);
         Assert.Contains("printf 'PNR-OK %s\\n'", script);
     }

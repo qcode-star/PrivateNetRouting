@@ -47,14 +47,8 @@ public static class ClaudeBypassList
     public static string Build(IEnumerable<string> domains)
     {
         var parts = new List<string>(BaseParts);
-        foreach (var domain in domains)
+        foreach (var zone in BypassZone.NormalizeAll(domains))
         {
-            var zone = domain.Trim().TrimStart('.');
-            if (zone.Length == 0)
-            {
-                continue;
-            }
-
             parts.Add(zone);
             parts.Add("*." + zone);
         }

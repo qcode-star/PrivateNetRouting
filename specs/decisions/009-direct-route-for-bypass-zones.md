@@ -23,16 +23,20 @@ keeps it that way.
 ## Decision
 
 The forward proxy gets a **direct route**. A CONNECT whose host is a name inside a configured
-bypass zone (`bypassDomains`: the zone itself or anything under it) and not inside a ban tree
-leaves the machine on its own network path: the system resolver answers (hosts, NRPT, the DNS
-of whatever network is up), every answered address is checked by the target policy, and the
-dial is made directly. The route:
+bypass zone (`bypassDomains`: the zone itself or anything under it) and inside no ban name
+(the hosts list and the NRPT trees together) leaves the machine on its own network path: the
+system resolver answers (hosts, NRPT, the DNS of whatever network is up), every answered address
+is checked by the target policy, and the dial is made directly. The route:
 
 - applies in both shapes where the local proxy runs (tailscale and socks5 with the proxy on);
-- never falls back to the chain — a zone is either reached directly or the CONNECT fails;
+- never falls back to the chain - a zone is either reached directly or the CONNECT fails;
 - is the only place where the proxy asks the system resolver, and never about a ban name: the
-  direct-access ban wins over any bypass entry;
-- is not taken by IP literals — the zones are names;
+  direct-access ban wins over any bypass entry, and a banned host outside the NRPT trees (the
+  hosts list carries such names) is a ban name too;
+- reads the live config lists: a reload replaces the bypass zones and copies the ban lists in
+  place, and the next CONNECT sees the fresh lists without recreating the proxy;
+- accepts the bypass-zone spellings interchangeably (bare, leading dot, `*.zone`);
+- is not taken by IP literals - the zones are names;
 - is off by itself while no zone is configured.
 
 ## Consequences

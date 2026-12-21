@@ -42,9 +42,10 @@ public interface IForwardProxyInstance : IProxyControl, IProxyStatistics;
 
 public sealed record ConnectRequest(string Host, int Port, bool IsProbe = false);
 
-// the direct route of the bypass zones: null — not configured
-public sealed record DirectRoute(IReadOnlyList<string> BypassZones, IReadOnlyList<string> BanTrees,
-    ISystemResolver Resolver, IDirectDialer Dialer);
+// the direct route of the bypass zones: the lists are providers over the live config, so a
+// reload (new bypass zones, copied ban lists) reaches the next CONNECT without recreating the proxy
+public sealed record DirectRoute(Func<IEnumerable<string>> BypassZones,
+    Func<IEnumerable<string>> BanNames, ISystemResolver Resolver, IDirectDialer Dialer);
 ```
 
 The supervisor (`ForwardProxySupervisor`) implements the same two interfaces over either the
@@ -72,12 +73,13 @@ Per-mode shape (decided by `chain.mode` and `forwardProxy.enabled`):
 
 **Direct route** ([ADR-009](../../decisions/009-direct-route-for-bypass-zones.md)): in both
 shapes where the local proxy runs, a CONNECT to a name inside a `bypassDomains` zone (and
-outside every ban tree) does not take the upstream column at all — the system resolver answers,
-the target policy checks the answer, the dial leaves this machine on its own network path.
-`DirectRoutePolicy.GoesDirect` is the whole decision (pure); the resolver and the dialer are
-behind `ISystemResolver`/`IDirectDialer` (`SystemDnsResolver`, `TcpDirectDialer` in
-production). The route is composed by `ProxyRuntime.FromConfig` only when at least one zone is
-configured; the skipped shapes have no proxy and no route.
+outside every ban name — the hosts list and the NRPT trees) does not take the upstream column at
+all - the system resolver answers, the target policy checks the answer, the dial leaves this
+machine on its own network path. `DirectRoutePolicy.GoesDirect` is the whole decision (pure);
+the resolver and the dialer are behind `ISystemResolver`/`IDirectDialer` (`SystemDnsResolver`,
+`TcpDirectDialer` in production). `ProxyRuntime.FromConfig` composes the route with providers
+over the live config, so a reload reaches the next CONNECT; with no zone configured the
+decision is false for every host. The skipped shapes have no proxy and no route.
 
 ## Invariants
 
@@ -90,8 +92,8 @@ configured; the skipped shapes have no proxy and no route.
 - A name inside a bypass zone takes the direct route in every shape where the proxy runs: the
   system resolver answers and every answered address passes the target policy before the dial —
   never a fall-back to the chain.
-- A name inside a ban tree never takes the direct route, whatever the bypass zones say; the
-  chain path never asks the system resolver.
+- A ban name (a hosts entry or inside a NRPT tree) never takes the direct route, whatever the
+  bypass zones say; the chain path never asks the system resolver.
 - Once `200 Connection Established` is on the wire, no proxy error bytes follow.
 - A failed `StartAsync` leaves nothing bound (rollback of every listener it bound).
 - `StartAsync`/`StopAsync`/`DisposeAsync` never capture the caller's `SynchronizationContext`

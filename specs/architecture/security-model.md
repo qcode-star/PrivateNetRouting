@@ -14,7 +14,7 @@ Layers, from policy to packet (each is independently observable in the guard sta
 
 | Layer | Mechanism | Covers |
 |---|---|---|
-| Managed policy | HKLM `SOFTWARE\Policies\Claude`: `egressProxyUrl` + `disableWslSessions=0` + `disableAutoUpdates=1` | Claude Desktop's own egress; its built-in updater off (that updater's requests bypass the pinned proxy) |
+| Managed policy | HKLM `SOFTWARE\Policies\Claude`: `egressProxyUrl` + `disableWslSessions=0` + `disableAutoUpdates=1`; `%ProgramData%\OpenAI\Codex\requirements.toml`: `[features] in_app_updates = false`, `[feedback] enabled = false`, `check_for_update_on_startup = false` | Claude Desktop's own egress; its built-in updater off (that updater's requests bypass the pinned proxy); Codex's in-app updater, feedback and startup check off |
 | hosts block | managed block between config markers in the hosts file | finite known names |
 | NRPT | one rule for all subtree apexes (`guard.nrptRuleName`) | wildcard DNS trees |
 | Firewall | outbound Block rules by subnet, grouped (`guard.firewallGroup`) | direct-by-IP paths |
@@ -28,7 +28,8 @@ probes (DNS, direct, proxied) — see [Guard](../domains/guard/README.md).
 
 Profiles ([Profiles](../domains/configuration/profiles.md)) do not multiply this surface: the
 hosts block, NRPT rule and firewall group stay one shared ban with one set of identifiers and
-the same lists in every profile; the HKLM policy and the WinINET switch are single-valued, so
+the same lists in every profile; the managed values (the HKLM Claude policy and the Codex
+requirements file) and the WinINET switch are single-valued, so
 `guard.managePolicy`/`guard.manageSystemProxy` give each exactly one owning profile (the other
 reads it and says "not managed by this profile"). The settings files and the two WSL halves are
 split by app, so each file has one writer.
@@ -51,9 +52,9 @@ contract is that the trusted upstream resolves names.
 **The direct route** ([ADR-009](../decisions/009-direct-route-for-bypass-zones.md)) is the one
 path where a dial leaves this machine itself, so the same refusals carry more weight there:
 
-- it is offered to a name inside a `bypassDomains` zone only, and never to a name inside a ban
-  tree — the direct-access ban wins over any bypass entry, and the system resolver (poisoned for
-  the ban names) is never asked about one;
+- it is offered to a name inside a `bypassDomains` zone only, and never to a ban name (the hosts
+  list and the NRPT trees together) - the direct-access ban wins over any bypass entry, and the
+  system resolver (poisoned for the ban names) is never asked about one;
 - the system resolver's answer is checked with the target policy before any dial: a direct dial
   to a loopback or link-local address would reach this machine's own services, not an upstream's;
 - the ban layers hold on it unchanged — the route relies on the system resolver and the host's

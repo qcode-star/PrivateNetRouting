@@ -29,6 +29,29 @@ internal sealed class FakeEgressPolicyStore : IEgressPolicyStore
     public void Remove() => Removed = true;
 }
 
+internal sealed class FakeCodexRequirementsStore : ICodexRequirementsStore
+{
+    public CodexRequirementsValues Values { get; set; } = new(true, false, false, false);
+
+    public bool Applied { get; private set; }
+
+    public bool Removed { get; private set; }
+
+    public CodexRequirementsValues Read() => Values;
+
+    public void Apply()
+    {
+        Applied = true;
+        Values = new CodexRequirementsValues(true, false, false, false);
+    }
+
+    public void Remove()
+    {
+        Removed = true;
+        Values = CodexRequirementsValues.Missing;
+    }
+}
+
 internal sealed class FakeBanSystemOps : IBanSystemOps
 {
     public BanLayersState Layers { get; set; } = BanLayersState.Empty;
@@ -348,8 +371,13 @@ public class GuardTests : IDisposable
     [Fact]
     public void NoProxyPartsBuildBothFormsPerZone()
     {
-        var parts = ClaudeEnvValues.NoProxyParts(["corp.example.com", ""]);
-        Assert.Equal(["localhost", "127.0.0.1", ".local", "corp.example.com", ".corp.example.com"], parts);
+        var parts = ClaudeEnvValues.NoProxyParts(["corp.example.com", "", "*.sub.example.org", ".dot.example.net"]);
+        Assert.Equal([
+            "localhost", "127.0.0.1", ".local",
+            "corp.example.com", ".corp.example.com",
+            "sub.example.org", ".sub.example.org",
+            "dot.example.net", ".dot.example.net",
+        ], parts);
         Assert.Equal("localhost,127.0.0.1,.local,corp.example.com,.corp.example.com", ClaudeEnvValues.BuildNoProxy(["corp.example.com"]));
     }
 
@@ -401,7 +429,7 @@ public class GuardTests : IDisposable
     [Fact]
     public void SystemProxyBypassBuildsLocalRangesExtrasAndZones()
     {
-        var bypass = SystemProxyBypass.Build(["corp.example.com"], ["*.ru"]);
+        var bypass = SystemProxyBypass.Build(["corp.example.com", "*.wild.example.org"], ["*.ru"]);
         Assert.Contains("localhost", bypass);
         Assert.Contains("10.*", bypass);
         Assert.Contains("172.16.*", bypass);
@@ -409,6 +437,8 @@ public class GuardTests : IDisposable
         Assert.DoesNotContain("172.32.*", bypass);
         Assert.Contains("*.ru", bypass);
         Assert.Contains("corp.example.com;*.corp.example.com", bypass);
+        Assert.Contains("wild.example.org;*.wild.example.org", bypass);
+        Assert.DoesNotContain("*.*", bypass);
         Assert.StartsWith("localhost", bypass);
     }
 
@@ -2274,6 +2304,7 @@ public class GuardTests : IDisposable
     {
         var config = new AppConfig { PowerShellPath = @"C:\Users\u\evil\powershell.exe" };
         config.Guard.HostsFile = @"C:\Users\u\anywhere\hosts";
+        config.Codex.RequirementsPath = @"C:\Users\u\anywhere\requirements.toml";
         var logPath = Path.Combine(Path.GetTempPath(), $"pnr-pin-{Guid.NewGuid():N}.log");
         using (var log = new FileLog(logPath))
         {
@@ -2283,8 +2314,10 @@ public class GuardTests : IDisposable
         File.Delete(logPath);
         Assert.Equal(ElevatedHelperTrust.SystemPowerShell(), config.PowerShellPath);
         Assert.Equal(ElevatedHelperTrust.SystemHostsFile(), config.Guard.HostsFile);
+        Assert.Equal(ElevatedHelperTrust.SystemCodexRequirementsFile(), config.Codex.RequirementsPath);
         Assert.EndsWith(@"WindowsPowerShell\v1.0\powershell.exe", config.PowerShellPath, StringComparison.OrdinalIgnoreCase);
         Assert.EndsWith(@"drivers\etc\hosts", config.Guard.HostsFile, StringComparison.OrdinalIgnoreCase);
+        Assert.EndsWith(@"OpenAI\Codex\requirements.toml", config.Codex.RequirementsPath, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -2865,7 +2898,8 @@ public class GuardTests : IDisposable
         FakeSystemProxyStore sysProxy,
         FakeElevatedRunner elevated,
         out FileLog log,
-        Func<CancellationToken, Task<bool>>? chainHealth = null)
+        Func<CancellationToken, Task<bool>>? chainHealth = null,
+        FakeCodexRequirementsStore? codexRequirements = null)
     {
         log = new FileLog(Path.Combine(_tempDir, $"guard-{Guid.NewGuid():N}.log"));
         _logs.Add(log);
@@ -2875,6 +2909,7 @@ public class GuardTests : IDisposable
             banOps,
             new ClaudeSettingsGuard(config),
             new CodexSettingsGuard(config),
+            codexRequirements ?? new FakeCodexRequirementsStore(),
             new WslConfigGuard(config, new FakeWslRunner(), () => IPAddress.Parse("192.0.2.1")),
             sysProxy,
             elevated,
@@ -3115,22 +3150,66 @@ public class GuardTests : IDisposable
 
         var snapshot = await service.GetStatusAsync(CancellationToken.None);
         Assert.Equal(GuardState.Partial, snapshot.Policy.State);
-        Assert.Contains("disableWslSessions=0, disableAutoUpdates=<none> (expected 0 and 1)", snapshot[GuardKind.EgressPolicy].Detail);
+        Assert.Contains("disableAutoUpdates=<none> (expected 1)", snapshot[GuardKind.EgressPolicy].Detail);
 
         policyStore.Values = policyStore.Values with { DisableAutoUpdates = 0 };
         snapshot = await service.GetStatusAsync(CancellationToken.None);
         Assert.Equal(GuardState.Partial, snapshot.Policy.State);
-        Assert.Contains("disableAutoUpdates=0", snapshot[GuardKind.EgressPolicy].Detail);
+        Assert.Contains("disableAutoUpdates=0 (expected 1)", snapshot[GuardKind.EgressPolicy].Detail);
 
         policyStore.Values = policyStore.Values with { DisableAutoUpdates = 1, DisableWslSessions = 1 };
         snapshot = await service.GetStatusAsync(CancellationToken.None);
         Assert.Equal(GuardState.Partial, snapshot.Policy.State);
-        Assert.Contains("disableWslSessions=1", snapshot[GuardKind.EgressPolicy].Detail);
+        Assert.Contains("disableWslSessions=1 (expected 0)", snapshot[GuardKind.EgressPolicy].Detail);
 
         policyStore.Values = policyStore.Values with { DisableAutoUpdates = 1, DisableWslSessions = 0 };
         snapshot = await service.GetStatusAsync(CancellationToken.None);
         Assert.Equal(GuardState.On, snapshot.Policy.State);
         Assert.Contains("disableAutoUpdates=1", snapshot[GuardKind.EgressPolicy].Detail);
+        Assert.Contains("Codex requirements up to date", snapshot[GuardKind.EgressPolicy].Detail);
+    }
+
+    [Fact]
+    public async Task APolicyWithStaleCodexRequirementsIsPartialUntilTheRequirementsAreOn()
+    {
+        var config = new AppConfig
+        {
+            Guard = new GuardConfig { HostsFile = Path.Combine(_tempDir, "hosts-policy-requirements") },
+        };
+        var policyStore = new FakeEgressPolicyStore { Values = new EgressPolicyValues(true, ClaudeEnvValues.WindowsProxyUrl(config), 0, 1) };
+        var requirements = new FakeCodexRequirementsStore
+        {
+            Values = new CodexRequirementsValues(true, true, false, false),
+        };
+        var service = MakeService(config, policyStore, new FakeBanSystemOps(), new FakeSystemProxyStore(), new FakeElevatedRunner(), out _, codexRequirements: requirements);
+
+        var snapshot = await service.GetStatusAsync(CancellationToken.None);
+        Assert.Equal(GuardState.Partial, snapshot.Policy.State);
+        Assert.False(snapshot.Policy.CodexRequirementsOn);
+        Assert.Contains("Codex requirements: in_app_updates=true, feedback.enabled=false, check_for_update_on_startup=false (expected false)", snapshot[GuardKind.EgressPolicy].Detail);
+
+        requirements.Values = new CodexRequirementsValues(true, false, false, false);
+        snapshot = await service.GetStatusAsync(CancellationToken.None);
+        Assert.Equal(GuardState.On, snapshot.Policy.State);
+        Assert.True(snapshot.Policy.CodexRequirementsOn);
+    }
+
+    [Fact]
+    public async Task ACodexAppOffInTheConfigDoesNotHoldThePolicyPartial()
+    {
+        var config = new AppConfig
+        {
+            Guard = new GuardConfig { HostsFile = Path.Combine(_tempDir, "hosts-policy-codex-off") },
+            Codex = new CodexConfig { Enabled = false },
+        };
+        var policyStore = new FakeEgressPolicyStore { Values = new EgressPolicyValues(true, ClaudeEnvValues.WindowsProxyUrl(config), 0, 1) };
+        var requirements = new FakeCodexRequirementsStore { Values = CodexRequirementsValues.Missing };
+        var service = MakeService(config, policyStore, new FakeBanSystemOps(), new FakeSystemProxyStore(), new FakeElevatedRunner(), out _, codexRequirements: requirements);
+
+        var snapshot = await service.GetStatusAsync(CancellationToken.None);
+        Assert.Equal(GuardState.On, snapshot.Policy.State);
+        Assert.Null(snapshot.Policy.CodexRequirements);
+        Assert.True(snapshot.Policy.CodexRequirementsOn);
     }
 
     [Fact]
@@ -3768,9 +3847,11 @@ public class GuardTests : IDisposable
         // "disable all": the policy goes too, the hosts failure is reported after it
         var allOps = new FakeBanSystemOps();
         var policy = new FakeEgressPolicyStore();
-        var all = Assert.ThrowsAny<IOException>(() => GuardElevatedCommands.ApplyAll(config, log, allOps, policy, enable: false));
+        var requirements = new FakeCodexRequirementsStore();
+        var all = Assert.ThrowsAny<IOException>(() => GuardElevatedCommands.ApplyAll(config, log, allOps, policy, requirements, enable: false));
         Assert.Equal(["nrpt-off", "fw-off", "flush"], allOps.Calls);
         Assert.True(policy.Removed);
+        Assert.True(requirements.Removed);
         Assert.Contains("egressProxyUrl, disableWslSessions and disableAutoUpdates removed", all.Message);
         Assert.Contains("hosts block was NOT removed", all.Message);
         Assert.Equal(hosts, File.ReadAllText(config.Guard.HostsFile));
@@ -3794,9 +3875,11 @@ public class GuardTests : IDisposable
 
         var allOps = new FakeBanSystemOps { Failing = { "nrpt-off" } };
         var policy = new FakeEgressPolicyStore();
-        var all = Assert.ThrowsAny<IOException>(() => GuardElevatedCommands.ApplyAll(config, log, allOps, policy, enable: false));
+        var requirements = new FakeCodexRequirementsStore();
+        var all = Assert.ThrowsAny<IOException>(() => GuardElevatedCommands.ApplyAll(config, log, allOps, policy, requirements, enable: false));
         Assert.Equal(["nrpt-off", "fw-off", "flush"], allOps.Calls);
         Assert.True(policy.Removed);
+        Assert.True(requirements.Removed);
         Assert.Contains("the NRPT rule was NOT removed", all.Message);
     }
 
@@ -3828,20 +3911,25 @@ public class GuardTests : IDisposable
         config.ForwardProxy.Listen = "127.0.0.1:18082";
         var ops = new FakeBanSystemOps();
         var policy = new FakeEgressPolicyStore();
+        var requirements = new FakeCodexRequirementsStore();
         using var log = new FileLog(Path.Combine(_tempDir, "elev-all.log"));
 
-        var onDetail = GuardElevatedCommands.ApplyAll(config, log, ops, policy, enable: true);
+        var onDetail = GuardElevatedCommands.ApplyAll(config, log, ops, policy, requirements, enable: true);
 
         Assert.Equal(["nrpt-on", "fw-on", "flush"], ops.Calls);
         Assert.Equal("http://127.0.0.1:18082", policy.AppliedUrl);
         Assert.False(policy.Removed);
+        Assert.True(requirements.Applied);
         Assert.Contains("egressProxyUrl=http://127.0.0.1:18082, disableWslSessions=0, disableAutoUpdates=1", onDetail);
+        Assert.Contains("codex requirements: in_app_updates=false", onDetail);
 
-        var offDetail = GuardElevatedCommands.ApplyAll(config, log, ops, policy, enable: false);
+        var offDetail = GuardElevatedCommands.ApplyAll(config, log, ops, policy, requirements, enable: false);
 
         Assert.Equal(["nrpt-on", "fw-on", "flush", "nrpt-off", "fw-off", "flush"], ops.Calls);
         Assert.True(policy.Removed);
+        Assert.True(requirements.Removed);
         Assert.Contains("egressProxyUrl, disableWslSessions and disableAutoUpdates removed", offDetail);
+        Assert.Contains("codex requirements keys removed", offDetail);
     }
 
     /// <summary>
@@ -3858,18 +3946,97 @@ public class GuardTests : IDisposable
         config.Guard.ManagePolicy = false;
         var ops = new FakeBanSystemOps();
         var policy = new FakeEgressPolicyStore();
+        var requirements = new FakeCodexRequirementsStore();
         using var log = new FileLog(Path.Combine(_tempDir, "elev-all-skip.log"));
 
-        var onDetail = GuardElevatedCommands.ApplyAll(config, log, ops, policy, enable: true);
+        var onDetail = GuardElevatedCommands.ApplyAll(config, log, ops, policy, requirements, enable: true);
 
         Assert.Equal(["nrpt-on", "fw-on", "flush"], ops.Calls);
         Assert.Null(policy.AppliedUrl);
+        Assert.False(requirements.Applied);
         Assert.Contains("policy skipped", onDetail);
 
-        var offDetail = GuardElevatedCommands.ApplyAll(config, log, ops, policy, enable: false);
+        var offDetail = GuardElevatedCommands.ApplyAll(config, log, ops, policy, requirements, enable: false);
 
         Assert.False(policy.Removed);
+        Assert.False(requirements.Removed);
         Assert.Contains("policy skipped", offDetail);
+    }
+
+    [Fact]
+    public void CodexRequirementsShapeIsAppliedSurgicallyAndRemoved()
+    {
+        var fresh = CodexSettingsGuard.ApplyRequirements(null);
+        Assert.Contains("[features]\nin_app_updates = false", fresh);
+        Assert.Contains("[feedback]\nenabled = false", fresh);
+        Assert.Contains("check_for_update_on_startup = false", fresh);
+        Assert.True(CodexSettingsGuard.ReadRequirements(fresh).UpToDate);
+        Assert.Equal(fresh, CodexSettingsGuard.ApplyRequirements(fresh)); // idempotent
+
+        // foreign keys, comments and the CRLF newline style survive; inline/dotted shapes are refused
+        const string foreign =
+            "check_for_update_on_startup = true\r\nkeep_root = 1\r\n\r\n"
+            + "[features]\r\nin_app_updates = true\r\nkeep = 1\r\n\r\n"
+            + "[feedback]\r\nenabled = true\r\nkeep = 2\r\n\r\n"
+            + "[other]\r\nk = \"v\"\r\n";
+        var applied = CodexSettingsGuard.ApplyRequirements(foreign);
+        Assert.DoesNotContain("\n", applied.Replace("\r\n", ""));
+        Assert.Contains("check_for_update_on_startup = false", applied);
+        Assert.Contains("in_app_updates = false", applied);
+        Assert.Contains("enabled = false", applied);
+        Assert.Contains("keep_root = 1", applied);
+        Assert.Contains("keep = 1", applied);
+        Assert.Contains("keep = 2", applied);
+        Assert.Contains("[other]", applied);
+        Assert.True(CodexSettingsGuard.ReadRequirements(applied).UpToDate);
+
+        var removed = CodexSettingsGuard.RemoveRequirements(applied);
+        Assert.NotNull(removed);
+        Assert.DoesNotContain("in_app_updates", removed);
+        Assert.DoesNotContain("check_for_update_on_startup", removed);
+        Assert.DoesNotContain("= false", removed);
+        Assert.Contains("keep_root = 1", removed);
+        Assert.Contains("keep = 1", removed);
+        Assert.Contains("keep = 2", removed);
+        Assert.Contains("[other]", removed);
+
+        // a file of only the maintained shape is deleted on removal
+        Assert.Null(CodexSettingsGuard.RemoveRequirements(fresh));
+        Assert.Throws<InvalidDataException>(() => CodexSettingsGuard.ApplyRequirements("feedback = { enabled = true }\n[features]\nin_app_updates = true\n"));
+    }
+
+    [Fact]
+    public void FileCodexRequirementsStoreAppliesRemovesAndPreservesForeignKeys()
+    {
+        var path = Path.Combine(_tempDir, "codex-req", "requirements.toml");
+        var store = new FileCodexRequirementsStore(path);
+
+        Assert.False(store.Read().FileExists);
+        Assert.False(store.Read().UpToDate);
+
+        store.Apply();
+        Assert.True(store.Read().FileExists);
+        Assert.True(store.Read().UpToDate);
+        Assert.Contains("in_app_updates = false", File.ReadAllText(path));
+
+        File.WriteAllText(path, "keep = 1\n\n[features]\nin_app_updates = true\n\n[other]\nk = \"v\"\n");
+        store.Apply();
+        Assert.True(store.Read().UpToDate);
+        Assert.Contains("keep = 1", File.ReadAllText(path));
+        Assert.Contains("[other]", File.ReadAllText(path));
+
+        store.Remove();
+        Assert.True(store.Read().FileExists); // foreign keys remain
+        Assert.False(store.Read().UpToDate);
+        Assert.DoesNotContain("in_app_updates", File.ReadAllText(path));
+        Assert.Contains("keep = 1", File.ReadAllText(path));
+        Assert.Contains("[other]", File.ReadAllText(path));
+
+        File.Delete(path);
+        store.Remove(); // absent file is a no-op
+        store.Apply();
+        store.Remove();
+        Assert.False(File.Exists(path)); // only the maintained shape was there: the file goes away
     }
 
     public void Dispose()

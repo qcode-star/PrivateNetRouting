@@ -5,7 +5,7 @@ public enum GuardKind
     /// <summary>Local direct-access ban: hosts + NRPT + firewall.</summary>
     LocalBan,
 
-    /// <summary>Managed policy of Claude: egressProxyUrl + disableWslSessions=0 + disableAutoUpdates=1.</summary>
+    /// <summary>Managed policy: Claude egressProxyUrl + disableWslSessions=0 + disableAutoUpdates=1, and the machine-wide Codex requirements file.</summary>
     EgressPolicy,
 
     /// <summary>env (HTTPS_PROXY/HTTP_PROXY/NO_PROXY) in settings.json of Claude Code, Windows.</summary>
@@ -57,7 +57,10 @@ public sealed record LocalBanStatus(
     public bool Stale => (HostsEntries > 0 && !HostsCurrent) || !NrptCurrent || !FirewallCurrent;
 }
 
-/// <summary>Reading HKLM\Policies\Claude requires no rights; writing is administrator-only.</summary>
+/// <summary>
+/// Egress policy: the Claude HKLM policy and the machine-wide Codex requirements file. Reading
+/// requires no rights; writing is administrator-only (the elevated helper).
+/// </summary>
 public sealed record EgressPolicyStatus(
     GuardState State,
     string? CurrentUrl,
@@ -67,10 +70,19 @@ public sealed record EgressPolicyStatus(
     string? Detail = null)
 {
     /// <summary>
-    /// guard.managePolicy: false — this profile does not own the machine-wide policy. The layer is
+    /// guard.managePolicy: false - this profile does not own the machine-wide policy. The layer is
     /// read for display but never judged, never voted and never written/removed.
     /// </summary>
     public bool Managed { get; init; } = true;
+
+    /// <summary>The machine-wide Codex requirements file (codex.requirementsPath); null — Codex is off in the config.</summary>
+    public CodexRequirementsValues? CodexRequirements { get; init; }
+
+    /// <summary>The requirements read failed (kept for the detail; the layer is not on).</summary>
+    public string? CodexRequirementsError { get; init; }
+
+    /// <summary>Codex requirements are up to date, or the app is off in the config.</summary>
+    public bool CodexRequirementsOn => CodexRequirementsError is null && (CodexRequirements is null || CodexRequirements.UpToDate);
 }
 
 /// <summary>

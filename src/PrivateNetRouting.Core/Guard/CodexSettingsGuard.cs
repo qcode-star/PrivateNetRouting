@@ -53,6 +53,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
     private const string SectionName = "features";
     private const string KeyName = "respect_system_proxy";
     private const string FallbackKeyName = "system_proxy_fallback";
+    private const string InAppUpdatesKey = "in_app_updates";
     private const string DottedKey = SectionName + "." + KeyName;
     private const string FlagValue = "false";
 
@@ -431,33 +432,166 @@ public sealed class CodexSettingsGuard(AppConfig config)
             lines.AddRange(keys.Select(key => $"{key.Key} = {key.Value}"));
         }
 
+        ApplyRootSwitch(lines, UpdateCheckKey, UpdateCheckValue);
+        return string.Join(newline, lines) + newline;
+    }
+
+    /// <summary>Sets (or inserts above the first table header) a top-level boolean switch.</summary>
+    private static void ApplyRootSwitch(List<string> lines, string key, string value)
+    {
         var root = StructuralLines(lines);
-        if (FindRootKey(lines, root, UpdateCheckKey) is { } found)
+        if (FindRootKey(lines, root, key) is { } found)
         {
-            lines[found.Index] = ReplaceValueWith(lines[found.Index], UpdateCheckValue);
+            lines[found.Index] = ReplaceValueWith(lines[found.Index], value);
+            return;
+        }
+
+        var entry = $"{key} = {value}";
+        var header = FirstHeader(lines, root);
+        if (header >= 0)
+        {
+            // a top-level key must stay above the first table header; one blank line keeps
+            // the key visually separate from the table
+            lines.InsertRange(header, [entry, ""]);
+            return;
+        }
+
+        if (lines.Count > 0 && lines[^1].Trim().Length > 0)
+        {
+            lines.Add("");
+        }
+
+        lines.Add(entry);
+    }
+
+    /// <summary>
+    /// The managed requirements file of Codex (the system requirements.toml): the maintained
+    /// shape is `[features] in_app_updates = false` (the desktop app's own updater is off; a
+    /// Store package still updates through the Store), `[feedback] enabled = false` and the
+    /// top-level `check_for_update_on_startup = false` (the core's startup check).
+    /// </summary>
+    internal static CodexRequirementsValues ReadRequirements(string? text)
+    {
+        if (text is null)
+        {
+            return new CodexRequirementsValues(false, null, null, null);
+        }
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return new CodexRequirementsValues(true, null, null, null);
+        }
+
+        var lines = SplitLines(text);
+        var structural = StructuralLines(lines);
+        var feedback = ReadSectionKeys(lines, structural, "feedback");
+        return new CodexRequirementsValues(
+            true,
+            FindFeatureValue(text, InAppUpdatesKey),
+            feedback is not null && feedback.TryGetValue("enabled", out var feedbackValue) ? ParseBool(feedbackValue) : null,
+            FindRootKey(lines, structural, UpdateCheckKey) is { } update ? ParseBool(update.Value) : null);
+    }
+
+    /// <summary>
+    /// Applies the maintained requirements shape to a requirements.toml text. The file is
+    /// machine-wide and survives foreign keys and comments; the section/dotted/inline shape
+    /// limits of the config.toml editor apply here too.
+    /// </summary>
+    internal static string ApplyRequirements(string? existing)
+    {
+        if (existing is not null && ReadRequirements(existing).UpToDate)
+        {
+            return existing;
+        }
+
+        var newline = existing is not null && existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var lines = SplitLines(existing ?? "");
+        RefuseUnsupportedPrivacyShapes(lines);
+        ApplyFeature(lines, InAppUpdatesKey);
+
+        var structural = StructuralLines(lines);
+        if (FindSection(lines, structural, "feedback") is { } bounds)
+        {
+            SetSectionKeys(lines, structural, bounds.Header, bounds.End, [("enabled", "false")]);
         }
         else
         {
-            var update = $"{UpdateCheckKey} = {UpdateCheckValue}";
-            var header = FirstHeader(lines, root);
-            if (header >= 0)
+            if (lines.Count > 0 && lines[^1].Trim().Length > 0)
             {
-                // a top-level key must stay above the first table header; one blank line keeps
-                // the key visually separate from the table
-                lines.InsertRange(header, [update, ""]);
+                lines.Add("");
             }
-            else
-            {
-                if (lines.Count > 0 && lines[^1].Trim().Length > 0)
-                {
-                    lines.Add("");
-                }
 
-                lines.Add(update);
+            lines.Add("[feedback]");
+            lines.Add("enabled = false");
+        }
+
+        ApplyRootSwitch(lines, UpdateCheckKey, UpdateCheckValue);
+        return string.Join(newline, lines) + newline;
+    }
+
+    /// <summary>
+    /// Removes the maintained requirements keys from a requirements.toml text; every foreign key
+    /// and comment survives. Null — no content of its own is left, the file can be deleted.
+    /// Foreign inline/dotted shapes are left as written rather than rewritten.
+    /// </summary>
+    internal static string? RemoveRequirements(string? existing)
+    {
+        if (existing is null)
+        {
+            return null;
+        }
+
+        var lines = SplitLines(existing);
+        var structural = StructuralLines(lines);
+        var remove = new HashSet<int>();
+        var current = "";
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (!structural[i])
+            {
+                continue;
+            }
+
+            var trimmed = lines[i].Trim();
+            if (trimmed.StartsWith('[') && trimmed.IndexOf(']') > 1)
+            {
+                current = HeaderName(trimmed);
+                continue;
+            }
+
+            var key = KeyOf(trimmed);
+            if (key is null)
+            {
+                continue;
+            }
+
+            if ((current.Length == 0 && key == SectionName + "." + InAppUpdatesKey)
+                || (current == SectionName && key == InAppUpdatesKey)
+                || (current == "feedback" && key == "enabled")
+                || (current.Length == 0 && key == UpdateCheckKey))
+            {
+                remove.Add(i);
             }
         }
 
-        return string.Join(newline, lines) + newline;
+        if (remove.Count == 0)
+        {
+            return existing;
+        }
+
+        var kept = lines.Where((_, index) => !remove.Contains(index)).ToList();
+        var hasContent = kept.Any(line =>
+        {
+            var trimmed = line.Trim();
+            return trimmed.Length > 0 && !trimmed.StartsWith('#') && !(trimmed.StartsWith('[') && trimmed.IndexOf(']') > 1);
+        });
+        if (!hasContent)
+        {
+            return null;
+        }
+
+        var newline = existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        return string.Join(newline, kept) + newline;
     }
 
     /// <summary>Keys of a section, normalized and with the value's inline comment stripped; null — no such section.</summary>

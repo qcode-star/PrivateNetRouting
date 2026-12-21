@@ -95,6 +95,7 @@ public sealed class GuardService(
     IBanSystemOps banOps,
     ClaudeSettingsGuard settings,
     CodexSettingsGuard codexSettings,
+    ICodexRequirementsStore codexRequirements,
     WslConfigGuard wsl,
     ISystemProxyStore systemProxy,
     IElevatedCommandRunner elevated,
@@ -244,11 +245,32 @@ public sealed class GuardService(
         {
             var expected = ClaudeEnvValues.WindowsProxyUrl(config);
             var values = policy.Read();
+            CodexRequirementsValues? requirements = null;
+            string? requirementsError = null;
+            if (config.Codex.Enabled)
+            {
+                try
+                {
+                    requirements = codexRequirements.Read();
+                }
+                catch (Exception ex)
+                {
+                    requirements = CodexRequirementsValues.Missing;
+                    requirementsError = ex.Message;
+                }
+            }
+
+            var requirementsOn = requirementsError is null && (requirements is null || requirements.UpToDate);
             policyStatus = values.EgressProxyUrl is null
                 ? new EgressPolicyStatus(GuardState.Off, null, expected, values.DisableWslSessions, values.DisableAutoUpdates)
-                : values.EgressProxyUrl == expected && values.DisableWslSessions == 0 && values.DisableAutoUpdates == 1
+                : values.EgressProxyUrl == expected && values.DisableWslSessions == 0 && values.DisableAutoUpdates == 1 && requirementsOn
                     ? new EgressPolicyStatus(GuardState.On, values.EgressProxyUrl, expected, values.DisableWslSessions, values.DisableAutoUpdates)
                     : new EgressPolicyStatus(GuardState.Partial, values.EgressProxyUrl, expected, values.DisableWslSessions, values.DisableAutoUpdates);
+            policyStatus = policyStatus with
+            {
+                CodexRequirements = requirements,
+                CodexRequirementsError = requirementsError,
+            };
             if (!config.Guard.ManagePolicy)
             {
                 // read for display only: another profile owns the one machine-wide value
@@ -273,6 +295,59 @@ public sealed class GuardService(
     private static EgressPolicyStatus UnknownPolicy(Exception ex) =>
         new(GuardState.Unknown, null, "", null, null) { Detail = ex.Message };
 
+    /// <summary>The egress-policy line: Claude registry policy and the machine-wide Codex requirements.</summary>
+    internal static string PolicyDetailText(EgressPolicyStatus policy)
+    {
+        if (policy.Detail is not null)
+        {
+            return policy.Detail;
+        }
+
+        var requirements = policy.CodexRequirements is { } req
+            ? req.UpToDate
+                ? "Codex requirements up to date"
+                : $"Codex requirements: in_app_updates={Word(req.InAppUpdates)}, feedback.enabled={Word(req.FeedbackEnabled)}, check_for_update_on_startup={Word(req.CheckForUpdate)} (expected false)"
+            : null;
+        if (policy.CodexRequirementsError is { } error)
+        {
+            requirements = $"Codex requirements unreadable: {error}";
+        }
+
+        if (policy.State == GuardState.On)
+        {
+            return $"egressProxyUrl={policy.CurrentUrl}, disableWslSessions={policy.DisableWslSessions}, disableAutoUpdates={policy.DisableAutoUpdates}"
+                + (requirements is null ? "" : $", {requirements}");
+        }
+
+        if (policy.State == GuardState.Off)
+        {
+            return "policy is not set";
+        }
+
+        var parts = new List<string>();
+        if (policy.CurrentUrl != policy.ExpectedUrl)
+        {
+            parts.Add($"egressProxyUrl={policy.CurrentUrl} (expected {policy.ExpectedUrl})");
+        }
+
+        if (policy.DisableWslSessions != 0)
+        {
+            parts.Add($"disableWslSessions={policy.DisableWslSessions?.ToString() ?? "<none>"} (expected 0)");
+        }
+
+        if (policy.DisableAutoUpdates != 1)
+        {
+            parts.Add($"disableAutoUpdates={policy.DisableAutoUpdates?.ToString() ?? "<none>"} (expected 1)");
+        }
+
+        if (requirements is not null && !policy.CodexRequirementsOn)
+        {
+            parts.Add(requirements);
+        }
+
+        return parts.Count > 0 ? string.Join("; ", parts) : "policy is incomplete";
+    }
+
     /// <summary>Ready-made English status strings for the CLI; the GUI formats from the typed fields.</summary>
     internal static IReadOnlyList<GuardItemStatus> BuildItems(
         LocalBanStatus ban,
@@ -285,13 +360,7 @@ public sealed class GuardService(
         return
         [
             new(GuardKind.LocalBan, ban.State, ban.Detail ?? $"hosts: {ban.HostsEntries} names{(ban.HostsCurrent || ban.HostsEntries == 0 ? "" : " (stale list)")}; NRPT: {ban.NrptRules} rule(s) on {ban.NrptNamespaces.Count} namespaces{(ban.NrptCurrent ? "" : " (stale list)")}; firewall: {ban.FirewallRules} rule(s) on {ban.FirewallSubnets.Count} subnets{(ban.FirewallCurrent ? "" : " (stale list)")}"),
-            new(GuardKind.EgressPolicy, policy.Managed ? policy.State : GuardState.Off, policy.Detail ?? (policy.State == GuardState.On
-                ? $"egressProxyUrl={policy.CurrentUrl}, disableWslSessions={policy.DisableWslSessions}, disableAutoUpdates={policy.DisableAutoUpdates}"
-                : policy.State == GuardState.Off
-                    ? "policy is not set"
-                    : policy.CurrentUrl == policy.ExpectedUrl
-                        ? $"disableWslSessions={policy.DisableWslSessions?.ToString() ?? "<none>"}, disableAutoUpdates={policy.DisableAutoUpdates?.ToString() ?? "<none>"} (expected 0 and 1)"
-                        : $"egressProxyUrl={policy.CurrentUrl} (expected {policy.ExpectedUrl})")),
+            new(GuardKind.EgressPolicy, policy.Managed ? policy.State : GuardState.Off, PolicyDetailText(policy)),
             new(GuardKind.ClaudeSettings, settings.State, settings.FileMissing
                 ? "settings.json not found"
                 : settings.Detail ?? (settings.State == GuardState.On
@@ -375,7 +444,7 @@ public sealed class GuardService(
         if (!config.Guard.ManagePolicy)
         {
             throw new InvalidOperationException(
-                "guard.managePolicy=false - this profile does not manage the machine-wide Claude policy");
+                "guard.managePolicy=false - this profile does not manage the machine-wide managed policy");
         }
 
         var command = enable ? GuardElevatedCommands.PolicyOn : GuardElevatedCommands.PolicyOff;

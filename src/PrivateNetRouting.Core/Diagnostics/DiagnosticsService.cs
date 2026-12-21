@@ -307,17 +307,9 @@ public sealed class DiagnosticsService(
             ? new DiagLine("egress policy", policy.Detail ?? "not managed by this profile", DiagMark.Neutral)
             : policy.State switch
             {
-                GuardState.On => new DiagLine(
-                    "egress policy",
-                    $"egressProxyUrl={policy.CurrentUrl}, disableWslSessions={policy.DisableWslSessions}, disableAutoUpdates={policy.DisableAutoUpdates}",
-                    DiagMark.Good),
+                GuardState.On => new DiagLine("egress policy", GuardService.PolicyDetailText(policy), DiagMark.Good),
                 GuardState.Off => new DiagLine("egress policy", "not set (Claude may go direct)", DiagMark.Bad),
-                GuardState.Partial => new DiagLine(
-                    "egress policy",
-                    policy.CurrentUrl == policy.ExpectedUrl
-                        ? $"disableWslSessions={policy.DisableWslSessions?.ToString() ?? "<none>"}, disableAutoUpdates={policy.DisableAutoUpdates?.ToString() ?? "<none>"} (expected 0 and 1)"
-                        : $"{policy.CurrentUrl} (expected {policy.ExpectedUrl})",
-                    DiagMark.Warn),
+                GuardState.Partial => new DiagLine("egress policy", GuardService.PolicyDetailText(policy), DiagMark.Warn),
                 _ => new DiagLine("egress policy", policy.Detail ?? "unknown", DiagMark.Neutral),
             };
 

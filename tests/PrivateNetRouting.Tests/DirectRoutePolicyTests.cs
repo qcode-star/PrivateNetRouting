@@ -5,7 +5,7 @@ namespace PrivateNetRouting.Tests;
 public class DirectRoutePolicyTests
 {
     private static readonly string[] Zones = ["corp.example", "intranet.test"];
-    private static readonly string[] Trees = ["claude.ai", "blocked.example"];
+    private static readonly string[] Bans = ["claude.ai", "blocked.example", "chatgpt.livekit.cloud"];
 
     [Theory]
     [InlineData("corp.example")] // the zone itself
@@ -33,11 +33,16 @@ public class DirectRoutePolicyTests
     [Fact]
     public void ABanNameInsideABypassZoneStaysOnTheChain()
     {
-        // a zone wide enough to cover a ban tree: the ban wins, the rest of the zone goes direct
+        // a zone wide enough to cover a ban name: the ban wins, the rest of the zone goes direct
         Assert.True(DirectRoutePolicy.GoesDirect("anything.example", ["example"], []));
-        Assert.True(DirectRoutePolicy.GoesDirect("other.example", ["example"], Trees));
-        Assert.False(DirectRoutePolicy.GoesDirect("blocked.example", ["example"], Trees));
-        Assert.False(DirectRoutePolicy.GoesDirect("api.blocked.example", ["example"], Trees));
+        Assert.True(DirectRoutePolicy.GoesDirect("other.example", ["example"], Bans));
+        Assert.False(DirectRoutePolicy.GoesDirect("blocked.example", ["example"], Bans));
+        Assert.False(DirectRoutePolicy.GoesDirect("api.blocked.example", ["example"], Bans));
+
+        // a banned host outside every NRPT tree (the hosts list carries such entries too) is no
+        // exception: the ban list passed by the runtime is hosts and trees together
+        Assert.False(DirectRoutePolicy.GoesDirect("chatgpt.livekit.cloud", ["cloud"], Bans));
+        Assert.False(DirectRoutePolicy.GoesDirect("a.chatgpt.livekit.cloud", ["cloud"], Bans));
     }
 
     [Fact]
@@ -45,15 +50,40 @@ public class DirectRoutePolicyTests
     {
         Assert.False(DirectRoutePolicy.GoesDirect("corp.example", [], []));
         Assert.False(DirectRoutePolicy.GoesDirect("corp.example", ["", "  ", "."], [])); // blank entries are nothing
+        Assert.False(DirectRoutePolicy.GoesDirect("corp.example", ["*", "*.", ". ."], []));
     }
 
     [Fact]
     public void ZonesAreSpelledAsTheBypassListsSpellThem()
     {
-        // a leading dot (the NO_PROXY spelling) is tolerated, as the Chromium list builder tolerates it
+        // leading dot (NO_PROXY), wildcard (Chromium) and spaces name the same zone
         Assert.True(DirectRoutePolicy.GoesDirect("wiki.corp.example", [".corp.example"], []));
+        Assert.True(DirectRoutePolicy.GoesDirect("wiki.corp.example", ["*.corp.example"], []));
         Assert.True(DirectRoutePolicy.GoesDirect("corp.example", [" corp.example "], []));
+        Assert.True(DirectRoutePolicy.GoesDirect("corp.example", ["corp.example."], []));
+        Assert.Equal(1, DirectRoutePolicy.ZoneCount(["", "*.corp.example", "."]));
     }
 
-    private static bool GoesDirect(string host) => DirectRoutePolicy.GoesDirect(host, Zones, Trees);
+    [Fact]
+    public void ADirectRouteReadsTheLiveLists()
+    {
+        // the runtime hands the route providers of the config: a reload replaces the zones and
+        // copies the ban lists in place, and the next CONNECT sees the fresh lists
+        var zones = new List<string>();
+        var bans = new List<string>();
+        var route = new DirectRoute(() => zones, () => bans, new SystemDnsResolver(), new TcpDirectDialer());
+
+        Assert.False(route.GoesDirect("wiki.corp.example"));
+        Assert.Equal(0, route.ZoneCount);
+
+        zones.Add("corp.example");
+        Assert.True(route.GoesDirect("wiki.corp.example"));
+        Assert.Equal(1, route.ZoneCount);
+
+        bans.Add("blocked.corp.example");
+        Assert.False(route.GoesDirect("blocked.corp.example"));
+        Assert.True(route.GoesDirect("wiki.corp.example"));
+    }
+
+    private static bool GoesDirect(string host) => DirectRoutePolicy.GoesDirect(host, Zones, Bans);
 }

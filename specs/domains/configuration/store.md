@@ -18,7 +18,7 @@ layout survive (`JsonTextPatch`), and reload into a running composition with an 
 file is created from the coded defaults **before** expansion (the file keeps `%VAR%` as
 written); the in-memory copy has exactly the documented path keys expanded (`logging.directory`,
 `powerShellPath`, `forwardProxy.activityMarkerPath`, `chain.tailscale.stateDir`, `claude.aliasPath`,
-`claude.settingsPath`, `claude.update.cacheDir`, `codex.settingsPath`, `codex.envPath`,
+`claude.settingsPath`, `claude.update.cacheDir`, `codex.settingsPath`, `codex.requirementsPath`, `codex.envPath`,
 `browser.*` paths, `guard.hostsFile`). An explicit override map wins over the process
 environment (the elevated helper passes the asking user's profile that way).
 
@@ -62,6 +62,10 @@ references keep working; `Wsl`/`Browser`/`Guard`/`Ui`/top-level scalars are repl
   only `config init` creates it.
 - Every writer of a profile's config (GUI settings, reload, browser profile persist, helper)
   uses that profile's path; two profiles write two different files.
+- Load never merges new coded defaults into an existing file: explicit user lists (the ban
+  lists included) are owned by the user, and a new default reaches a fresh config or an omitted
+  key only. New security-list defaults for an existing install are applied by editing the user
+  config explicitly.
 
 ## Related Specs
 

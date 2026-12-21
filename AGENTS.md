@@ -136,7 +136,7 @@ own forward-proxy port (and its own tailscale state/socket in the tailscale mode
 | Browser profile | created-once browser profile (Firefox/Chromium) and its launch through the chain | [browser](specs/domains/browser/README.md) | `Core.Launcher.BrowserProfile` + `BrowserLauncher`; `pnr browser` |
 | Watchdog | idle auto-stop: app hosts in running WSL distros, then the chain; detached stopper worker | [watchdog](specs/domains/watchdog/README.md) | `Core.Watchdog`; `pnr watchdog` |
 | Updater | manual MSIX update of Claude through the chain; Codex update through the Microsoft Store, and its WSL runtime kept in step with the app's CLI | [updater](specs/domains/updater/README.md) | `Core.Updater`; `pnr update`, `pnr codex update`, `pnr codex wsl status\|update` |
-| Guard | direct-access control: managed policy, three-layer local ban, settings/env sync (Windows + WSL), WinINET system proxy | [guard](specs/domains/guard/README.md) | `Core.Guard`; `pnr guard …` |
+| Guard | direct-access control: managed policy (Claude registry + Codex requirements), three-layer local ban, settings/env sync (Windows + WSL), WinINET system proxy | [guard](specs/domains/guard/README.md) | `Core.Guard`; `pnr guard …` |
 | App self-update | GitHub releases check, an offer to open the releases page (no auto-install) | [app-update](specs/domains/app-update.md) | `Core.AppUpdate` |
 | Diagnostics | read-only state summary; log list/tail/rotation | [diagnostics](specs/domains/diagnostics.md) | `Core.Diagnostics`; `pnr status`, `pnr logs …` |
 
@@ -153,7 +153,7 @@ Architecture essentials (the specs hold the details):
   never a restart of the app. See [elevated-helper](specs/domains/elevated-helper.md).
 - Routing: the forward proxy never resolves a chain-path name with the system resolver (the
   direct-access ban poisons it); a name inside a `bypassDomains` zone is the one exception — it
-  leaves the machine directly, and a ban name never does. See
+  leaves the machine directly, and a ban name (hosts or NRPT tree) never does. See
   [ADR-009](specs/decisions/009-direct-route-for-bypass-zones.md).
 - Logs: one canonical file per log shared by all writers, size rotation, records in English. See
   [logging](specs/domains/logging.md).

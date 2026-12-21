@@ -240,10 +240,13 @@ public sealed class ProxyRuntime : IAsyncDisposable
             : new ForwardProxyService(
                 fp, resolver, socks, marker, log,
                 passHostNameToUpstream: mode == ChainMode.Socks5,
-                // the bypass zones leave this machine directly, whichever chain mode is running
-                direct: config.BypassDomains.Count == 0
-                    ? null
-                    : new DirectRoute(config.BypassDomains, config.BanTrees, new SystemDnsResolver(), new TcpDirectDialer()));
+                // the bypass zones leave this machine directly, whichever chain mode is running;
+                // the providers read the live config so a reload updates the route without a restart
+                direct: new DirectRoute(
+                    () => config.BypassDomains,
+                    () => config.BanHosts.Concat(config.BanTrees),
+                    new SystemDnsResolver(),
+                    new TcpDirectDialer()));
 
         var ports = new TcpPortProbe();
         var processes = new WmiProcessFinder();
@@ -417,6 +420,7 @@ public sealed class ProxyRuntime : IAsyncDisposable
             new PowerShellBanSystemOps(config, powershell),
             new ClaudeSettingsGuard(config),
             new CodexSettingsGuard(config),
+            new FileCodexRequirementsStore(config.Codex.RequirementsPath),
             new WslConfigGuard(config, new WslProcessRunner()),
             new WinInetSystemProxyStore(),
             new ElevatedRunner(

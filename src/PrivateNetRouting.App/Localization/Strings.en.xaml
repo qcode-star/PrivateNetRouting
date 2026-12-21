@@ -220,6 +220,7 @@
     <s:String x:Key="Main.Guard.Policy.Off">policy is not set (Claude may go direct)</s:String>
     <s:String x:Key="Main.Guard.Policy.OtherFmt">{0} (expected {1})</s:String>
     <s:String x:Key="Main.Guard.Policy.NotManaged">not managed by this profile (guard.managePolicy=false)</s:String>
+    <s:String x:Key="Main.Guard.Policy.CodexRequirementsStale">Codex requirements are not set (in-app updates / feedback / startup update check stay on)</s:String>
     <s:String x:Key="Main.Guard.Policy.OnDone">Egress policy is set: Claude always goes through the proxy.</s:String>
     <s:String x:Key="Main.Guard.Policy.OffDone">Egress policy is removed.</s:String>
     <s:String x:Key="Main.Guard.Settings">settings.json + config.toml</s:String>

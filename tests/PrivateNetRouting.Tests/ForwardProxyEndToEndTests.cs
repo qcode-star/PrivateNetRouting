@@ -560,7 +560,7 @@ public class ForwardProxyEndToEndTests : IAsyncDisposable
                 chainResolutions++;
                 return new ResolveResult(FixtureIp, "fake", 300);
             },
-            direct: new DirectRoute(["corp.example"], ["claude.ai"], system, dialer));
+            direct: Direct(["corp.example"], ["claude.ai"], system, dialer));
 
         using var client = new TcpClient();
         await client.ConnectAsync(proxyEndpoint);
@@ -592,7 +592,7 @@ public class ForwardProxyEndToEndTests : IAsyncDisposable
         var (proxy, proxyEndpoint) = await StartProxyAsync(
             socksUpstream,
             host => new ResolveResult(FixtureIp, "fake", 300),
-            direct: new DirectRoute(["corp.example"], ["claude.ai"], system, dialer));
+            direct: Direct(["corp.example"], ["claude.ai"], system, dialer));
 
         using var client = new TcpClient();
         await client.ConnectAsync(proxyEndpoint);
@@ -610,7 +610,7 @@ public class ForwardProxyEndToEndTests : IAsyncDisposable
         Assert.Equal([(1, FixtureIp)], _relayRequests.ToArray()); // by IPv4, through the upstream
     }
 
-    /// <summary>A zone wide enough to cover a ban tree: the ban wins, the name stays on the chain path.</summary>
+    /// <summary>A zone wide enough to cover a ban name: the ban wins, the name stays on the chain path.</summary>
     [Fact]
     public async Task ABanNameInsideABypassZoneNeverGoesDirect()
     {
@@ -622,7 +622,7 @@ public class ForwardProxyEndToEndTests : IAsyncDisposable
         var (proxy, proxyEndpoint) = await StartProxyAsync(
             socksUpstream,
             host => new ResolveResult(FixtureIp, "fake", 300),
-            direct: new DirectRoute(["example"], ["blocked.example"], system, dialer));
+            direct: Direct(["example"], ["blocked.example"], system, dialer));
 
         using var client = new TcpClient();
         await client.ConnectAsync(proxyEndpoint);
@@ -632,6 +632,35 @@ public class ForwardProxyEndToEndTests : IAsyncDisposable
         Assert.StartsWith("HTTP/1.1 200", await ReadLineAsync(stream, timeout.Token));
 
         Assert.Empty(system.Asked); // the poisoned system resolver is never asked about a ban name
+        Assert.Empty(dialer.Dials);
+        Assert.Equal([(1, FixtureIp)], _relayRequests.ToArray());
+    }
+
+    /// <summary>
+    /// A banned exact host outside every NRPT tree (the hosts list carries such names) is no
+    /// exception either: the live ban list passed by the runtime includes both lists.
+    /// </summary>
+    [Fact]
+    public async Task ABanHostOutsideTheTreesInABypassZoneNeverGoesDirect()
+    {
+        var origin = await StartEchoServerAsync();
+        var originPort = ((IPEndPoint)origin.LocalEndpoint).Port;
+        var socksUpstream = await StartRelaySocksAsync();
+        var system = new FakeSystemResolver(_ => [FixtureIp]);
+        var dialer = new FakeDirectDialer(originPort);
+        var (proxy, proxyEndpoint) = await StartProxyAsync(
+            socksUpstream,
+            host => new ResolveResult(FixtureIp, "fake", 300),
+            direct: Direct(["cloud"], ["chatgpt.livekit.cloud"], system, dialer));
+
+        using var client = new TcpClient();
+        await client.ConnectAsync(proxyEndpoint);
+        var stream = client.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes($"CONNECT chatgpt.livekit.cloud:{originPort} HTTP/1.1\r\n\r\n"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Assert.StartsWith("HTTP/1.1 200", await ReadLineAsync(stream, timeout.Token));
+
+        Assert.Empty(system.Asked);
         Assert.Empty(dialer.Dials);
         Assert.Equal([(1, FixtureIp)], _relayRequests.ToArray());
     }
@@ -648,7 +677,7 @@ public class ForwardProxyEndToEndTests : IAsyncDisposable
         var (proxy, proxyEndpoint) = await StartProxyAsync(
             socksUpstream,
             host => new ResolveResult(FixtureIp, "fake", 300),
-            direct: new DirectRoute(["corp.example"], [], new FakeSystemResolver(_ => [IPAddress.Loopback]), dialer));
+            direct: Direct(["corp.example"], [], new FakeSystemResolver(_ => [IPAddress.Loopback]), dialer));
 
         using var client = new TcpClient();
         await client.ConnectAsync(proxyEndpoint);
@@ -669,7 +698,7 @@ public class ForwardProxyEndToEndTests : IAsyncDisposable
         var (proxy, proxyEndpoint) = await StartProxyAsync(
             socksUpstream,
             host => new ResolveResult(FixtureIp, "fake", 300),
-            direct: new DirectRoute(
+            direct: Direct(
                 ["corp.example"], [],
                 new FakeSystemResolver(_ => throw new SocketException((int)SocketError.TryAgain)),
                 dialer));
@@ -693,7 +722,7 @@ public class ForwardProxyEndToEndTests : IAsyncDisposable
         var (proxy, proxyEndpoint) = await StartProxyAsync(
             socksUpstream,
             host => new ResolveResult(FixtureIp, "fake", 300),
-            direct: new DirectRoute(["corp.example"], [], new FakeSystemResolver(_ => [FixtureIp]), dialer));
+            direct: Direct(["corp.example"], [], new FakeSystemResolver(_ => [FixtureIp]), dialer));
 
         using var client = new TcpClient();
         await client.ConnectAsync(proxyEndpoint);
@@ -729,6 +758,13 @@ public class ForwardProxyEndToEndTests : IAsyncDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => dialer.ConnectAsync(IPAddress.Loopback, originPort, TimeSpan.FromSeconds(5), cancelled.Token));
     }
+
+    private static DirectRoute Direct(
+        IEnumerable<string> zones,
+        IEnumerable<string> banNames,
+        ISystemResolver system,
+        IDirectDialer dialer) =>
+        new(() => zones, () => banNames, system, dialer);
 
     /// <summary>The system resolver as the tests need it: a canned answer per name, and the names it was asked.</summary>
     private sealed class FakeSystemResolver(Func<string, IPAddress[]> answer) : ISystemResolver

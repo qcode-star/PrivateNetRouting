@@ -12,7 +12,8 @@ or removal ends in live probes, never "it should work".
 - `src/PrivateNetRouting.Core/Guard/GuardService.cs` — orchestration: status, ban/policy, settings/wsl/sysproxy sync, live probes
 - `src/PrivateNetRouting.Core/Guard/GuardModel.cs` — `GuardKind`, `GuardState`, per-layer status records
 - `src/PrivateNetRouting.Core/Guard/GuardAggregate.cs` — folds layer states into the collapsed-card summary
-- `src/PrivateNetRouting.Core/Guard/GuardElevatedCommands.cs` — the elevated commands (see [Elevated helper](../elevated-helper.md))
+- `src/PrivateNetRouting.Core/Guard/GuardElevatedCommands.cs` - the elevated commands (see [Elevated helper](../elevated-helper.md))
+- `src/PrivateNetRouting.Core/Guard/CodexRequirementsStore.cs` - the machine-wide Codex requirements file (policy layer)
 - plus one file per layer: [ban-layers](ban-layers.md), [settings-sync](settings-sync.md), [wsl-layer](wsl-layer.md), [system-proxy](system-proxy.md)
 
 ## Core Types
@@ -35,7 +36,8 @@ GetStatusAsync -> six independent layer reads (a throwing layer is Unknown + rea
                   one broken layer never takes the snapshot down)
 operations:
   BanAsync(on/off)     -> one elevation (--elevated-guard-ban-on/off) -> LiveChecksAsync
-  PolicyAsync(on/off)  -> one elevation (--elevated-guard-policy-on/off)
+  PolicyAsync(on/off)  -> one elevation (--elevated-guard-policy-on/off): Claude HKLM policy +
+                          Codex requirements.toml
   AllAsync(on/off)     -> one elevation (--elevated-guard-all-on/off) = ban + policy -> LiveChecks
   EnableAllAsync()     -> AllAsync(true) then settings sync then WSL sync (best-effort,
                           each failure isolated) then LiveChecks
@@ -49,7 +51,7 @@ Layer verdicts:
 | Layer | `On` requires | `Partial` | `Off` |
 |---|---|---|---|
 | Local ban | hosts block present+current AND NRPT > 0 AND firewall > 0, all current with config | any layer present but missing/stale | nothing present |
-| Egress policy | `egressProxyUrl` = expected AND `disableWslSessions=0` AND `disableAutoUpdates=1` | set but wrong | no url |
+| Egress policy | `egressProxyUrl` = expected AND `disableWslSessions=0` AND `disableAutoUpdates=1` AND the Codex requirements up to date (or Codex off in the config) | set but wrong / requirements lagging | no url |
 | Claude settings | full proxy env in sync AND zero privacy/attribution drift | any drift | file absent; app disabled in config |
 | Codex settings | `respect_system_proxy=false`, `system_proxy_fallback=false`, the network_proxy block and `.env` up to date | any of the four missing/wrong | both files absent; app disabled in config |
 | WSL | every enabled check of every active distro matches | mixed / unknown gateway | layer off / nothing active |
@@ -73,10 +75,12 @@ open; all blocked = blocked; otherwise null ("not checked").
 - `GuardAggregate` treats SystemProxy as non-voting; a layer with no verdict has no vote;
   Unknown dominates; all voting layers on = all-on.
 - A profile owns the machine-wide values by config: `guard.managePolicy=false` /
-  `guard.manageSystemProxy=false` make the layer display-only — not judged, not voted, never
+  `guard.manageSystemProxy=false` make the layer display-only - not judged, not voted, never
   applied or removed (the GUI disables the policy buttons, the CLI refuses, the elevated
-  combined action skips the policy). The ban is shared by design: one set of identifiers, the
-  same lists in every profile; either profile may toggle it for the machine ([Profiles](../configuration/profiles.md)).
+  combined action skips the policy). `guard.managePolicy` owns both machine-wide managed
+  configurations: the Claude HKLM policy and the Codex requirements file. The ban is shared by
+  design: one set of identifiers, the same lists in every profile; either profile may toggle it
+  for the machine ([Profiles](../configuration/profiles.md)).
 
 ## Configuration
 
@@ -89,12 +93,15 @@ parallel one):
 | `hostsBeginMarker` / `hostsEndMarker` / `hostsComment` | managed-block markers | exact-line matches |
 | `nrptRuleName` / `nrptComment` | rule identifiers | DisplayName of the one NRPT rule |
 | `firewallGroup` | rule identifier | Group of the firewall Block rules |
-| `managePolicy` | `true` | false — another profile owns the machine-wide Claude policy |
-| `manageSystemProxy` | `true` | false — another profile owns the per-user WinINET switch |
+| `managePolicy` | `true` | false - another profile owns the machine-wide managed policy (Claude registry + Codex requirements) |
+| `manageSystemProxy` | `true` | false - another profile owns the per-user WinINET switch |
 | `banProbes` | 2 probe names | inside ban trees, outside hosts lists |
 
 The name lists themselves (`claude.banHosts/banTrees/firewallSubnets`, same for `codex`) live
-in the app sections; the union is exposed as `BanHosts`/`BanTrees`/`FirewallSubnets`.
+in the app sections; the union is exposed as `BanHosts`/`BanTrees`/`FirewallSubnets`. The Codex
+requirements path is `codex.requirementsPath` (default
+`%ProgramData%\OpenAI\Codex\requirements.toml`); the elevated helper pins it to the system
+location like the hosts file.
 
 ## Extension Points
 

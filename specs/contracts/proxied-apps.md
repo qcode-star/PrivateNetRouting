@@ -10,7 +10,8 @@ own configuration; every other byte of those files belongs to the app and must s
 | Maintained shape | File | Maintained by | Consumed by |
 |---|---|---|---|
 | Claude Code proxy env + privacy + attribution | `~/.claude/settings.json` | `ClaudeSettingsGuard` (sync), WSL startup script (the two proxy keys) | the Claude Code engine |
-| Managed egress policy | HKLM `SOFTWARE\Policies\Claude` (`egressProxyUrl`, `disableWslSessions`, `disableAutoUpdates`) | `EgressPolicyStore` | Claude Desktop |
+| Managed egress policy | HKLM `SOFTWARE\Policies\Claude` (`egressProxyUrl`, `disableWslSessions`, `disableAutoUpdates`) | `EgressPolicyStore` (elevated) | Claude Desktop |
+| Managed Codex requirements | `%ProgramData%\OpenAI\Codex\requirements.toml` (`[features] in_app_updates = false`, `[feedback] enabled = false`, top-level `check_for_update_on_startup = false`) | `FileCodexRequirementsStore` (elevated, via `ICodexRequirementsStore`) | Codex desktop and CLI |
 | Codex proxy-mode flags + privacy switches + managed network proxy | `~/.codex/config.toml` (`[features] respect_system_proxy = false`, `system_proxy_fallback = false`, `[analytics] enabled = false`, `[feedback] enabled = false`, top-level `check_for_update_on_startup = false`, `[features.network_proxy]` + `.domains`) | `CodexSettingsGuard` | the Codex CLI core |
 | Codex proxy env | `~/.codex/.env` (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `NODE_USE_ENV_PROXY`) | `CodexEnvFile` (sync + launcher refresh + WSL snippet) | the Codex CLI core |
 | Codex flags + privacy switches + managed network proxy in the distro | `<distro>:~/.codex/config.toml` (`[features] respect_system_proxy = false`, `system_proxy_fallback = false`, `[analytics] enabled = false`, `[feedback] enabled = false`, top-level `check_for_update_on_startup = false`, `[features.network_proxy]` + `.domains`) | `WslConfigGuard` (the shared `CodexSettingsGuard` editor) | the Codex CLI core inside WSL |
@@ -20,9 +21,10 @@ own configuration; every other byte of those files belongs to the app and must s
 
 ## Initialization
 
-Written on demand: `pnr guard settings sync` / the GUI guards card / the WSL sync; refreshed by
-the Codex launcher before every launch; rewritten by the browser launch (Firefox `user.js`
-only). Nothing is written for an app disabled in the config (`claude.enabled`/`codex.enabled`).
+Written on demand: `pnr guard settings sync` / the GUI guards card / the WSL sync; the managed
+policy files by `pnr guard policy on` / the guards card (elevated); refreshed by the Codex
+launcher before every launch; rewritten by the browser launch (Firefox `user.js` only). Nothing
+is written for an app disabled in the config (`claude.enabled`/`codex.enabled`).
 With two profiles each file has one writer — the Claude profile owns Claude's files, the Codex
 profile owns Codex's — so one file never carries two proxy endpoints
 ([Profiles](../domains/configuration/profiles.md)).
@@ -34,10 +36,12 @@ code + `bypassDomains` zones in two spellings + `directTlds` `*.tld` where the c
 TLD wildcards), the privacy/attribution constants, the `respect_system_proxy = false` and
 `system_proxy_fallback = false` flags, the Codex privacy switches (`analytics`/`feedback` off,
 update check off) and the managed-network-proxy block. Into the policy key: the endpoint URL,
-`disableWslSessions = 0` and `disableAutoUpdates = 1`. The block's `domains` entry allows every
-host; the permission profile, never this contract, decides whether the sandbox has network. Out
-of the files: nothing is read except for the drift comparison (status) and the `.env`-gateway-form
-acceptance.
+`disableWslSessions = 0` and `disableAutoUpdates = 1`. Into the Codex requirements file:
+`[features] in_app_updates = false`, `[feedback] enabled = false` and
+`check_for_update_on_startup = false` (foreign keys and comments survive). The block's `domains`
+entry allows every host; the permission profile, never this contract, decides whether the
+sandbox has network. Out of the files: nothing is read except for the drift comparison (status)
+and the `.env`-gateway-form acceptance.
 
 ## Error Propagation
 
@@ -68,5 +72,8 @@ If you change X, you MUST also update Y:
   (`GuardService.BuildItems`, `DiagnosticsService`, the `Main.Guard.Policy.*` strings) and
   `GuardTests`. The launcher's policy warning reads the URL alone and follows only a change of
   that value.
+- Change the Codex requirements shape -> `CodexSettingsGuard.ReadRequirements`/`ApplyRequirements`/
+  `RemoveRequirements`, `FileCodexRequirementsStore`, the status wording (`GuardService`), the
+  elevated policy detail, `docs/codex-proxy.md` and `GuardTests`.
 - Change the launch flag spellings -> `ClaudeLauncher`/`CodexLauncher`, the running-copy parser
   (`ParseProxyUrl`), and the docs (`docs/claude-proxy.md`, `docs/codex-proxy.md`).

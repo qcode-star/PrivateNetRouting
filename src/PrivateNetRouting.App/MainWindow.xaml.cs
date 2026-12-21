@@ -689,13 +689,18 @@ public partial class MainWindow : Window
 
         BanDetail.ToolTip = staleHosts ? Loc.S("Main.Guard.Ban.Stale") : null;
 
+        var policyStale = snapshot.Policy.State != GuardState.On
+            && !snapshot.Policy.CodexRequirementsOn
+            && snapshot.Policy.CurrentUrl == snapshot.Policy.ExpectedUrl;
         PolicyDetail.Text = !snapshot.Policy.Managed
             ? Loc.S("Main.Guard.Policy.NotManaged")
             : snapshot.Policy.State switch
             {
                 GuardState.On => Loc.F("Main.Guard.Policy.DetailFmt", snapshot.Policy.CurrentUrl),
                 GuardState.Off => Loc.S("Main.Guard.Policy.Off"),
-                GuardState.Partial => Loc.F("Main.Guard.Policy.OtherFmt", snapshot.Policy.CurrentUrl, snapshot.Policy.ExpectedUrl),
+                GuardState.Partial => policyStale
+                    ? Loc.S("Main.Guard.Policy.CodexRequirementsStale")
+                    : Loc.F("Main.Guard.Policy.OtherFmt", snapshot.Policy.CurrentUrl, snapshot.Policy.ExpectedUrl),
                 _ => snapshot.Policy.Detail ?? Loc.S("Main.Guard.Unknown"),
             };
         _viewModel.SetPolicyManaged(snapshot.Policy.Managed);

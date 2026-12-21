@@ -23,7 +23,15 @@ admin rights):
 |---|---|---|
 | `egressProxyUrl` | string | The proxy URL. The app pins itself to it and ignores the OS proxy settings; only an HTTP proxy is accepted (no SOCKS, no `user:pass@`), and a request is not sent until the proxy is really in effect. The app sets Chromium's proxy switches itself, and they replace whatever the launch carried — including its own bypass list, which is loopback and `*.local`. |
 | `disableWslSessions` | DWORD `0` (or the string `false`) | Any value under the policy key puts the app into managed mode, where Code sessions inside WSL are disabled by default; an explicit `0` at the machine level brings them back. |
-| `disableAutoUpdates` | DWORD `1` | The built-in updater stops asking for updates altogether. Its update downloads are among the requests the pinned proxy does not carry, so they would go straight to hosts under the direct-access ban; Claude is updated through the application's own updater instead. The Claude Code engines the app downloads for its Code sessions are a separate mechanism — the key does not touch them. |
+| `disableAutoUpdates` | DWORD `1` | The built-in updater stops asking for updates altogether. Its update downloads are among the requests the pinned proxy does not carry, so they would go straight to hosts under the direct-access ban; Claude is updated through the application's own updater instead. The Claude Code engines the app downloads for its Code sessions are a separate mechanism - the key does not touch them. |
+
+The vendor's configuration reference also lists `disableNonessentialTelemetry`,
+`disableEssentialTelemetry`, `disableNonessentialServices`, `modelCatalogEnabled` and
+`skipWebFetchPreflight`. In current Claude Desktop builds those keys have scope `3p` (the
+third-party inference deployment only): a standard Claude.ai sign-in ignores them. The guard
+therefore writes only the three keys above, which apply in both modes; the Claude Code engine's
+telemetry inside Desktop is covered by the `settings.json` env switches below, while the Desktop
+shell's own analytics in the standard mode are not controlled by these registry keys.
 
 The pinned proxy does not carry everything, whatever the config says: the Linux VM of the app,
 EDR sensors, credential helper scripts, update downloads, the OS identity broker and the system
@@ -105,7 +113,10 @@ inside them, and the engine built into the desktop app reads the same file:
 }
 ```
 
-The sync maintains this whole shape. The proxy URL goes into every spelling the engine reads:
+The sync maintains this whole shape. `DISABLE_AUTOUPDATER = 1` stops background updates while a
+manual `claude update` stays possible through the proxy; set `DISABLE_UPDATES = 1` by hand as
+well to block the manual update and install too. The proxy URL goes into every spelling the
+engine reads:
 the documented pair (the lowercase variants are honored too) plus `ALL_PROXY`, the
 `CLAUDE_CODE_HTTP_PROXY`/`CLAUDE_CODE_HTTPS_PROXY` pair and `grpc_proxy` seen in the shipped
 binary — every embedded stack (HTTP and gRPC) reads its own key. `CLAUDE_CODE_PROXY_RESOLVES_HOSTS`
@@ -247,7 +258,8 @@ connect.
 ## What the application automates
 
 `pnr launch` does the desktop part (chain check → flags → restart offer for a running copy);
-`pnr guard policy on` writes the three policy values (one elevation, UAC); `pnr guard settings
+`pnr guard policy on` writes the three Claude policy values and the machine-wide Codex
+requirements file (one elevation, UAC); `pnr guard settings
 sync` writes the Windows settings.json (proxy env, `NO_PROXY`, the privacy switches and the
 attribution keys); `pnr guard wsl sync` installs the
 startup script and the distro settings.json (backups first, files touched only on an actual

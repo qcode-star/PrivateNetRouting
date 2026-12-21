@@ -10,7 +10,7 @@ targets, resolve and dial the upstream, then relay bytes.
 - `src/PrivateNetRouting.Core/Net/Proxy/ForwardProxyService.cs` — `HandleClientAsync` pipeline, `RunAcceptLoopAsync`, tunnel relay, WSL bind loop
 - `src/PrivateNetRouting.Core/Net/Proxy/ConnectRequestParser.cs` — `ConnectRequest`, `ConnectRequestParser.TryParse`
 - `src/PrivateNetRouting.Core/Net/Proxy/ConnectTargetPolicy.cs` — `IsForbidden(host)`, `IsForbidden(address)`
-- `src/PrivateNetRouting.Core/Net/Proxy/DirectRoutePolicy.cs` — `GoesDirect(host, bypassZones, banTrees)`, `IsInside(host, zones)`
+- `src/PrivateNetRouting.Core/Net/Proxy/DirectRoutePolicy.cs` - `GoesDirect(host, bypassZones, banNames)`, `IsInside(host, zones)`
 - `src/PrivateNetRouting.Core/Net/Proxy/DirectRoute.cs` — `DirectRoute`, `ISystemResolver`, `IDirectDialer`
 - `src/PrivateNetRouting.Core/Net/WslGateway.cs` — `FindIpv4()` (the WSL NAT gateway address)
 
@@ -36,8 +36,9 @@ Pipeline order per accepted connection (`HandleClientAsync`):
    and the tailnet stay allowed.
 4. **Route and dial** — three paths, the first one ahead of the mode flag:
    - direct route ([ADR-009](../../decisions/009-direct-route-for-bypass-zones.md)): a name
-     inside a `bypassDomains` zone and outside every ban tree (`DirectRoutePolicy.GoesDirect`;
-     an IP literal never qualifies). The system resolver answers, within the dial timeout; an
+     inside a `bypassDomains` zone and outside every ban name - the hosts list and the NRPT
+     trees together (`DirectRoutePolicy.GoesDirect`; an IP literal never qualifies; the live
+     config lists are read per request). The system resolver answers, within the dial timeout; an
      answer with no address is a `502`. Every resolved address is re-checked with
      `ConnectTargetPolicy` — here it guards this machine itself, a direct dial would reach its
      own loopback: all forbidden -> `403`; some forbidden -> Warn and dial only the allowed ones
@@ -65,7 +66,8 @@ WSL bind (`BindWslGateway`, default on): a background loop for the life of the s
 same port on `WslGateway.FindIpv4()` every 30 s — rebinds when the gateway address changes
 (recreated WSL NAT network), drops the listener when the gateway disappears. A non-loopback
 `listen` address logs a warning on start (anyone who reaches it can use the chain). With a
-direct route configured, the start log names how many bypass zones take it (one Info line).
+direct route configured (at least one bypass zone), the start log names how many bypass zones
+take it (one Info line).
 
 Accept loop: backlog 128; a socket error backs off (50 ms doubling to 2 s, warn once per
 error code); a successful accept resets the backoff; listener shutdown ends the loop quietly.
@@ -87,8 +89,8 @@ error code); a successful accept resets the backoff; listener shutdown ends the 
 - The pipeline refuses a forbidden target before any upstream dial.
 - A name that resolves (partly) into forbidden addresses is never dialed at those addresses —
   on the direct route as much as on the chain path.
-- A name inside a ban tree never takes the direct route; the system resolver is asked about
-  bypass zones only.
+- A ban name (a hosts entry or inside an NRPT tree) never takes the direct route; the system
+  resolver is asked about bypass zones only.
 - Probe-marked requests never touch the activity marker.
 - Bytes arriving behind the CONNECT header belong to the tunnel, not the parser.
 - A half-closed direction delivers the remaining answer (no truncation on clean client EOF).

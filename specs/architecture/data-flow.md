@@ -22,7 +22,7 @@ client                    ForwardProxyService                upstream
   |                                | target policy ---------------|--> 403 on loopback/
   |                                |                              |    link-local/unspecified
   |                                | name in a bypass zone and    |
-  |                                |   in no ban tree? -----------|--> system resolver, every
+  |                                |   in no ban name? -----------|--> system resolver, every
   |                                |                              |    address re-checked (403 if
   |                                |                              |    all forbidden), direct dial
   |                     [tailscale] otherwise resolve via DoH pool|
@@ -105,7 +105,7 @@ The Codex Store update is the same skeleton with the Microsoft Store as the inst
   direct route of a bypass zone is the one exception, by design
   ([ADR-009](../decisions/009-direct-route-for-bypass-zones.md)): it is not the chain path, the
   system resolver is the one the intranet names are configured in, and it is never asked about a
-  name inside a ban tree.
+  ban name (a hosts entry or a name inside an NRPT tree).
 - Every chain link is marked raised before its start attempt; rollback stops exactly the raised
   links and nothing pre-existing.
 - The idle stopper always re-checks activity after the WSL pass and before stopping the chain.

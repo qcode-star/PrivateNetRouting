@@ -28,6 +28,7 @@ reached without an interface that the tests can fake.
 | `IClaudeProcessSource` / `IClaudeProcessHandle` (`RunningClaudeProcessSource`) | `Updater` | both updaters | running app handles for the close |
 | `IRunningAppCloser` (`WindowsRunningAppCloser`) | `Launcher` | launchers (restart, manual stop), updaters | graceful close + tree kill |
 | `IEgressPolicyStore` (`RegistryEgressPolicyStore`) | `Guard` | GuardService | HKLM managed policy |
+| `ICodexRequirementsStore` (`FileCodexRequirementsStore`) | `Guard` | GuardService, elevated helper | machine-wide Codex requirements.toml |
 | `IBanSystemOps` (`PowerShellBanSystemOps`) | `Guard` | GuardService | NRPT + firewall |
 | `ISystemProxyStore` (`WinInetSystemProxyStore`) | `Guard` | GuardService | WinINET proxy values |
 | `IClaudeUsageProbe` / `IEstablishedConnectionCounter` | `Watchdog` | WatchdogService | busy/idle signals |

@@ -417,6 +417,7 @@ file static class AppConfigExtensions
         config.Claude.SettingsPath = Expand(config.Claude.SettingsPath);
         config.Claude.Update.CacheDir = Expand(config.Claude.Update.CacheDir);
         config.Codex.SettingsPath = Expand(config.Codex.SettingsPath);
+        config.Codex.RequirementsPath = Expand(config.Codex.RequirementsPath);
         config.Codex.EnvPath = Expand(config.Codex.EnvPath);
         config.Codex.Wsl.CacheDir = Expand(config.Codex.Wsl.CacheDir);
         config.Browser.ExecutablePath = Expand(config.Browser.ExecutablePath);
