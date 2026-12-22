@@ -1,4 +1,3 @@
-using System.IO.Pipes;
 using PrivateNetRouting.Core.Chain;
 using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.Logging;
@@ -16,18 +15,9 @@ public class SidecarDaemonTests
     public void PipeProbeDetectsLiveServer()
     {
         var name = $"pnr-test-{Guid.NewGuid():N}";
-        using var server = new NamedPipeServerStream(name, PipeDirection.In);
-        var waiter = new ManualResetEventSlim();
-        var thread = new Thread(() =>
-        {
-            waiter.Set();
-            server.WaitForConnection();
-        });
-        thread.Start();
-        waiter.Wait();
+        using var pipe = new AnsweringPipe(name);
 
         Assert.True(SidecarDaemon.ProbePipe($@"\\.\pipe\{name}", TimeSpan.FromSeconds(2)));
-        thread.Join(2000);
     }
 
     [Fact]
@@ -318,39 +308,25 @@ public class DaemonStopTests : IDisposable
         var config = Config();
         config.Elevation = "always";
         config.Socket = $@"\\.\pipe\{name}";
-        var server = new NamedPipeServerStream(name, PipeDirection.In, NamedPipeServerStream.MaxAllowedServerInstances);
-        _ = Task.Run(server.WaitForConnection);
-        try
-        {
-            var elevatedRuns = 0;
-            using var log = new FileLog(Path.Combine(_dir, "daemon.log"));
-            var daemon = new SidecarDaemon(
-                config,
-                new FakePortProbe(),
-                new FakeFinderByName(),
-                log,
-                new ElevatedRunner(config, log, elevatedBypass: true, executor: (_, _) =>
-                {
-                    elevatedRuns++;
-                    server.Dispose(); // the elevated stop made the pipe go silent
-                    return 0;
-                }),
-                new FakeVersionProbe());
-
-            await daemon.KillAsync(CancellationToken.None);
-
-            Assert.Equal(1, elevatedRuns);
-        }
-        finally
-        {
-            try
+        using var pipe = new AnsweringPipe(name);
+        var elevatedRuns = 0;
+        using var log = new FileLog(Path.Combine(_dir, "daemon.log"));
+        var daemon = new SidecarDaemon(
+            config,
+            new FakePortProbe(),
+            new FakeFinderByName(),
+            log,
+            new ElevatedRunner(config, log, elevatedBypass: true, executor: (_, _) =>
             {
-                server.Dispose();
-            }
-            catch (IOException)
-            {
-            }
-        }
+                elevatedRuns++;
+                pipe.Dispose(); // the elevated stop made the pipe go silent
+                return 0;
+            }),
+            new FakeVersionProbe());
+
+        await daemon.KillAsync(CancellationToken.None);
+
+        Assert.Equal(1, elevatedRuns);
     }
 
     [Fact]
@@ -360,44 +336,30 @@ public class DaemonStopTests : IDisposable
         var config = Config();
         config.Elevation = "always";
         config.Socket = $@"\\.\pipe\{name}";
-        var servers = new List<NamedPipeServerStream>();
-        try
-        {
-            // keep a fresh listening instance for every probe during the 3 s verification window
-            for (var i = 0; i < 40; i++)
-            {
-                var server = new NamedPipeServerStream(name, PipeDirection.In, NamedPipeServerStream.MaxAllowedServerInstances);
-                servers.Add(server);
-                _ = Task.Run(server.WaitForConnection);
-            }
+        using var pipe = new AnsweringPipe(name);
+        using var log = new FileLog(Path.Combine(_dir, "daemon.log"));
+        var daemon = new SidecarDaemon(
+            config,
+            new FakePortProbe(),
+            new FakeFinderByName(),
+            log,
+            new ElevatedRunner(config, log, elevatedBypass: true, executor: (_, _) => 0),
+            new FakeVersionProbe());
 
-            using var log = new FileLog(Path.Combine(_dir, "daemon.log"));
-            var daemon = new SidecarDaemon(
-                config,
-                new FakePortProbe(),
-                new FakeFinderByName(),
-                log,
-                new ElevatedRunner(config, log, elevatedBypass: true, executor: (_, _) => 0),
-                new FakeVersionProbe());
+        var error = await Assert.ThrowsAsync<IOException>(() => daemon.KillAsync(CancellationToken.None));
 
-            var error = await Assert.ThrowsAsync<IOException>(() => daemon.KillAsync(CancellationToken.None));
-
-            Assert.Contains("still alive", error.Message);
-        }
-        finally
-        {
-            foreach (var server in servers)
-            {
-                try
-                {
-                    server.Dispose();
-                }
-                catch (IOException)
-                {
-                }
-            }
-        }
+        Assert.Contains("still alive", error.Message);
     }
+
+    /// <summary>A harmless process of our own that a test may kill in place of a daemon.</summary>
+    private static System.Diagnostics.Process StartIdleChild() =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+            Path.Combine(Environment.SystemDirectory, "ping.exe"), "-n 60 127.0.0.1")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+        })!;
 
     /// <summary>
     /// A daemon that lost its pipe while still holding its port is ours, not a foreign listener:
@@ -406,13 +368,7 @@ public class DaemonStopTests : IDisposable
     [Fact]
     public async Task AHungDaemonThatLostItsPipeIsKilledBeforeTheStart()
     {
-        using var child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
-            Path.Combine(Environment.SystemDirectory, "ping.exe"), "-n 60 127.0.0.1")
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-        })!;
+        using var child = StartIdleChild();
         try
         {
             Assert.False(child.HasExited); // a live hung process for the duration of the check
@@ -469,43 +425,18 @@ public class DaemonStopTests : IDisposable
         var name = $"pnr-test-{Guid.NewGuid():N}";
         var config = Config();
         config.Socket = $@"\\.\pipe\{name}";
-        // the kill probes the pipe repeatedly (every 200 ms for 3 s, then once more): keep a
-        // fresh listening instance for every probe, the way the real daemon serves its IPC pipe
-        var servers = new List<NamedPipeServerStream>();
-        try
-        {
-            for (var i = 0; i < 40; i++)
-            {
-                var server = new NamedPipeServerStream(name, PipeDirection.In, NamedPipeServerStream.MaxAllowedServerInstances);
-                servers.Add(server);
-                _ = Task.Run(server.WaitForConnection);
-            }
+        using var pipe = new AnsweringPipe(name);
+        var ports = new FakePortProbe();
+        using var log = new FileLog(Path.Combine(_dir, "daemon.log"));
+        var daemon = new SidecarDaemon(
+            config,
+            ports,
+            new FakeFinderByName(),
+            log,
+            new ElevatedRunner(config, log, elevatedBypass: true, executor: (_, _) => 0),
+            new FakeVersionProbe());
 
-            var ports = new FakePortProbe();
-            using var log = new FileLog(Path.Combine(_dir, "daemon.log"));
-            var daemon = new SidecarDaemon(
-                config,
-                ports,
-                new FakeFinderByName(),
-                log,
-                new ElevatedRunner(config, log, elevatedBypass: true, executor: (_, _) => 0),
-                new FakeVersionProbe());
-
-            await Assert.ThrowsAsync<IOException>(() => daemon.KillAsync(CancellationToken.None));
-        }
-        finally
-        {
-            foreach (var server in servers)
-            {
-                try
-                {
-                    server.Dispose();
-                }
-                catch (IOException)
-                {
-                }
-            }
-        }
+        await Assert.ThrowsAsync<IOException>(() => daemon.KillAsync(CancellationToken.None));
     }
 
     private sealed class FakeVersionProbe : ITailscaleVersionProbe

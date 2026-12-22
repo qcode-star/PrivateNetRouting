@@ -645,13 +645,17 @@ public class CodexTests : IDisposable
         TimeSpan? installedRecheckInterval = null,
         TimeSpan? statusReadTimeout = null)
     {
+        // a status query that gets no thread in time makes the updater follow the installed version
+        // until the update deadline (30 minutes by default): on a busy machine that would look like a
+        // hung test run, so the fakes get a generous query timeout and a short deadline
         var config = DefaultConfig();
+        config.Codex.Update.UpdateTimeoutSeconds = 60;
         var appx = new FakeAppxSource { AdvanceOnSecondRead = true };
         var store = new FakeStoreSource();
         var processes = new FakeProcessSource();
         var manifest = new FakeManifest();
         var updater = new CodexUpdater(
-            config, appx, store, processes, manifest, _log, installedRecheckInterval, statusReadTimeout);
+            config, appx, store, processes, manifest, _log, installedRecheckInterval, statusReadTimeout ?? TimeSpan.FromSeconds(30));
         return (updater, store, appx, processes, manifest);
     }
 

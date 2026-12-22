@@ -10,9 +10,18 @@ namespace PrivateNetRouting.Tests;
 [Collection(nameof(ElevatedHelperPinnedRoot))]
 public partial class ChainSupervisorTests : IDisposable
 {
-    private readonly string _logPath = Path.Combine(Path.GetTempPath(), $"pnr-chain-{Guid.NewGuid():N}.log");
+    // a directory per test: the operation lock lives beside the log, and a lock in the shared temp
+    // folder would make concurrent test runs wait for (or fail on) each other
+    private readonly string _dir = Directory.CreateTempSubdirectory("pnr-chain-").FullName;
     private readonly List<string> _calls = [];
     private readonly List<FileLog> _logs = [];
+
+    private readonly string _logPath;
+
+    public ChainSupervisorTests()
+    {
+        _logPath = Path.Combine(_dir, "chain.log");
+    }
 
     private ChainSupervisor Create(
         IProxyControl? proxy = null,
@@ -308,9 +317,13 @@ public partial class ChainSupervisorTests : IDisposable
             log.Dispose();
         }
 
-        if (File.Exists(_logPath))
+        try
         {
-            File.Delete(_logPath);
+            Directory.Delete(_dir, recursive: true);
+        }
+        catch (IOException)
+        {
+            // a leftover in the temp folder is not a test failure
         }
     }
 }
