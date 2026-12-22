@@ -58,7 +58,9 @@ Pipeline order per accepted connection (`HandleClientAsync`):
    unless `target.IsProbe`, enable TCP keepalive on both sockets (best-effort), forward bytes
    pipelined behind the CONNECT header first, then `TunnelAsync`: two 64 KiB pumps until both
    directions end. Clean EOF of one direction is a half-close (only the sending side shuts
-   down); a failure or service stop shuts both down.
+   down). A failure cancels the tunnel's linked token, which ends the opposite pump even when
+   its pending read would not wake from a local shutdown (Windows); the service stop cancels
+   through the same token. Both paths shut both sockets down.
 6. **Errors** — any failure before the 200 -> `502 Bad Gateway` + `FailedConnections`++ +
    Warn. After the 200 (`established`) no proxy bytes may follow: the connection is closed
    with a Debug log and is not a failed CONNECT. Service-stop cancellation closes silently.
@@ -95,6 +97,8 @@ error code); a successful accept resets the backoff; listener shutdown ends the 
 - Probe-marked requests never touch the activity marker.
 - Bytes arriving behind the CONNECT header belong to the tunnel, not the parser.
 - A half-closed direction delivers the remaining answer (no truncation on clean client EOF).
+- An error on one side ends the tunnel and releases the active-connection count even when the
+  other peer stays silent.
 - Counters: `TotalConnections` counts accepts, `FailedConnections` counts pre-200 failures
   only.
 

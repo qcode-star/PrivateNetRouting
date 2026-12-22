@@ -353,6 +353,58 @@ public partial class ForwardProxyEndToEndTests
     }
 
     /// <summary>
+    /// A client aborting its side while the server stays silent ends the tunnel: the opposite
+    /// pump is woken by the tunnel cancellation, not left waiting for a server that never speaks.
+    /// </summary>
+    [Fact]
+    public async Task ClientAbortEndsTheTunnelWhenTheServerIsSilent()
+    {
+        var origin = new TcpListener(IPAddress.Loopback, 0);
+        origin.Start();
+        _listeners.Add(origin);
+        var originPort = ((IPEndPoint)origin.LocalEndpoint).Port;
+        TcpClient? silent = null;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                silent = await origin.AcceptTcpClientAsync();
+                await Task.Delay(Timeout.Infinite); // keep the accepted connection open and silent
+            }
+            catch (Exception ex) when (ex is ObjectDisposedException or SocketException or OperationCanceledException)
+            {
+            }
+        });
+        var socksUpstream = await StartRelaySocksAsync();
+        var (proxy, proxyEndpoint) = await StartProxyAsync(
+            socksUpstream,
+            host => new ResolveResult(FixtureIp, "fake", 300));
+
+        try
+        {
+            using var client = new TcpClient();
+            await client.ConnectAsync(proxyEndpoint);
+            var stream = client.GetStream();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await stream.WriteAsync(Encoding.ASCII.GetBytes($"CONNECT target.example:{originPort} HTTP/1.1\r\n\r\n"));
+            Assert.StartsWith("HTTP/1.1 200", await ReadLineAsync(stream, timeout.Token));
+            Assert.Equal(1, proxy.ActiveConnections);
+
+            // a hard abort (RST) of the client side: the server never writes and never closes
+            client.Client.Close(0);
+
+            while (proxy.ActiveConnections > 0)
+            {
+                await Task.Delay(20, timeout.Token);
+            }
+        }
+        finally
+        {
+            silent?.Dispose();
+        }
+    }
+
+    /// <summary>
     /// Start and stop calls racing each other must leave a consistent service: whatever the
     /// order, the last stop leaves nothing bound and a following start serves again.
     /// </summary>

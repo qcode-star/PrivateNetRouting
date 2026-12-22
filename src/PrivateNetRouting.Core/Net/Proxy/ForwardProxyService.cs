@@ -691,13 +691,15 @@ public sealed class ForwardProxyService : IForwardProxyInstance, IAsyncDisposabl
     /// <summary>
     /// Pumps bytes in both directions until both have ended. A clean end of one direction is a
     /// half-close: only the sending side of the peer is shut down, the other direction keeps
-    /// flowing. A failure or the cancellation of <paramref name="ct"/> (the service stop) shuts
-    /// both sockets down so that the opposite pump ends too.
+    /// flowing. A failure or the cancellation of <paramref name="ct"/> (the service stop) cancels
+    /// the tunnel's linked token so the opposite pump ends too — on Windows shutting a socket down
+    /// does not complete a pending ReadAsync in the opposite direction.
     /// </summary>
     private static async Task TunnelAsync(NetworkStream client, NetworkStream upstream, CancellationToken ct)
     {
-        var up = PumpAsync(client, upstream, ct);
-        var down = PumpAsync(upstream, client, ct);
+        using var tunnel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var up = PumpAsync(client, upstream, tunnel);
+        var down = PumpAsync(upstream, client, tunnel);
         await Task.WhenAll(up, down);
     }
 
@@ -716,37 +718,48 @@ public sealed class ForwardProxyService : IForwardProxyInstance, IAsyncDisposabl
         }
     }
 
-    private static async Task PumpAsync(NetworkStream from, NetworkStream to, CancellationToken ct)
+    private static async Task PumpAsync(NetworkStream from, NetworkStream to, CancellationTokenSource tunnel)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
         var cleanEnd = false;
+        var failed = false;
         try
         {
             while (true)
             {
-                var read = await from.ReadAsync(buffer, ct);
+                var read = await from.ReadAsync(buffer, tunnel.Token);
                 if (read == 0)
                 {
                     cleanEnd = true;
                     break;
                 }
 
-                await to.WriteAsync(buffer.AsMemory(0, read), ct);
+                await to.WriteAsync(buffer.AsMemory(0, read), tunnel.Token);
             }
         }
         catch (OperationCanceledException)
         {
-            // the service stop: fall through to shutting both sockets down
+            // the service stop or the opposite direction's failure: end the tunnel
+            failed = true;
         }
         catch (IOException)
         {
+            failed = true;
         }
         catch (SocketException)
         {
+            failed = true;
         }
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer);
+        }
+
+        if (failed)
+        {
+            // wake the opposite pump: its pending ReadAsync would otherwise wait for a peer that
+            // never speaks again (a local Shutdown does not complete it on Windows)
+            tunnel.Cancel();
         }
 
         try
