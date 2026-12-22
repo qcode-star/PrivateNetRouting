@@ -118,8 +118,15 @@ public sealed class WslProcessRunner : IWslProcessRunner
         var stderrTask = process.StandardError.ReadToEndAsync(ct);
         if (standardInput is not null)
         {
-            await process.StandardInput.WriteAsync(NormalizeScript(standardInput).AsMemory(), ct);
-            process.StandardInput.Close();
+            try
+            {
+                await process.StandardInput.WriteAsync(NormalizeScript(standardInput).AsMemory(), ct);
+                process.StandardInput.Close();
+            }
+            catch (IOException)
+            {
+                // wsl.exe exited without reading the script: its exit code and output say why
+            }
         }
 
         await process.WaitForExitAsync(ct);
@@ -267,6 +274,11 @@ public sealed class WslAppHostStopper(
                 // the caller is not cancelling: this distro simply did not finish — report it as
                 // unconfirmed and go on to the next distro and, in the end, the chain stop
                 result = new WslHostStopResult(WslHostState.Stuck, $"timed out after {limit.TotalSeconds:0} s");
+            }
+            catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                // one broken distro must not leave the hosts of the others running
+                result = new WslHostStopResult(WslHostState.Stuck, ex.Message);
             }
 
             details.Add($"[{distro.Name}] {result.State}: {result.Detail}");

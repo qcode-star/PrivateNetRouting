@@ -36,7 +36,9 @@ the window — [App stop](../launchers/app-stop.md)).
 
 ## Error Handling
 
-- A per-distro timeout marks that distro `Stuck` and continues with the next.
+- A per-distro timeout or a failure to run `wsl.exe` for a distro marks that distro `Stuck` (with
+  the reason) and continues with the next. A `wsl.exe` that exits without reading the script is
+  reported by its own output, not by the broken pipe.
 - Caller cancellation propagates (the bash run is killed with the tree).
 - A `wsl.exe` listing failure is a run failure (never a silent "nothing running").
 

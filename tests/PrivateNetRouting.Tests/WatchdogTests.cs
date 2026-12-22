@@ -338,6 +338,35 @@ public class WatchdogTests : IDisposable
     }
 
     [Fact]
+    public async Task StopperReportsABrokenDistroAsStuckAndMovesOn()
+    {
+        var wsl = new BrokenDistroWsl("pnr-a", "pnr-a\r\npnr-b\r\n");
+        var stopper = new WslAppHostStopper(["pnr-a", "pnr-b"], stopClaude: true, stopCodex: true, wsl);
+
+        var result = await stopper.StopAsync(CancellationToken.None);
+
+        Assert.Equal(WslHostState.Stuck, result.State);
+        Assert.Contains("[pnr-a] Stuck: the distro is broken", result.Detail);
+        Assert.Contains("[pnr-b] Stopped", result.Detail);
+    }
+
+    /// <summary>wsl.exe that cannot be run for one distro and answers STATE=stopped for the others.</summary>
+    private sealed class BrokenDistroWsl(string brokenDistro, string listing) : IWslProcessRunner
+    {
+        public Task<string> RunAsync(IReadOnlyList<string> arguments, string? standardInput, Encoding outputEncoding, CancellationToken ct)
+        {
+            if (arguments[0] == "--list")
+            {
+                return Task.FromResult(listing);
+            }
+
+            return arguments[1] == brokenDistro
+                ? Task.FromException<string>(new IOException("the distro is broken"))
+                : Task.FromResult("STOP pid=1 -> ok\nREMAIN=0\nSTATE=stopped\n");
+        }
+    }
+
+    [Fact]
     public async Task StopperDoesNotSwallowTheCallersCancellation()
     {
         var wsl = new HangingWsl("pnr-a", "pnr-a\r\n");
