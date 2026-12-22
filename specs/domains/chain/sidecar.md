@@ -17,8 +17,10 @@ the keeper that keeps the engine alive, and the CLI wrapper the node is driven t
 
 **Daemon start** — command line (every config value passes `CommandLineSafety` inertness/pipe
 checks first): `tailscaled --tun=userspace-networking [--windows-mode=dev] --statedir=…
---socket=… --port=0 --socks5-server=<socksListen> --outbound-http-proxy-listen=<httpListen>`,
-launched through `cmd` with `daemon.out.log`/`daemon.err.log` in the statedir.
+--socket=… --port=0 --socks5-server=<socksListen> --outbound-http-proxy-listen=<httpListen>`
+(a trailing directory separator is trimmed from the statedir before quoting so it cannot
+escape the closing quote), launched through `cmd` with `daemon.out.log`/`daemon.err.log` in
+the statedir.
 
 **Elevation decision** (`chain.tailscale.elevation`): `never`/`always` force a mode; `auto`
 (the default) probes the binary version and caches a success keyed by path and file

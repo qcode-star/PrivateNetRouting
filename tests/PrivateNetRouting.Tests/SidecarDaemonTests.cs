@@ -226,6 +226,18 @@ public class TailscaleCommandLineTests
     }
 
     [Fact]
+    public void DaemonLineDoesNotLetATrailingBackslashEscapeTheStatedirQuote()
+    {
+        var config = ValidConfig();
+        config.StateDir = @"C:\ProgramData\pnr-test\sidecar\";
+
+        var line = SidecarDaemon.BuildStartCommandLine(config, devMode: true);
+
+        Assert.Contains(@"""--statedir=C:\ProgramData\pnr-test\sidecar""", line);
+        Assert.DoesNotContain(@"sidecar\""", line);
+    }
+
+    [Fact]
     public void KeeperLineCarriesTheSocketAsOneQuotedArgument()
     {
         var line = SidecarKeeper.BuildStartCommandLine(ValidConfig());

@@ -178,7 +178,8 @@ public sealed class SidecarDaemon(
             arguments.Add("--windows-mode=dev");
         }
 
-        arguments.Add(ProcessOps.Quote($"--statedir={config.StateDir}"));
+        // a trailing backslash would escape the closing quote of the Windows command line
+        arguments.Add(ProcessOps.Quote($"--statedir={Path.TrimEndingDirectorySeparator(config.StateDir)}"));
         arguments.Add(ProcessOps.Quote($"--socket={socket}"));
         arguments.Add("--port=0");
         arguments.Add($"--socks5-server={config.SocksListen}");
