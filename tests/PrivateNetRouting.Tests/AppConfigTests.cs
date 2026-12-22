@@ -521,6 +521,22 @@ public class AppConfigTests : IDisposable
     }
 
     [Fact]
+    public void ConsecutiveReloadsAgainstTheCompositionSnapshotBothNeedARestartUntilTheValueIsRestored()
+    {
+        var running = AppConfigStore.LoadOrCreate(_path);
+        var captured = AppConfigStore.CapturedAtComposition(running);
+        File.WriteAllText(_path, """{ "logging": { "level": "debug" } }""");
+
+        // the first reload copies the fresh logging section into the running config; the restart
+        // verdict still compares against the snapshot the application was composed with
+        Assert.True(AppConfigStore.ReloadInto(running, _path, captured));
+        Assert.True(AppConfigStore.ReloadInto(running, _path, captured));
+
+        File.WriteAllText(_path, """{ "logging": { "level": "info" } }""");
+        Assert.False(AppConfigStore.ReloadInto(running, _path, captured));
+    }
+
+    [Fact]
     public async Task UpdateAsyncAppliesTheMutationOffTheCallerThread()
     {
         File.WriteAllText(_path, """{ "ui": { "language": "en" } }""");

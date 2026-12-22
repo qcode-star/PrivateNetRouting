@@ -347,12 +347,12 @@ public static class AppConfigStore
     /// file holds different values for those two sections, or for a value the runtime composition
     /// captured (<see cref="CapturedAtComposition"/>), i.e. a restart is needed to apply them.
     /// </summary>
-    public static bool ReloadInto(AppConfig target, string? path = null)
+    public static bool ReloadInto(AppConfig target, string? path = null, object? capturedAtComposition = null)
     {
         var fresh = LoadOrCreate(path);
         var restartRequired = SectionDiffers(target.ForwardProxy, fresh.ForwardProxy)
             || SectionDiffers(target.Chain, fresh.Chain)
-            || SectionDiffers(CapturedAtComposition(target), CapturedAtComposition(fresh));
+            || SectionDiffers(capturedAtComposition ?? CapturedAtComposition(target), CapturedAtComposition(fresh));
         CopyProperties(fresh.Watchdog, target.Watchdog);
         target.BypassDomains = fresh.BypassDomains;
         target.DirectTlds = fresh.DirectTlds;
@@ -384,7 +384,7 @@ public static class AppConfigStore
     /// application switches and the distro list of the WSL stopper. A reload copies them into the
     /// config, but the running components keep the old ones until the application restarts.
     /// </summary>
-    private static object CapturedAtComposition(AppConfig config) => new
+    internal static object CapturedAtComposition(AppConfig config) => new
     {
         config.Logging,
         config.PowerShellPath,

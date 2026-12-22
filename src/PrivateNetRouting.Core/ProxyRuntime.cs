@@ -95,10 +95,14 @@ public sealed class ProxyRuntime : IAsyncDisposable
 
     private readonly IReadOnlyList<FileLog> _allLogs;
 
+    /// <summary>The composition-time values a reload compares against (taken once, before any reload copies fresh values into Config).</summary>
+    private readonly object _capturedAtComposition;
+
     private ProxyRuntime(RuntimeParts parts)
     {
         Profile = parts.Profile;
         Config = parts.Config;
+        _capturedAtComposition = AppConfigStore.CapturedAtComposition(Config);
         Log = parts.Log;
         DohPool = parts.DohPool;
         ProxyService = parts.ProxyService;
@@ -687,7 +691,7 @@ public sealed class ProxyRuntime : IAsyncDisposable
         Chain.HandOverProxyAsync(ProxyControl.DetachAsync, TimeSpan.FromSeconds(Config.ForwardProxy.HandoverLockWaitSeconds), ct);
 
     /// <summary>Re-reads the user config into the shared AppConfig object (the chain card "Reload" button).</summary>
-    public void ReloadConfig() => ConfigNeedsRestart = AppConfigStore.ReloadInto(Config, Profile.ConfigPath);
+    public void ReloadConfig() => ConfigNeedsRestart = AppConfigStore.ReloadInto(Config, Profile.ConfigPath, _capturedAtComposition);
 
     /// <summary>
     /// Whether the user file holds values this process cannot apply without a restart: the

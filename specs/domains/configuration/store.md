@@ -35,15 +35,19 @@ a task chain; a failed write does not cancel later ones. A symlinked config is w
 to its final target (the link stays a link); the replace is atomic and preserves the file's
 ACL/attributes and BOM.
 
-**Reload** (`ReloadInto(target)`): copies the fresh values into the running composition and
-returns whether a restart is required — `true` when the `forwardProxy` or `chain` sections
-differ (they are deliberately NOT replaced: the running proxy/chain stay one snapshot) or when
-a composition-captured value differs: the whole `Logging` section, `PowerShellPath`,
-`Claude.Enabled`, `Claude.AliasPath`, `Claude.Update.PackageName`, `Codex.Enabled`,
-`Codex.PackageName`, `Codex.ProcessName`, the whole `Profile` section, and the WSL distro
-**names**. The watchdog and the `claude`/`codex` sections (incl. nested `Update`) are copied in
-place so composition-time references keep working; `Wsl`/`Browser`/`Guard`/`Profile`/`Ui` and
-top-level scalars are replaced wholesale.
+**Reload** (`ReloadInto(target, path, capturedAtComposition)`): copies the fresh values into
+the running composition and returns whether a restart is required — `true` when the
+`forwardProxy` or `chain` sections differ (they are deliberately NOT replaced: the running
+proxy/chain stay one snapshot) or when a composition-captured value differs from the fresh
+one: the whole `Logging` section, `PowerShellPath`, `Claude.Enabled`, `Claude.AliasPath`,
+`Claude.Update.PackageName`, `Codex.Enabled`, `Codex.PackageName`, `Codex.ProcessName`, the
+whole `Profile` section, and the WSL distro **names**. `ProxyRuntime` takes that snapshot once
+at composition (`CapturedAtComposition`) and passes it to every reload, so consecutive reloads
+keep reporting the restart until the file matches the running values again (a reload without
+the argument compares against the target as it is now). The watchdog and the `claude`/`codex`
+sections (incl. nested `Update`) are copied in place so composition-time references keep
+working; `Wsl`/`Browser`/`Guard`/`Profile`/`Ui` and top-level scalars are replaced
+wholesale.
 
 ## Error Handling
 
