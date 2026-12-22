@@ -291,10 +291,12 @@ branches or straight into `main` (a personal repository, the main thing is not t
 - `docs/testing.md` — the hands-on testing guide: GUI automation on a locked session (UIA +
   PrintWindow recipes, what works unattended and what does not) and the socks5-for-tailnet
   test setup; read it before a test session instead of rediscovering the methods.
-- `.agents/skills/` is git-ignored and holds the local project skills shared by OpenCode, ZCode and
-  Codex; `.claude/skills` is a Windows junction to it for Claude Code. `.zcode/` is git-ignored
-  (agent workspace state: plans, reports) and holds no tracked files. Keep scratch files out of
-  commits all the same.
+- `.agents/` is the git-ignored agent workspace: project skills live in `.agents/skills/` (shared
+  by OpenCode, ZCode and Codex; `.claude/skills` is a Windows junction to it for Claude Code). Put
+  temporary data, scripts and research notes in dedicated subfolders under `.agents/` (for example
+  `.agents/tmp/`, `.agents/scripts/`, `.agents/research/`), not in the repository root or other
+  directories; `.zcode/` holds existing plans/reports and is git-ignored too. Nothing under these
+  folders is tracked; keep scratch files out of commits all the same.
 
 ## Working in the shell (environment quirks, briefly)
 
