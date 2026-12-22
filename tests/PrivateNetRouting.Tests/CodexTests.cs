@@ -517,6 +517,65 @@ public class CodexTests : IDisposable
         Assert.Equal(1, store.Handle.StatusQueries); // blocked calls do not pile up
     }
 
+    /// <summary>The deadline covers queueing as well: a Store that never answers it ends the run.</summary>
+    [Fact]
+    public async Task AStoreThatNeverAnswersTheQueueCallEndsWithTheTimeout()
+    {
+        var (updater, store, appx) = CreateBoundedUpdater(timeoutSeconds: 1);
+        appx.Installed = Package("26.1007.2314.0", "OpenAI.Codex_2p2nqsd0c76g0");
+        store.HangsOnStart = true;
+
+        var ex = await Assert.ThrowsAsync<IOException>(
+            () => updater.UpdateAsync(null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)));
+
+        Assert.Contains("did not finish within 1 s", ex.Message);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AHungPackageQueryFailsTheCheckAndTheUpdate(bool check)
+    {
+        var (updater, _, appx) = CreateBoundedUpdater(timeoutSeconds: 60, appxReadTimeout: TimeSpan.FromMilliseconds(100));
+        appx.HangFromRead = 0;
+
+        var run = check
+            ? (Task)updater.CheckAsync(CancellationToken.None)
+            : updater.UpdateAsync(null, CancellationToken.None);
+        var ex = await Assert.ThrowsAsync<IOException>(() => run.WaitAsync(TimeSpan.FromSeconds(10)));
+
+        Assert.Contains("Get-AppxPackage did not answer", ex.Message);
+    }
+
+    /// <summary>A hung re-read of the installed version must not carry the run past its deadline
+    /// by the query bound of every check: the deadline ends the one in flight.</summary>
+    [Fact]
+    public async Task AHungPackageReReadEndsWithTheUpdateDeadline()
+    {
+        var (updater, store, appx) = CreateBoundedUpdater(timeoutSeconds: 1, appxReadTimeout: TimeSpan.FromSeconds(3));
+        appx.Installed = Package("26.1007.2314.0", "OpenAI.Codex_2p2nqsd0c76g0");
+        appx.HangFromRead = 1;
+        store.Handle.StatusSequence = [new StoreInstallStatus(StoreInstallPhase.Downloading, 100, 30, 30, null)];
+
+        var ex = await Assert.ThrowsAsync<IOException>(
+            () => updater.UpdateAsync(null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(20)));
+
+        Assert.Contains("did not finish within 1 s", ex.Message);
+        Assert.True(store.Handle.CancelCalled);
+    }
+
+    [Fact]
+    public async Task ACancellationThatIsNotTheCallersMakesTheStoreUnavailable()
+    {
+        var (updater, store, appx, _, _) = CreateUpdater();
+        appx.Installed = Package("26.1007.2314.0", "OpenAI.Codex_2p2nqsd0c76g0");
+        store.Error = new OperationCanceledException("the Store gave up on the search");
+
+        var check = await updater.CheckAsync(CancellationToken.None);
+
+        Assert.True(check.StoreUnavailable);
+    }
+
     /// <summary>One slow answer must not blind the run: the Store's later error ends it at once,
     /// not at the update deadline.</summary>
     [Fact]
@@ -697,6 +756,21 @@ public class CodexTests : IDisposable
         return (updater, store, appx);
     }
 
+    private (CodexUpdater Updater, FakeStoreSource Store, FakeAppxSource Appx) CreateBoundedUpdater(
+        int timeoutSeconds,
+        TimeSpan? appxReadTimeout = null)
+    {
+        var config = DefaultConfig();
+        config.Codex.Update.UpdateTimeoutSeconds = timeoutSeconds;
+        var appx = new FakeAppxSource { AdvanceOnSecondRead = true };
+        var store = new FakeStoreSource();
+        var updater = new CodexUpdater(
+            config, appx, store, new FakeProcessSource(), new FakeManifest(), _log,
+            installedRecheckInterval: TimeSpan.FromMilliseconds(50),
+            appxReadTimeout: appxReadTimeout);
+        return (updater, store, appx);
+    }
+
     private (CodexUpdater Updater, FakeStoreSource Store, FakeAppxSource Appx, FakeProcessSource Processes, FakeManifest Manifest) CreateUpdater(
         TimeSpan? installedRecheckInterval = null)
     {
@@ -734,16 +808,24 @@ public class CodexTests : IDisposable
         /// <summary>The Store queues nothing (UpdateAppByPackageFamilyNameAsync answers null).</summary>
         public bool QueuesNothing { get; set; }
 
+        /// <summary>Queueing never answers, until the caller gives up.</summary>
+        public bool HangsOnStart { get; set; }
+
         public Task<bool> HasUpdateAsync(string storeProductId, CancellationToken ct)
         {
             LastProductId = storeProductId;
             return Error is not null ? Task.FromException<bool>(Error) : Task.FromResult(HasUpdate);
         }
 
-        public Task<IStoreInstallHandle?> StartUpdateAsync(string packageFamilyName, CancellationToken ct)
+        public async Task<IStoreInstallHandle?> StartUpdateAsync(string packageFamilyName, CancellationToken ct)
         {
             LastFamilyName = packageFamilyName;
-            return Task.FromResult<IStoreInstallHandle?>(QueuesNothing ? null : Handle);
+            if (HangsOnStart)
+            {
+                await Task.Delay(Timeout.Infinite, ct);
+            }
+
+            return QueuesNothing ? null : Handle;
         }
     }
 

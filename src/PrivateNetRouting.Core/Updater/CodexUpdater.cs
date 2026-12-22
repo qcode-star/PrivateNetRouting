@@ -27,7 +27,8 @@ public sealed class CodexUpdater(
     ICodexVersionManifest versionManifest,
     FileLog log,
     TimeSpan? installedRecheckInterval = null,
-    TimeSpan? statusReadTimeout = null)
+    TimeSpan? statusReadTimeout = null,
+    TimeSpan? appxReadTimeout = null)
 {
     /// <summary>Status poll period while the Store moves the update along.</summary>
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
@@ -42,6 +43,11 @@ public sealed class CodexUpdater(
     /// </summary>
     private static readonly TimeSpan DefaultInstalledRecheckInterval = TimeSpan.FromSeconds(10);
 
+    /// <summary>How long one `Get-AppxPackage` query may take.</summary>
+    private static readonly TimeSpan DefaultAppxReadTimeout = TimeSpan.FromSeconds(60);
+
+    private readonly TimeSpan _appxReadTimeout = appxReadTimeout ?? DefaultAppxReadTimeout;
+
     private readonly TimeSpan _statusReadTimeout = statusReadTimeout ?? DefaultStatusReadTimeout;
 
     private readonly TimeSpan _installedRecheckInterval =
@@ -54,7 +60,7 @@ public sealed class CodexUpdater(
 
     public async Task<CodexUpdateCheck> CheckAsync(CancellationToken ct)
     {
-        var installed = await appx.GetInstalledAsync(config.Codex.PackageName, ct).ConfigureAwait(false)
+        var installed = await ReadInstalledAsync(ct, CancellationToken.None).ConfigureAwait(false)
             ?? throw new IOException(
                 $"Codex desktop app is not installed as an MSIX package ({config.Codex.PackageName})");
         try
@@ -70,7 +76,7 @@ public sealed class CodexUpdater(
             log.Info($"codex-updater: installed {installed.Version} is up to date");
             return new CodexUpdateCheck(installed, UpdateAvailable: false, StoreUnavailable: false);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }
@@ -86,7 +92,7 @@ public sealed class CodexUpdater(
     /// new package registered. The queued install item is handed to <paramref name="onHandle"/>
     /// as soon as it exists (the caller can cancel it); the callback runs on a thread-pool
     /// thread, so a UI caller must marshal its work to the dispatcher. The poll continues until
-    /// the Store finishes. Returns the package after the update and whether its version advanced
+    /// the Store finishes or the deadline (queueing included) passes. Returns the package after the update and whether its version advanced
     /// (a Store item that completes without registering a new version is NoChange, not a success).
     /// </summary>
     public async Task<UpdateInstallResult> UpdateAsync(
@@ -94,7 +100,7 @@ public sealed class CodexUpdater(
         CancellationToken ct,
         Action<IStoreInstallHandle>? onHandle = null)
     {
-        var installed = await appx.GetInstalledAsync(config.Codex.PackageName, ct).ConfigureAwait(false)
+        var installed = await ReadInstalledAsync(ct, CancellationToken.None).ConfigureAwait(false)
             ?? throw new IOException(
                 $"Codex desktop app is not installed as an MSIX package ({config.Codex.PackageName})");
         if (string.IsNullOrWhiteSpace(installed.PackageFamilyName))
@@ -105,7 +111,11 @@ public sealed class CodexUpdater(
         await CloseCodexAsync(progress, ct).ConfigureAwait(false);
 
         log.Info($"codex-updater: queuing the Store update for {installed.PackageFamilyName}");
-        var handle = await store.StartUpdateAsync(installed.PackageFamilyName, ct).ConfigureAwait(false);
+        var timeoutSeconds = Math.Max(1, config.Codex.Update.UpdateTimeoutSeconds);
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(timeoutSeconds);
+        using var deadlineSource = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+        var handle = await StartItemAsync(installed.PackageFamilyName, timeoutSeconds, ct, deadlineSource.Token)
+            .ConfigureAwait(false);
         if (handle is null)
         {
             // the check saw an update, but by now the Store offers none (it may have installed it
@@ -116,8 +126,6 @@ public sealed class CodexUpdater(
                 + "Codex was closed for the update, start it again");
         }
 
-        var timeoutSeconds = Math.Max(1, config.Codex.Update.UpdateTimeoutSeconds);
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(timeoutSeconds);
         var nextInstalledCheck = DateTimeOffset.UtcNow + _installedRecheckInterval;
         var statusPoller = new StatusPoller(handle, _statusReadTimeout, log);
         var itemSettled = false;
@@ -136,7 +144,8 @@ public sealed class CodexUpdater(
                     switch (status.Phase)
                     {
                         case StoreInstallPhase.Completed:
-                            var after = await appx.GetInstalledAsync(config.Codex.PackageName, ct).ConfigureAwait(false) ?? installed;
+                            itemSettled = true; // nothing left to cancel, however the re-read ends
+                            var after = await ReadInstalledAsync(ct, CancellationToken.None).ConfigureAwait(false) ?? installed;
                             var changed = IsVersionAdvance(installed.Version, after.Version);
                             if (changed)
                             {
@@ -150,7 +159,6 @@ public sealed class CodexUpdater(
                             progress?.Report(changed
                                 ? new UpdateProgress(UpdatePhase.Done, 0, 0, $"installed {installed.Version} -> {after.Version}")
                                 : new UpdateProgress(UpdatePhase.Done, 0, 0, $"installed {installed.Version}: the version did not change"));
-                            itemSettled = true;
                             return new UpdateInstallResult(after, changed);
 
                         case StoreInstallPhase.Error:
@@ -166,7 +174,7 @@ public sealed class CodexUpdater(
                 if (DateTimeOffset.UtcNow >= nextInstalledCheck)
                 {
                     nextInstalledCheck = DateTimeOffset.UtcNow + _installedRecheckInterval;
-                    var advanced = await ReadAdvancedAsync(installed, ct).ConfigureAwait(false);
+                    var advanced = await ReadAdvancedAsync(installed, ct, deadlineSource.Token).ConfigureAwait(false);
                     if (advanced is not null)
                     {
                         itemSettled = true;
@@ -184,7 +192,7 @@ public sealed class CodexUpdater(
 
             // the deadline passed, but the Store may have installed the package without reporting
             // it: look at the registered version before canceling the queued item
-            var late = await ReadAdvancedAsync(installed, ct).ConfigureAwait(false);
+            var late = await ReadAdvancedAsync(installed, ct, CancellationToken.None).ConfigureAwait(false);
             if (late is not null)
             {
                 itemSettled = true;
@@ -224,11 +232,14 @@ public sealed class CodexUpdater(
     /// the one seen before the update means the Store has installed the package. A failed read is
     /// not an error of the run — the next check tries again.
     /// </summary>
-    private async Task<InstalledPackage?> ReadAdvancedAsync(InstalledPackage before, CancellationToken ct)
+    private async Task<InstalledPackage?> ReadAdvancedAsync(
+        InstalledPackage before,
+        CancellationToken ct,
+        CancellationToken deadline)
     {
         try
         {
-            var after = await appx.GetInstalledAsync(config.Codex.PackageName, ct).ConfigureAwait(false);
+            var after = await ReadInstalledAsync(ct, deadline).ConfigureAwait(false);
             return after is not null && IsVersionAdvance(before.Version, after.Version)
                 ? after
                 : null;
@@ -241,6 +252,46 @@ public sealed class CodexUpdater(
         {
             log.Debug($"codex-updater: cannot re-read the installed package: {ex.Message}");
             return null;
+        }
+    }
+
+    /// <summary>
+    /// One `Get-AppxPackage` query, ended by its own bound or the run's <paramref name="deadline"/>
+    /// (both an <see cref="IOException"/>); the caller's cancellation stays a cancellation.
+    /// </summary>
+    private async Task<InstalledPackage?> ReadInstalledAsync(CancellationToken ct, CancellationToken deadline)
+    {
+        using var bound = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline);
+        bound.CancelAfter(_appxReadTimeout);
+        try
+        {
+            return await appx.GetInstalledAsync(config.Codex.PackageName, bound.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new IOException("Get-AppxPackage did not answer in time");
+        }
+    }
+
+    /// <summary>Queues the Store item under the run's deadline; the source cancels an item that
+    /// arrives after the token.</summary>
+    private async Task<IStoreInstallHandle?> StartItemAsync(
+        string packageFamilyName,
+        int timeoutSeconds,
+        CancellationToken ct,
+        CancellationToken deadline)
+    {
+        using var bound = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline);
+        try
+        {
+            return await store.StartUpdateAsync(packageFamilyName, bound.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            log.Warn("codex-updater: the Store did not queue the update in time");
+            throw new IOException(
+                $"the Store update did not finish within {timeoutSeconds} s — check the Store app; "
+                + "Codex was closed for the update, start it again");
         }
     }
 

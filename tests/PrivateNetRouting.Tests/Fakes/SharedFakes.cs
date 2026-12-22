@@ -131,10 +131,18 @@ internal sealed class FakeAppxSource : IAppxPackageSource
 
     public int GetInstalledCalls { get; private set; }
 
-    public Task<InstalledPackage?> GetInstalledAsync(string packageName, CancellationToken ct)
+    /// <summary>From this read on (0-based) the query never answers, until the caller gives up.</summary>
+    public int? HangFromRead { get; set; }
+
+    public async Task<InstalledPackage?> GetInstalledAsync(string packageName, CancellationToken ct)
     {
         var read = GetInstalledCalls++;
-        return Task.FromResult(AdvanceOnSecondRead && read > 0 ? AfterInstall ?? Installed : Installed);
+        if (read >= HangFromRead)
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+        }
+
+        return AdvanceOnSecondRead && read > 0 ? AfterInstall ?? Installed : Installed;
     }
 
     public Task AddPackageAsync(string packageFile, bool forceApplicationShutdown, CancellationToken ct)

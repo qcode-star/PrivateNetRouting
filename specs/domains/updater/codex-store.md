@@ -28,7 +28,7 @@ failure is `StoreUnavailable=true` (Warn, not an error). No chain, no UAC.
 deliberately) -> `UpdateAppByPackageFamilyNameAsync` (a null item -> `IOException` "the Store
 queued no update…" — Codex is already closed) -> `onHandle` callback (the window's "Stop"
 button cancels the Store item) -> poll `GetStatus()` every 1 s until `Completed`/`Error`/
-`Canceled` under `updateTimeoutSeconds`. Completed -> re-read: a version that moved forward
+`Canceled`. `updateTimeoutSeconds` counts from the queue call, queueing included. Completed -> re-read: a version that moved forward
 (numeric compare; same versions in other formats are equal) is `Installed`; unchanged or not
 advanced is **NoChange** (CLI non-zero — Codex has no force-reinstall). Caller
 cancellation cancels the Store item then rethrows; timeout cancels then throws.
@@ -64,8 +64,12 @@ bounds are constructor options with those defaults (the tests shrink them).
 - A manifest failure never hides an offered update (it only withholds the version number).
 - The registered package version is the source of truth: an advance seen at any point ends the
   run as `Installed`, whatever the Store item reports.
-- The update runs under one hard deadline (`updateTimeoutSeconds`), even when a Store status
-  query blocks.
+- The update runs under one hard deadline (`updateTimeoutSeconds`), even when queueing, a Store
+  status query or a package query blocks; only the last re-read after the deadline and the cancel
+  come on top, each bounded.
+- Every `Get-AppxPackage` query of the Store update and its check is bounded (60 s).
+- A cancellation the caller did not ask for is never reported as one: in the check the Store
+  counts as unavailable.
 - The Store item is always cancelled on the way out of a failed/cancelled/timed-out run; a
   blocked cancel call does not hold the run.
 
