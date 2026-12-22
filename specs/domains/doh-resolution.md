@@ -20,92 +20,59 @@ from config.
 
 ## Core Types
 
-```csharp
-public sealed record DohEndpoint(IPAddress Ip, int Port, bool Secure = false, string? HostName = null);
-// the dial host is always an IP; HostName feeds TLS SNI/cert check for named resolvers
-
-public interface IDnsResolver {
-    Task<ResolveResult> ResolveAsync(string host, CancellationToken ct);
-}
-public sealed record ResolveResult(IPAddress Ip, string Source, uint? TtlSeconds,
-                                   IReadOnlyList<IPAddress>? Alternates = null);
-
-public interface IDohEndpointSource {
-    Task<IReadOnlyList<DohEndpoint>> GetEndpointsAsync(CancellationToken ct);
-}
-
-public sealed record DnsAnswer(IReadOnlyList<IPAddress> Ips, uint? MinTtl);
-```
+- `DohEndpoint` — the dial address is always an IP; `HostName` only feeds TLS SNI and the certificate
+  check of a named resolver.
+- `ResolveResult.Alternates` — further addresses of the same answer, tried when the first one refuses.
+- `DnsNegativeAnswerException` — "the name does not exist", a different thing from "the endpoint failed".
 
 ## Flow
 
 ```
-proxy pipeline -> CachingDnsResolver (TTL-clamped cache, single-flight, 10 s negative cache)
-               -> DohResolver
-                    1. EnsureLiveAsync (bounded wait; single-flight on-demand pool refresh)
-                    2. candidates = pool.SnapshotAlive()
-                    3. race candidates with 2 s hedge stagger; first positive answer wins,
-                       cancels the losers; answer = first IP + up to 3 alternates
-               -> DohClient.QueryAsync (per endpoint, over Socks5Client)
-                    GET /dns-query?dns=<base64url>  (http: direct; https: SslStream, SNI from
-                    HostName ?? IP) through the SOCKS5 upstream
+proxy -> cache (TTL clamp, one lookup per name at a time, short negative cache)
+      -> resolver: races the live endpoints with a stagger, the first positive answer wins
+      -> one query over SOCKS5
 ```
 
-Pool fill/refresh (`DohEndpointPool`): initial = `forwardProxy.dohSeed` (malformed entries
-skipped with a Warn); when discovery is on, every refresh merges `[discovered, seed-not-in-
-discovered]`; a discovery failure keeps the current pool beside the seed (endpoints found
-earlier are never dropped). All merged endpoints are probed in parallel (default: resolve the
-probe name; any failure counts dead, including negative answers — a route-only split-DNS
-resolver sinks to the back). Result list is live-first; cooldowns clear on refresh. No
-background work before the first request (`AnUnusedPoolDoesNoBackgroundWork`); an empty pool
-retries on a backoff (15 s doubling to the refresh interval) and `EnsureLiveAsync` is
-throttled (5 s minimum gap doubling to 15 s). A refresh cancelled by pool disposal propagates
-cancellation and is not counted as a failed round.
+**Pool**: discovered endpoints first, then the seed. Every endpoint is probed with a real query, so a
+resolver that serves only its own split-DNS routes sinks to the back. The pool is lazy: with nothing
+asked there are no probes and no `tailscale` process. While it is empty it retries on demand with a
+backoff, since the chain may only be coming up.
 
-Netmap discovery (`TailscaleNetmapDohSource`): runs `<cliPath> --socket <socket> debug netmap`
-(one 40 s budget for the command and the named-host resolution,
-stdout/stderr drained concurrently), extracts `http(s)://host[:port]/dns-query`
-entries; IP literals kept as-is; a named host is resolved once at discovery with the system
-resolver (resolver names are not part of the ban) and the name is kept for SNI; unresolvable
-hosts are skipped (Warn once per distinct message).
+**Discovery** reads `tailscale debug netmap`. A resolver given by name is resolved once with the
+*system* resolver: resolver names are not under the ban, and there is nothing else to ask yet.
 
 ## Error Handling
 
-- `DnsNegativeAnswerException` (NXDOMAIN/NODATA): fails over to the next endpoint; a final
-  negative is rethrown only when every tried endpoint answered negatively with no failures; a
-  mix of failures becomes `IOException("doh: all endpoints failed …")`.
-- Any other endpoint error (bad certificate included) -> `MarkDead` (cooldown) + failover.
-- Only the caller's own cancellation aborts a resolution.
-- A truncated DNS question/answer is an error, never an empty (cacheable NODATA) answer; a
-  response with TC=1 or a malformed label length is rejected the same way (a retryable endpoint
-  failure).
-- HTTP non-200 or chunked transfer encoding from a DoH endpoint -> `FormatException` (counts as
-  endpoint failure).
+- An endpoint failure, a bad certificate included, cools that endpoint down and fails over —
+  `AFailingEndpointFailsOverAtOnceAndIsMarkedDead`.
+- "No such name" is final only when every endpoint said so; mixed with failures it is an error, not an
+  absent name — `EveryEndpointAnsweringNegativelyIsAFinalNegative`,
+  `NegativesMixedWithFailuresAreNotAFinalNegative`.
+- A truncated or malformed answer is an endpoint failure, never an empty answer that would be cached —
+  `TruncatedQuestionIsAnErrorNotAnEmptyAnswer`, `TruncatedBitIsARetryableErrorNotANegativeAnswer`.
+- Chunked DoH answers are not supported and count as a failure —
+  `RejectsChunkedTransferEncodingWithAClearError`.
 
 ## Invariants
 
-- The endpoint dial address is always an IP literal — system resolution never touches the
-  endpoint itself.
-- Negative DNS answers neither promote nor cool an endpoint.
-- A CNAME chain's TTL lives only as long as its shortest link (every answer record's TTL folds
-  into the minimum).
-- The cache clamps TTLs into `[cacheTtlMinSeconds, cacheTtlMaxSeconds]` (inverted bounds swap);
-  single-flight lookups are not tied to the first caller's token.
-- A discovery failure never drops endpoints found earlier.
-- The pool spawns no `tailscale` process and no probes until a resolution is asked for.
+- The system resolver never sees a target name on this path.
+- A negative answer neither promotes nor cools an endpoint, and a fast negative does not beat a slower
+  positive — `ANegativeAnswerDoesNotPromoteTheEndpoint`, `AFastNegativeDoesNotBeatASlowerPositive`.
+- An answer lives no longer than the shortest TTL of its CNAME chain — `FoldsCnameTtlIntoTheMinimum`.
+- A caller that gives up does not cancel the lookup others wait for —
+  `ACancelledCallerDoesNotCancelTheSharedLookup`.
+- A failed discovery keeps the endpoints found earlier —
+  `FailedDiscoveryKeepsPreviouslyDiscoveredEndpoints`.
+- No background work before the first request — `AnUnusedPoolDoesNoBackgroundWork`.
 
 ## Configuration
 
-| Key | Default | Notes |
-|---|---|---|
-| `forwardProxy.dohSeed` | `[]` | extra `http(s)://IP[:port]/dns-query` endpoints (IP-literal hosts only) |
-| `forwardProxy.dohDiscovery.enabled` | `true` | netmap auto-fill (tailscale mode only) |
-| `forwardProxy.dohTimeoutSeconds` | 8 | one DoH query |
-| `forwardProxy.dohProbeTimeoutSeconds` | 4 | one pool probe |
-| `forwardProxy.dohRefreshSeconds` | 600 | pool refresh period (floored to >= 1 s) |
-| `forwardProxy.dohDeadCooldownSeconds` | 300 | cooldown of a dead endpoint |
-| `forwardProxy.dohProbeName` | routed public name | probe query name |
-| `forwardProxy.cacheTtlMinSeconds` / `cacheTtlMaxSeconds` | 60 / 3600 | answer TTL clamp |
+`forwardProxy.doh*` and `cacheTtl*`; keys, defaults and comments are in
+`config/appsettings.example.json`. What is easy to get wrong:
+
+- `dohSeed` takes IP-literal hosts only; resolvers given by name come only from the discovery.
+- `dohProbeName` is a name the resolvers of the pool are expected to answer: an endpoint that does not
+  is counted dead.
 
 ## Extension Points
 
