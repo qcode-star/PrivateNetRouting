@@ -1628,6 +1628,7 @@ public partial class MainWindow : Window
             _viewModel.SetCheckResult(_runtime.ConfigNeedsRestart
                 ? "Main.Config.Reloaded.RestartHint"
                 : "Main.Config.Reloaded");
+            _ = RefreshGuardsAsync(); // the guards card reads the reloaded config
         }
         catch (Exception ex)
         {
