@@ -73,6 +73,23 @@ public class SidecarCliTests : IDisposable
     }
 
     [Fact]
+    public async Task LoginAnnouncesEveryNewAuthUrlOnce()
+    {
+        const string first = "https://login.tailscale.com/a/first";
+        const string second = "https://login.tailscale.com/a/second";
+        var cli = Create(
+            "@echo off\r\n" +
+            string.Concat(new[] { first, first, second }.Select(url => $"echo To authenticate, visit:\r\necho     {url}\r\n")) +
+            "exit /b 0\r\n");
+        var reported = new List<string>();
+
+        var result = await cli.LoginAsync(null, reported.Add, CancellationToken.None);
+
+        Assert.Equal([first, second], reported);
+        Assert.Equal(second, result.AuthUrl);
+    }
+
+    [Fact]
     public async Task AHangingLoginFailsWithinTheLimit()
     {
         var cli = Create("@echo off\r\nping -n 30 127.0.0.1 > NUL\r\nexit /b 0\r\n", loginWaitSeconds: 1);

@@ -35,7 +35,7 @@ public interface ISidecarCli
 
     /// <summary>
     /// Interactive node login: runs `tailscale login`, hands the authentication URL to
-    /// <paramref name="onAuthUrl"/> as soon as it appears in the output, and returns when the
+    /// <paramref name="onAuthUrl"/> as soon as it appears in the output (again for each new one), and returns when the
     /// user finishes the authentication in the browser (or the loginWaitSeconds limit fires).
     /// </summary>
     Task<CliResult> LoginAsync(string? loginServer, Action<string>? onAuthUrl, CancellationToken ct);
@@ -174,7 +174,7 @@ public sealed partial class SidecarCli(ChainTailscaleConfig config) : ISidecarCl
                     {
                         // both pumps share the output, the extractor and the url: one at a time
                         output.AppendLine(line);
-                        if (authUrl is null && extractor.Feed(line) is { } found)
+                        if (extractor.Feed(line) is { } found && found != authUrl)
                         {
                             authUrl = found;
                             announce = found;
@@ -213,7 +213,7 @@ public sealed partial class SidecarCli(ChainTailscaleConfig config) : ISidecarCl
 /// <summary>
 /// Pulls the tailnet authentication URL out of the tailscale login output: the URL follows the
 /// "To authenticate, visit" hint (usually on the next line); any URL before the hint (an echoed
-/// control server and the like) is ignored. Reports once.
+/// control server and the like) is ignored. Reports once per hint: a re-issued address comes with its own.
 /// </summary>
 internal sealed partial class AuthUrlExtractor
 {
