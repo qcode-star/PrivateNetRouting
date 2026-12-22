@@ -1541,9 +1541,10 @@ public partial class MainWindow : Window
             return;
         }
 
-        // with auto-start off and the chain down there is nothing that could have spawned a
-        // stopper: skip the WMI scan until one of the two changes
-        if (!_runtime.Config.Watchdog.AutoStart && _lastChainState?.IsFullyUp != true)
+        // with auto-start off and the chain known to be down there is nothing that could have spawned
+        // a stopper: skip the WMI scan until one of the two changes (a partly raised or unknown
+        // chain may still have one)
+        if (!_runtime.Config.Watchdog.AutoStart && _lastChainState?.IsStopped == true)
         {
             _viewModel.UpdateIdleStop(running: false, enabled: false);
             return;
@@ -1552,6 +1553,11 @@ public partial class MainWindow : Window
         try
         {
             var running = await Task.Run(() => _runtime.WatchdogControl.IsRunning(), CancellationToken.None);
+            if (_idleStopBusy)
+            {
+                return; // a toggle started while the search ran: the row is its to paint
+            }
+
             _viewModel.UpdateIdleStop(running, _runtime.Config.Watchdog.AutoStart);
         }
         catch (Exception)
