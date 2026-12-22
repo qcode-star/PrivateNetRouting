@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Net;
 using PrivateNetRouting.Core.Chain;
 using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.Logging;
+using PrivateNetRouting.Core.Net.Proxy;
 using PrivateNetRouting.Core.SystemOps;
 
 namespace PrivateNetRouting.Tests;
@@ -384,5 +386,88 @@ public partial class ChainSupervisorTests
         Assert.True(state.ProxyHealthy);
         Assert.True(state.IsFullyUp);
         Assert.Empty(_calls); // the tailscale links were not consulted for the state either
+    }
+
+    [Fact]
+    public async Task NamedProfileForeignListenerIsNotReportedAsRunningInState()
+    {
+        var ports = new FakePortProbe { Listening = true };
+        var tcp = new FakeTcpTable();
+        tcp.Listeners[18081] = [new TcpListenerEntry(IPAddress.Loopback, 18081, 91, "pnr.exe")];
+        var processes = new FakeFinderById();
+        processes.CommandLineById[91] = @"""C:\app\pnr.exe"" --proxy-worker --listen 127.0.0.1:18081 --profile other";
+        var log = new FileLog(_logPath);
+        _logs.Add(log);
+        var proxy = new ForwardProxySupervisor(
+            new ForwardProxyConfig(),
+            new FakeProxyInstance(),
+            ports,
+            tcp,
+            processes,
+            log,
+            profile: AppProfile.Resolve("codex"));
+        var supervisor = Create(
+            proxy: proxy,
+            mode: "socks5",
+            upstream: _ => Task.FromResult(true),
+            health: _ => Task.FromResult(true),
+            healthWaitSeconds: 1);
+
+        var socks5 = await supervisor.GetStateAsync(CancellationToken.None);
+        Assert.False(socks5.ProxyRunning == true);
+        Assert.False(socks5.ProxyHealthy);
+
+        var tailscale = Create(
+            proxy: proxy,
+            health: _ => Task.FromResult(true),
+            healthWaitSeconds: 1);
+        var state = await tailscale.GetStateAsync(CancellationToken.None);
+        Assert.False(state.ProxyRunning == true);
+        Assert.False(state.ProxyHealthy);
+    }
+
+    [Fact]
+    public async Task NamedProfileForeignListenerFailsBringUpAndRollbackLeavesItAlone()
+    {
+        var ports = new FakePortProbe { Listening = true };
+        var tcp = new FakeTcpTable();
+        tcp.Listeners[18081] = [new TcpListenerEntry(IPAddress.Loopback, 18081, 91, "pnr.exe")];
+        var processes = new FakeFinderById();
+        processes.CommandLineById[91] = @"""C:\app\pnr.exe"" --proxy-worker --listen 127.0.0.1:18081 --profile other";
+        var channel = new NamedEventProxyStopChannel();
+        var foreignSignalled = false;
+        using var foreign = channel.Listen(ProfileContext.Default, 18081, () =>
+        {
+            foreignSignalled = true;
+            return Task.CompletedTask;
+        });
+        var log = new FileLog(_logPath);
+        _logs.Add(log);
+        var proxy = new ForwardProxySupervisor(
+            new ForwardProxyConfig(),
+            new FakeProxyInstance(),
+            ports,
+            tcp,
+            processes,
+            log,
+            stopChannel: channel,
+            profile: AppProfile.Resolve("codex"));
+        var supervisor = Create(
+            proxy: proxy,
+            mode: "socks5",
+            upstream: _ => Task.FromResult(true),
+            health: _ => Task.FromResult(true),
+            healthWaitSeconds: 1);
+        var raised = new ChainRaisedLinks();
+
+        var error = await Assert.ThrowsAsync<ChainException>(() =>
+            supervisor.EnsureRunningAsync(null, raised, CancellationToken.None));
+
+        Assert.Contains("chain: proxy:", error.Message);
+        Assert.Contains("another process", error.Message);
+        Assert.False(raised.Proxy);
+        await supervisor.StopRaisedAsync(raised, null, CancellationToken.None);
+        Assert.True(ports.Listening);
+        Assert.False(foreignSignalled);
     }
 }

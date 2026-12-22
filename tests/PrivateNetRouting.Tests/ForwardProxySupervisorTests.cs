@@ -23,6 +23,12 @@ internal sealed class FakeProxyInstance : IForwardProxyInstance
 
     public bool IsRunning { get; set; }
 
+    public bool IsOwned => IsRunning;
+
+    public void EnsureOwnedOrFree()
+    {
+    }
+
     public IReadOnlyList<string> ListenerEndpoints { get; set; } = [];
 
     public int ActiveConnections { get; set; }
@@ -692,24 +698,58 @@ public sealed class ForwardProxySupervisorTests : IDisposable
     {
         const int port = 59871; // not a real listener: the channel is keyed by number only
         var channel = new NamedEventProxyStopChannel();
-        Assert.False(channel.Request(port)); // nobody listens yet
+        Assert.False(channel.Request(ProfileContext.Default, port)); // nobody listens yet
         var requested = new TaskCompletionSource();
-        using (channel.Listen(port, () =>
+        using (channel.Listen(ProfileContext.Default, port, () =>
         {
             requested.TrySetResult();
             return Task.CompletedTask;
         }))
         {
-            Assert.True(channel.Request(port));
+            Assert.True(channel.Request(ProfileContext.Default, port));
             await requested.Task.WaitAsync(TimeSpan.FromSeconds(10));
         }
 
-        Assert.False(channel.Request(port)); // the listening ended with the listener
+        Assert.False(channel.Request(ProfileContext.Default, port)); // the listening ended with the listener
+    }
+
+    [Fact]
+    public async Task Stop_NamedProfileDoesNotSignalAnotherProfilesInProcessOwner()
+    {
+        const int port = 59872;
+        var ports = new FakePortProbe { Listening = true };
+        var tcp = new FakeTcpTable();
+        tcp.Listeners[port] = [new TcpListenerEntry(IPAddress.Loopback, port, 7, "PrivateNetRouting.App")];
+        var processes = new FakeFinderById { CommandLineById = { { 7, @"""C:\app\PrivateNetRouting.App.exe""" } } };
+        var channel = new NamedEventProxyStopChannel();
+        var foreignSignalled = false;
+        using var foreign = channel.Listen(ProfileContext.Default, port, () =>
+        {
+            foreignSignalled = true;
+            ports.Listening = false;
+            return Task.CompletedTask;
+        });
+        var supervisor = Make(
+            new ForwardProxyConfig { Listen = $"127.0.0.1:{port}", WorkerStopWaitSeconds = 0 },
+            new FakeProxyInstance(),
+            ports,
+            tcp,
+            processes,
+            channel: channel,
+            profile: AppProfile.Resolve("codex"));
+
+        await supervisor.StopAsync();
+        await Task.Delay(100);
+
+        Assert.False(foreignSignalled);
+        Assert.True(ports.Listening);
     }
 
     private sealed class FakeStopChannel : IProxyStopChannel
     {
         public List<int> Requested { get; } = [];
+
+        public List<(string Profile, int Port)> Requests { get; } = [];
 
         public bool Answers { get; init; } = true;
 
@@ -719,7 +759,7 @@ public sealed class ForwardProxySupervisorTests : IDisposable
 
         public bool ListenerDisposed { get; private set; }
 
-        public IDisposable Listen(int port, Func<Task> onStopRequested)
+        public IDisposable Listen(ProfileContext profile, int port, Func<Task> onStopRequested)
         {
             Handler = onStopRequested;
             return new Disposer(this);
@@ -727,9 +767,10 @@ public sealed class ForwardProxySupervisorTests : IDisposable
 
         public Exception? Throws { get; init; }
 
-        public bool Request(int port)
+        public bool Request(ProfileContext profile, int port)
         {
             Requested.Add(port);
+            Requests.Add((profile.Name, port));
             OnRequest?.Invoke();
             if (Throws is not null)
             {

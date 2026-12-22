@@ -115,6 +115,13 @@ public sealed class ForwardProxyService : IForwardProxyInstance, IAsyncDisposabl
 
     public bool IsRunning => _running;
 
+    public bool IsOwned => _running;
+
+    /// <summary>The in-process service binds only a free port; the supervisor owns the busy-port guard.</summary>
+    public void EnsureOwnedOrFree()
+    {
+    }
+
     /// <summary>
     /// Fault injection for the regression test of the start rollback: runs after the listener is
     /// bound and before the start completes. Production leaves it null.

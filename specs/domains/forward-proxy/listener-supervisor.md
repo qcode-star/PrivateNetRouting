@@ -17,17 +17,23 @@ Shapes: `skipped=true` (http mode, or socks5 with `forwardProxy.enabled=false`) 
 method an honest no-op — `IsRunning` false, counters zero, empty `ListenerEndpoints`, a log
 line naming the external endpoint the applications point at.
 
-Two liveness answers: `IsRunning` is port liveness (the in-process service, a detached worker
-or another of our processes all count — the chain is alive either way), while
-`IsRunningInThisProcess` is true only for the in-process service. The diagnostics use the latter
-to decide whether the pid they print is their own; a listener owned elsewhere is reported with the
-owner's pid from the TCP table.
+Liveness answers: `IsRunning` is port liveness (the in-process service, a detached worker or
+another of our processes all count), `IsRunningInThisProcess` is true only for the in-process
+service (the diagnostics use it to decide whether the pid they print is their own; a listener
+owned elsewhere is reported with the owner's pid from the TCP table), and `IsOwned` is
+profile-scoped: a named profile counts only its own in-process listener or its own worker (a
+foreign listener on the same port is not this profile's chain), while the default profile keeps
+the port-liveness rule.
 
-**Start** (`StartLockedAsync`):
-1. Already running -> return (idempotent).
-2. Port already listening -> log "already listening — reusing the running owner"; never bind.
-   Liveness for the chain is the port, whoever holds it.
-3. `forwardProxy.detached` -> spawn the worker; else start the in-process service and begin
+**Start** (`EnsureOwnedOrFree` + `StartLockedAsync`):
+1. Port ownership: a named profile's busy `forwardProxy.listen` whose owner is not its own worker
+   fails with an explicit `IOException` naming the profile (the chain calls `EnsureOwnedOrFree`
+   before its already-running skip, so the Proxy step fails with `ChainException` instead of
+   silently using the wrong chain); the default profile keeps reusing any busy listener. Never
+   bind a busy port.
+2. Already running -> return (idempotent).
+3. Port already listening -> log "already listening — reusing the running owner".
+4. `forwardProxy.detached` -> spawn the worker; else start the in-process service and begin
    listening for stop requests.
 
 **Worker spawn** (`StartWorkerAsync`): command line `{currentExe} --proxy-worker --listen
@@ -47,12 +53,15 @@ the error log; timeout/cancellation kills the spawned tree and throws.
    unidentifiable owner (e.g. an elevated process hidden from non-elevated WMI) is left
    running with a warning.
 
-**Stop channel** (`NamedEventProxyStopChannel`): a session-local AutoReset named event
-`Local\PrivateNetRouting.ProxyStop.{port}`. The owner registers `Listen(port, callback)`; the
-asker calls `Request(port)` (true only if an owner was listening). The supervisor serializes a
-remote stop request with its own lifecycle under one semaphore and drops stale ones: a request
-aimed at a listener that already went away must not stop its successor. Signalling failures
-(`UnauthorizedAccess`, `IOException` — an elevated owner) are treated as foreign.
+**Stop channel** (`NamedEventProxyStopChannel`): a session-local AutoReset named event per
+profile and port — `Local\PrivateNetRouting.ProxyStop.{port}` for the default profile and
+`Local\PrivateNetRouting.ProxyStop.{name}.{port}` for a named one. The owner registers
+`Listen(profile, port, callback)`; the asker calls `Request(profile, port)` (true only if an
+owner of that profile was listening), so a named profile never signals another profile's owner.
+The supervisor serializes a remote stop request with its own lifecycle under one semaphore and
+drops stale ones: a request aimed at a listener that already went away must not stop its
+successor. Signalling failures (`UnauthorizedAccess`, `IOException` — an elevated owner) are
+treated as foreign.
 
 **Detach/handover** (`DetachAsync`): stop listening for stop requests, stop the in-process
 service, spawn the worker — clients see only a short gap. If the port is already held (by a
@@ -77,10 +86,12 @@ without a listener. The chain-level wrapper
 - Exactly one owner of the port at a time; a second start reuses rather than binds.
 - Only a process identified by the `--proxy-worker` marker in its command line is ever killed —
   and its profile (`--profile`, none for the default profile) must match this profile's: a
-  named profile never adopts or stops another profile's worker; a busy port owned by another
-  process is an explicit error there, not a silent route through the wrong chain
+  named profile never adopts or stops another profile's worker or in-process owner; a busy port
+  owned by another process is an explicit error there, not a silent route through the wrong
+  chain, and the chain state reports it as not running for this profile
   ([Profiles](../configuration/profiles.md)).
-- `IsRunning` answers from the port, identically for GUI and CLI.
+- `IsRunning` answers from the port, identically for GUI and CLI; `IsOwned` restricts the answer
+  to this profile's own listener for a named profile.
 - `CountersAreLocal` is false when another process holds the port (the counters would describe
   only this process's idle instance).
 - The handover never happens mid-stop of another process's chain operation: it waits for the

@@ -1579,6 +1579,13 @@ internal static class Program
                 Console.WriteLine(config.ForwardProxy.Enabled
                     ? "created (or already present) with default values"
                     : "created (or already present); forward proxy is disabled");
+                if (!_profile.IsDefault)
+                {
+                    Console.Error.WriteLine(
+                        $"warning: profile '{_profile.Name}' uses forwardProxy.listen {config.ForwardProxy.Listen}; " +
+                        "give it its own port before running it alongside another profile");
+                }
+
                 return 0;
             default:
                 Console.Error.WriteLine($"unknown action: {action} (path | init)");

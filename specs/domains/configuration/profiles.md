@@ -18,9 +18,10 @@ single-valued and have exactly one owning profile.
   system is); `default` is reserved.
 - Path: default — `%APPDATA%\PrivateNetRouting\appsettings.json`; named —
   `%APPDATA%\PrivateNetRouting\profiles\<name>.json`.
-- A named profile must exist: `pnr --profile <name> config init` creates it; a command or GUI
-  over a missing named profile is refused (a fresh defaults file would silently collide with
-  the running profile's ports and logs). The default profile is still created on first launch.
+- A named profile must exist: `pnr --profile <name> config init` creates it and prints a warning
+  to give it its own `forwardProxy.listen` port; a command or GUI over a missing named profile
+  is refused (a fresh defaults file would silently collide with the running profile's ports and
+  logs). The default profile is still created on first launch.
 - Display name: `profile.name` (trimmed) when set, otherwise the typed `--profile` argument; a
   default profile with an empty `profile.name` adds no suffix.
 
@@ -31,7 +32,10 @@ derived from it:
 
 - GUI single-instance mutex and the Activate/Launch/LaunchBrowser events: the default profile
   keeps `Local\PrivateNetRouting.SingleInstance` and friends; a named profile appends
-  `.<name>`. Every GUI additionally holds `Local\PrivateNetRouting.AnyInstance` — the
+  `.<name>`. The proxy stop-request event follows the same rule
+  (`Local\PrivateNetRouting.ProxyStop.{name}.{port}`; the default keeps
+  `Local\PrivateNetRouting.ProxyStop.{port}`), so an idle stop never signals another profile's
+  in-process proxy. Every GUI additionally holds `Local\PrivateNetRouting.AnyInstance` — the
   installer's `AppMutex`, so an upgrade sees any profile's window.
 - Detached workers carry `--profile <name>` in their command line; the watchdog stopper search,
   the proxy worker ownership check and the diagnostics list compare it. A default-profile
@@ -60,9 +64,11 @@ override still wins).
   section only matters in the tailscale mode — two tailscale profiles would also need distinct
   `stateDir`, `socket`, `socksListen` and `httpListen`.
 - A named profile never adopts a listener belonging to another profile: a busy
-  `forwardProxy.listen` whose owner is not this profile's worker is an explicit error rather
-  than a silent route through the wrong chain. The default profile keeps the long-standing
-  handover behaviour (a worker of a previous run).
+  `forwardProxy.listen` whose owner is not this profile's worker fails the chain bring-up
+  explicitly rather than silently routing through the wrong chain, the chain state does not
+  report that foreign listener as this profile's running proxy, and a stop only signals the
+  profile's own stop-request event. The default profile keeps the long-standing handover
+  behaviour (a worker of a previous run).
 - `claude.enabled`/`codex.enabled` decide whose settings files are synced;
   `wsl.syncClaude`/`wsl.syncCodex` split the WSL halves of the layer; the idle probe counts only
   the enabled apps, so a running Claude does not keep the Codex profile's chain alive (and vice

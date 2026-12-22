@@ -71,6 +71,38 @@ public sealed class ForwardProxySupervisor(
 
     public bool IsRunning => !skipped && (inner!.IsRunning || ports.IsListening(Port));
 
+    /// <summary>
+    /// Liveness restricted to this profile: a named profile counts only its own in-process
+    /// listener or its own detached worker, while the default profile keeps the port-liveness rule.
+    /// </summary>
+    public bool IsOwned =>
+        !skipped
+        && (inner!.IsRunning
+            || (ports.IsListening(Port) && (_profile.IsDefault || OwnedByThisProfile())));
+
+    /// <summary>
+    /// Refuses a named profile's port held by another process before a bring-up treats the port as
+    /// already running; a free port and this profile's own listener pass, the default profile keeps
+    /// reusing a busy listener. The same ownership rule guards a direct start.
+    /// </summary>
+    public void EnsureOwnedOrFree()
+    {
+        if (skipped || inner!.IsRunning || !ports.IsListening(Port))
+        {
+            return;
+        }
+
+        // Another profile's proxy on our port would silently route this profile's clients through
+        // the wrong chain: a named profile adopts only a worker of its own, and the default one
+        // keeps the long-standing behaviour (a worker of a previous run).
+        if (!_profile.IsDefault && !OwnedByThisProfile())
+        {
+            throw new IOException(
+                $"port {Port} is already listening and belongs to another process ({DescribeOwners()}); " +
+                $"give profile '{_profile.Name}' its own forwardProxy.listen");
+        }
+    }
+
     /// <summary>The in-process service only: a listener held by a worker or another process is not this one.</summary>
     public bool IsRunningInThisProcess => !skipped && inner!.IsRunning;
 
@@ -129,16 +161,7 @@ public sealed class ForwardProxySupervisor(
 
         if (ports.IsListening(Port))
         {
-            // Another profile's proxy on our port would silently route this profile's clients
-            // through the wrong chain: a named profile adopts only a worker of its own, and the
-            // default one keeps the long-standing behaviour (a worker of a previous run).
-            if (!_profile.IsDefault && !OwnedByThisProfile())
-            {
-                throw new IOException(
-                    $"port {Port} is already listening and belongs to another process ({DescribeOwners()}); " +
-                    $"give profile '{_profile.Name}' its own forwardProxy.listen");
-            }
-
+            EnsureOwnedOrFree();
             log.Info($"forward-proxy: port {Port} is already listening — reusing the running owner ({DescribeOwners()})");
             return;
         }
@@ -164,7 +187,7 @@ public sealed class ForwardProxySupervisor(
     {
         StopListeningForStopRequests();
         var generation = ++_listenerGeneration;
-        _stopListener = stopChannel?.Listen(Port, () => HandleStopRequestAsync(generation));
+        _stopListener = stopChannel?.Listen(_profile, Port, () => HandleStopRequestAsync(generation));
     }
 
     private void StopListeningForStopRequests()
@@ -429,7 +452,7 @@ public sealed class ForwardProxySupervisor(
 
         try
         {
-            return stopChannel.Request(Port);
+            return stopChannel.Request(_profile, Port);
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {

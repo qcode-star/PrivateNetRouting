@@ -15,7 +15,7 @@ public partial class ChainSupervisorTests : IDisposable
     private readonly List<FileLog> _logs = [];
 
     private ChainSupervisor Create(
-        FakeProxy? proxy = null,
+        IProxyControl? proxy = null,
         FakeDaemon? daemon = null,
         FakeKeeper? keeper = null,
         FakeCli? cli = null,
@@ -90,6 +90,20 @@ public partial class ChainSupervisorTests : IDisposable
             IsRunning = PortStaysHeld;
             calls.Add("proxy.stop");
             return Task.CompletedTask;
+        }
+
+        public bool? Owned { get; set; }
+
+        public bool IsOwned => Owned ?? IsRunning;
+
+        public Exception? EnsureThrows { get; init; }
+
+        public void EnsureOwnedOrFree()
+        {
+            if (EnsureThrows is not null)
+            {
+                throw EnsureThrows;
+            }
         }
     }
 

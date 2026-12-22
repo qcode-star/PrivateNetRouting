@@ -1,33 +1,40 @@
+using PrivateNetRouting.Core.Configuration;
+
 namespace PrivateNetRouting.Core.Net.Proxy;
 
 /// <summary>
 /// How a process that does not own the proxy listener asks the process that does (the GUI in
 /// the tray, a foreground `pnr proxy`) to stop it: the detached idle stopper cannot kill the GUI
-/// that hosts the in-process proxy, but the idle stop must take the whole chain down.
+/// that hosts the in-process proxy, but the idle stop must take the whole chain down. The
+/// profile is part of the address so a named profile never signals another profile's owner.
 /// </summary>
 public interface IProxyStopChannel
 {
-    /// <summary>The owner side: <paramref name="onStopRequested"/> runs when someone calls <see cref="Request"/> for this port. Dispose ends the listening.</summary>
-    IDisposable Listen(int port, Func<Task> onStopRequested);
+    /// <summary>The owner side: <paramref name="onStopRequested"/> runs when someone calls <see cref="Request"/> for this profile and port. Dispose ends the listening.</summary>
+    IDisposable Listen(ProfileContext profile, int port, Func<Task> onStopRequested);
 
-    /// <summary>The asking side: true when an owner is listening on the port and was signalled.</summary>
-    bool Request(int port);
+    /// <summary>The asking side: true when an owner of this profile is listening on the port and was signalled.</summary>
+    bool Request(ProfileContext profile, int port);
 }
 
 /// <summary>
-/// A named event per port in the session-local namespace (the GUI and the stopper are the same
-/// user in the same session): the owner waits on it, the asker opens it and sets it. Anyone able to
-/// set it could kill the proxy process anyway, so it carries no extra authority.
+/// A named event per profile and port in the session-local namespace (the GUI and the stopper are
+/// the same user in the same session): the owner waits on it, the asker opens it and sets it.
+/// Anyone able to set it could kill the proxy process anyway, so it carries no extra authority.
 /// </summary>
 public sealed class NamedEventProxyStopChannel : IProxyStopChannel
 {
-    private static string EventName(int port) => $@"Local\PrivateNetRouting.ProxyStop.{port}";
+    private static string EventName(ProfileContext profile, int port) =>
+        profile.IsDefault
+            ? $@"Local\PrivateNetRouting.ProxyStop.{port}"
+            : $@"Local\PrivateNetRouting.ProxyStop.{profile.Name}.{port}";
 
-    public IDisposable Listen(int port, Func<Task> onStopRequested) => new Listener(EventName(port), onStopRequested);
+    public IDisposable Listen(ProfileContext profile, int port, Func<Task> onStopRequested) =>
+        new Listener(EventName(profile, port), onStopRequested);
 
-    public bool Request(int port)
+    public bool Request(ProfileContext profile, int port)
     {
-        if (!EventWaitHandle.TryOpenExisting(EventName(port), out var handle))
+        if (!EventWaitHandle.TryOpenExisting(EventName(profile, port), out var handle))
         {
             return false;
         }

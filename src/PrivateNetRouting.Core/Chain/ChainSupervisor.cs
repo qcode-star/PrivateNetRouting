@@ -108,6 +108,19 @@ public interface IProxyControl
 {
     bool IsRunning { get; }
 
+    /// <summary>
+    /// Whether the listener belongs to this profile: a named profile counts only its own
+    /// in-process listener or its own worker (a foreign listener on the same port is not its
+    /// chain); the default profile keeps the port-liveness rule.
+    /// </summary>
+    bool IsOwned { get; }
+
+    /// <summary>
+    /// Refuses a named profile's port held by another process; a free port and this profile's own
+    /// listener pass. Called before a bring-up skips a running proxy.
+    /// </summary>
+    void EnsureOwnedOrFree();
+
     Task StartAsync(CancellationToken ct);
 
     Task StopAsync();
@@ -216,7 +229,7 @@ public sealed class ChainSupervisor(
                     UpstreamReachable: reachable);
             }
 
-            var socksProxyRunning = proxy.IsRunning;
+            var socksProxyRunning = proxy.IsOwned;
             var socksProxyHealthy = socksProxyRunning && await healthCheck(ct);
             return new ChainState(
                 DaemonHttpListening: false,
@@ -229,7 +242,7 @@ public sealed class ChainSupervisor(
         }
 
         var backendState = await cli.GetBackendStateAsync(ct);
-        var proxyRunning = proxy.IsRunning;
+        var proxyRunning = proxy.IsOwned;
         var proxyHealthy = proxyRunning && await healthCheck(ct);
         return new ChainState(
             daemon.IsHttpListening,
@@ -508,6 +521,16 @@ public sealed class ChainSupervisor(
         // listener to start (the rail has no Proxy stage either)
         if (!_skipProxy)
         {
+            try
+            {
+                proxy.EnsureOwnedOrFree();
+            }
+            catch (Exception ex) when (ex is not ChainException and not OperationCanceledException)
+            {
+                Report(progress, "Proxy", ChainStepStatus.Failed, ex.Message);
+                throw new ChainException("proxy", ex);
+            }
+
             if (proxy.IsRunning)
             {
                 Report(progress, "Proxy", ChainStepStatus.Skipped, "already running");
@@ -773,7 +796,7 @@ public sealed class ChainSupervisor(
     /// daemon's liveness is its pipe: a foreign process on the daemon port is not ours either.
     /// </summary>
     private bool NothingOfOursRunning() =>
-        (_skipProxy || !proxy.IsRunning)
+        (_skipProxy || !proxy.IsOwned)
         && (_external || (!keeper.IsRunning && !daemon.IsProcessAlive));
 
     /// <summary>
