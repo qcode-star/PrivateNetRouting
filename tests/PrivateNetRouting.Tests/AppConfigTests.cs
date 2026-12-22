@@ -583,9 +583,10 @@ public class AppConfigTests : IDisposable
         var running = AppConfigStore.LoadOrCreate(_path);
         var capturedClaudeUpdate = running.Claude.Update;
         var capturedCodexUpdate = running.Codex.Update;
+        var capturedCodexWsl = running.Codex.Wsl;
         File.WriteAllText(_path, """
             { "claude": { "update": { "chunkBytes": 1048576, "parallelChunks": 7 } },
-              "codex": { "update": { "updateTimeoutSeconds": 555 } } }
+              "codex": { "update": { "updateTimeoutSeconds": 555 }, "wsl": { "windowsCliPath": "bin\\codex.exe" } } }
             """);
 
         var restartRequired = AppConfigStore.ReloadInto(running, _path);
@@ -596,6 +597,8 @@ public class AppConfigTests : IDisposable
         Assert.Equal(1048576, capturedClaudeUpdate.ChunkBytes);
         Assert.Equal(7, capturedClaudeUpdate.ParallelChunks);
         Assert.Equal(555, capturedCodexUpdate.UpdateTimeoutSeconds);
+        Assert.Same(capturedCodexWsl, running.Codex.Wsl); // the Windows CLI probe holds this very instance
+        Assert.Equal(@"bin\codex.exe", capturedCodexWsl.WindowsCliPath);
     }
 
     /// <summary>
@@ -608,6 +611,7 @@ public class AppConfigTests : IDisposable
     [InlineData("""{ "powerShellPath": "C:\\Tools\\pwsh.exe" }""")]
     [InlineData("""{ "claude": { "aliasPath": "C:\\Tools\\claude.exe" } }""")]
     [InlineData("""{ "codex": { "processName": "codex-renamed" } }""")]
+    [InlineData("""{ "codex": { "requirementsPath": "C:\\Sample\\requirements.toml" } }""")]
     [InlineData("""{ "wsl": { "distros": [ { "name": "Sample", "user": "user" } ] } }""")]
     [InlineData("""{ "profile": { "name": "work" } }""")]
     public void ReloadOfAValueCapturedAtCompositionNeedsARestart(string json)

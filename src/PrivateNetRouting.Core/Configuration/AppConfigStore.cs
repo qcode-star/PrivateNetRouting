@@ -363,13 +363,14 @@ public static class AppConfigStore
         target.Ui = fresh.Ui;
         target.Logging = fresh.Logging;
         // the application sections are copied in place (like the watchdog one): the updater
-        // helpers captured the nested Update instances at composition time, and the chain card
+        // helpers captured the nested Update and Codex Wsl instances at composition time, and the chain card
         // promises that only forwardProxy/chain need a restart — a replaced section object would
         // leave those helpers reading the old values (A-08)
         CopyProperties(fresh.Claude, target.Claude, nameof(ClaudeConfig.Update));
         CopyProperties(fresh.Claude.Update, target.Claude.Update);
-        CopyProperties(fresh.Codex, target.Codex, nameof(CodexConfig.Update));
+        CopyProperties(fresh.Codex, target.Codex, nameof(CodexConfig.Update), nameof(CodexConfig.Wsl));
         CopyProperties(fresh.Codex.Update, target.Codex.Update);
+        CopyProperties(fresh.Codex.Wsl, target.Codex.Wsl);
         target.Wsl = fresh.Wsl;
         target.Browser = fresh.Browser;
         target.Guard = fresh.Guard;
@@ -380,8 +381,8 @@ public static class AppConfigStore
     /// <summary>
     /// The values ProxyRuntime.FromConfig hands to its components as copies: the log files (the
     /// directory, the level and the rotation limits), the PowerShell runners, the process markers
-    /// of both applications (the alias path, the package names, the Codex process name) and the
-    /// application switches and the distro list of the WSL stopper. A reload copies them into the
+    /// of both applications (the alias path, the package names, the Codex process name), the Codex
+    /// requirements file, the application switches and the distro list of the WSL stopper. A reload copies them into the
     /// config, but the running components keep the old ones until the application restarts.
     /// </summary>
     internal static object CapturedAtComposition(AppConfig config) => new
@@ -394,6 +395,7 @@ public static class AppConfigStore
         CodexEnabled = config.Codex.Enabled,
         CodexPackageName = config.Codex.PackageName,
         config.Codex.ProcessName,
+        config.Codex.RequirementsPath,
         Distros = config.Wsl.Distros.Select(distro => distro.Name).ToList(),
         config.Profile,
     };
