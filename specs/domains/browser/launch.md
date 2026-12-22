@@ -11,47 +11,37 @@ dead, and start the browser.
 
 ## Behavior
 
-```
-launch(options):
-  1. classify the profile folder (BrowserUserData/Foreign -> refuse before the probe)
-  2. TCP probe of the egress (browser.probeTimeoutSeconds)
-  3. dead egress:
-       ConfirmDeadEgress == null  -> IOException
-       answers false              -> Cancelled
-       answers true + chain owns the egress -> raise the chain (rail draws it), re-probe
-       answers true + external endpoint    -> launch over the dead upstream anyway
-  4. Firefox: refresh user.js + marker first; Chromium: seed the WebRTC policy in a fresh
-     (absent/empty) folder, leave a non-empty folder untouched
-  5. start the executable with the family's command line
-```
+A dead egress is a question to the user, and the question depends on whose egress it is:
 
-"Chain owns the egress" (`ChainOwnsEgress`): the `chain` egress in the tailscale mode, or the
-forward-proxy egress while it is ours to run (not a skipped shape). Over an external endpoint
-(the socks5/http upstream with `egress=chain`, or the skipped-shape egress) there is nothing
-of ours to raise — the question is only "start anyway?"; a refusal is `Cancelled`.
+| Egress | A yes means |
+|---|---|
+| ours (the sidecar, or our forward proxy) | raise the chain, probe again, start |
+| external (a trusted upstream) | start anyway: there is nothing of ours to raise |
 
-Outcomes: `Launched`, `CheckOnly` (probe only), `Cancelled`, `AlreadyRunning`. The result carries
-`EgressResponded` and the elapsed time. "Already running" (our profile dir as a whole argument
-in another process's command line) short-circuits to a note, not a duplicate instance: launches
-inside the launcher are serialized and re-checked there, not only by the CLI/GUI; a launch
-within the last 5 s also counts as already running (the WMI visibility grace).
+A no cancels the launch. A caller that cannot ask gets an error, never a silent start past a dead
+proxy.
+
+Firefox's `user.js` is refreshed at every launch. A Chromium folder is seeded only while it is fresh:
+a folder in use belongs to the browser.
+
+"Already running" also covers a launch of the last few seconds, because the process list shows a new
+process with a delay.
 
 ## Error Handling
 
-- A dead egress with no one to ask (`ConfirmDeadEgress == null`) -> `IOException`.
-- A malformed egress address -> Warn + "not reachable" (never a crash).
-- Caller cancellation propagates through the probe untouched.
-- The tailscale `chain` egress logs a warning at launch: the sidecar resolves names with the
-  system resolver, so ban names do not open through it.
+- No one to ask about a dead egress — `DeadEgressWithoutAQuestionFailsTheLaunch`; a refusal starts
+  nothing — `RefusedQuestionOverADeadEgressStartsNothing`.
+- A malformed egress address is a warning and "not reachable".
+- With `egress=chain` in the tailscale mode the launch warns that banned names will not open —
+  `ChainEgressInTailscaleWarnsAboutTheSystemResolver`.
 
 ## Invariants
 
-- The probe is a plain TCP connect — no traffic is generated beyond the handshake.
-- A refused launch (classification) happens before any probe or process start.
-- Chromium never launches from a fresh folder without the WebRTC policy seeded; a non-empty
-  folder is never written into at launch.
-- The dead-egress chain raise is drawn in the chain card exactly like a manual bring-up.
-- The browser never starts twice for one profile.
+- The folder is judged before any probe or start.
+- The probe is a bare TCP connect and sends nothing.
+- Chromium never starts from a fresh folder without the WebRTC policy, and a non-empty folder is never
+  written at launch — `ChromeLaunchLeavesANonEmptyProfileFolderUntouched`.
+- A chain raised from here is drawn in the chain card like a manual bring-up.
 
 ## Related Specs
 

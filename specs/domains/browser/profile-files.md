@@ -11,73 +11,46 @@ the shortcut, and the config write-back.
 
 ## Behavior
 
-**Classification** (`ClassifyFolder(directory, configuredDirectory, everydayRoots)`) in order:
+**Whose folder it is** — the order decides, the first match wins:
 
-| Order | Condition | Verdict |
-|---|---|---|
-| 1 | directory does not exist | `Fresh` |
-| 2 | `.pnr-profile` marker present | `Ours` |
-| 3 | managed `user.js` (first line `// Managed by PrivateNetRouting:`) | `Ours` |
-| 4 | equals the configured dir AND NOT inside `EverydayBrowserDataRoots()` | `Ours` |
-| 5 | browser-data signs (`Local State`, `Default\Preferences`, `Preferences`, `Secure Preferences`, a `Default`/`Profile N` under a dir with `Local State`, `prefs.js`, `places.sqlite`) | `BrowserUserData` |
-| 6 | non-empty, nothing of the above | `Foreign` (advisory only) |
-| 7 | empty | `Fresh` |
+1. absent → fresh;
+2. our marker, or our managed `user.js` (profiles older than the marker) → ours;
+3. the folder from the config, unless it lies inside the everyday browser data → ours;
+4. signs of browser data → **refused**, nothing is written or launched;
+5. anything else inside → foreign, the dialog only advises; empty → fresh.
 
-`BrowserUserData` is refused outright (never written into, never launched);
-`Foreign` is an advisory the dialog surfaces; `Ours` re-creates silently.
+Rule 3 has its exception because a config that points at the everyday profile must not make it ours.
 
-**Firefox files**: `user.js` — all protocols through the chosen egress (the forward-proxy
-egress writes http/ssl prefs of the application's CONNECT proxy; the chain egress writes SOCKS5
-with `socks_remote_dns=true`, or http/ssl when the chain egress is an HTTP proxy),
-`share_proxy_settings=true`, `no_proxies_on` from the bypass zones (both spellings + `*.tld`
-from `directTlds`), `failover_direct=false`, `trr.mode=5`, restore-last-session
-(`startup.page=3`), startup offers off (welcome/upgrade/what's-new/default-browser/telemetry),
-WebRTC off (`media.peerconnection.enabled`/`media.navigator.enabled`), built-in VPN off. A
-fresh profile also gets a one-time `prefs.js` seed accepting the Terms-of-Use page — only when
-no `prefs.js` exists yet, never in `user.js` (which would pin it forever).
+**Firefox**, all in `user.js`, which wins over what is entered in the UI:
 
-**Chromium files**: the WebRTC policy merged into `Default/Preferences`
-(`webrtc.ip_handling_policy = "disable_non_proxied_udp"`); existing keys survive. Everything
-else rides the command line (the family's command-line proxy switch still works; the WebRTC
-switch is gone from current builds).
+- every protocol through the egress, names resolved on the proxy side, no direct fail-over, the
+  browser's own DoH and built-in VPN off: each of these would otherwise be a way past the proxy;
+- WebRTC off: it goes around the proxy and reveals the real address (calls do not work in this
+  profile);
+- the Terms-of-Use answer goes into a one-time `prefs.js` seed instead: in `user.js` it would be
+  pinned forever.
 
-**Command lines** (`BrowserProfileCommandLine.Build`):
-- Firefox: `-profile <dir> --new-instance [-private-window] [<url>]` (proxy in `user.js`).
-- Chromium: `--proxy-server=<url> --proxy-bypass-list=<list> --user-data-dir=<dir>
-  --no-first-run --no-default-browser-check --restore-last-session [--incognito] [<url>]`.
-- The optional URL is a single positional argument at the end of the command line, not a flag.
-- Quoting follows `CommandLineToArgvW` rules (backslash-before-quote doubling).
+**Chromium**: the proxy rides the command line; WebRTC is limited by a policy in
+`Default/Preferences`, because current builds dropped the command-line switch.
 
-**Service** (`BrowserProfileService.Create`): writes the family files + `.pnr-profile` marker,
-optional desktop shortcut (`IShortcutFactory`; default
-`Desktop\PrivateNetRouting <DisplayName>.lnk`, missing parent folders created), and persists
-`browser.type/executablePath/profileDir/shortcutPath` through `AppConfigStore.Update`.
-Idempotent; a profile elsewhere is never deleted. `SuggestProfileDir`:
-`%LOCALAPPDATA%\PrivateNetRouting\browser\{firefox-profile|chrome-profile}`; a named profile
-appends `-<name>` to the folder name and to the default shortcut name
-(`Desktop\PrivateNetRouting <DisplayName>-<name>.lnk`), the default profile keeps the plain
-names.
-
-**Executable lookup** (`BrowserExecutableLocator`): Firefox in `%ProgramFiles%` /
-`%ProgramFiles(x86)%`; Chromium family: Chrome (ProgramFiles(x86)/ProgramFiles/LOCALAPPDATA),
-then Edge as last resort. Any file can be pointed at by hand.
+**Bypass**: `bypassDomains` in both spellings plus `directTlds`. Firefox does not take CIDR ranges.
 
 ## Error Handling
 
-- A `BrowserUserData` folder: refused at creation and at launch, nothing written.
-- An empty/missing executable path: `Create` refuses.
-- An unreadable Chromium `Preferences` file: the merge is skipped with the keys untouched
-  (never a half-written policy).
+- An empty or missing executable refuses the creation — `CreateRefusesAMissingExecutable`,
+  `CreateRefusesAnEmptyExecutable`.
+- An unreadable `Preferences` is left as it is — `ChromiumSeedLeavesAnUnreadablePreferencesFileUntouched`.
 
 ## Invariants
 
-- The profile folder holds no browser data outside the files named here plus the marker.
-- Firefox's `user.js` is the single source of its proxy truth and is refreshed on every
-  application launch (only in a folder the classification accepts): written atomically and
-  only when its content actually changed.
-- The Chromium policy merge preserves every existing key of `Default/Preferences`.
-- A shortcut path is exactly where the user pointed it — the desktop default is only a
-  suggestion.
+- `user.js` is the single source of Firefox's proxy truth and is rewritten only when its content
+  changed — `FirefoxCreateDoesNotRewriteAnUnchangedUserJs`.
+- Existing keys of a Chromium profile survive — `ChromiumSeedKeepsTheKeysOfAnExistingProfile`; an
+  existing `prefs.js` is never rewritten — `FirefoxSeedNeverRewritesAnExistingPrefsJs`.
+- Values from the config cannot break out of `user.js` or of the shortcut's command line —
+  `FirefoxUserJsEscapesTheInjectedValues`, `ShortcutCommandLineEscapesATrailingBackslashAndEmbeddedQuotes`.
+- Creation is idempotent and never deletes a profile elsewhere.
+- The shortcut lands exactly where the user pointed — `CreateHonorsACustomShortcutPathAndCreatesItsFolder`.
 
 ## Related Specs
 

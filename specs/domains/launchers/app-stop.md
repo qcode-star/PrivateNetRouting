@@ -15,48 +15,27 @@ the launch row.
 
 ## Behavior
 
-```
-StopAsync(target, ct):
-  target app disabled in the config -> Disabled result, nothing is touched
-  Windows: target launcher's CloseRunningAsync
-           (RunningApp scan+close, purpose "on the owner's request",
-            graceful bound restartGraceSeconds, kill settle 3 s)
-  WSL:     only after the Windows close returned — a closing app may restart its WSL host
-           while its own process is still alive, so the pass runs over the post-close state
-           WslAppHostStopper(distros,
-               stopClaude: target == Claude, stopCodex: target == Codex)
-           only already running configured distros, one pass,
-           120 s per distro; no distros configured -> Wsl = null
-  WSL outcome -> the target's launcher log (Warn for Stuck)
-  -> AppStopResult(Target, Disabled, Windows, Wsl, Elapsed)
-```
+The WSL pass runs only after the Windows close has returned: a closing app may restart its WSL host
+while its own process is still alive — `WslPassRunsAfterTheWindowsClose`.
 
-`AnythingStopped` is true when a Windows process was closed or a WSL host was stopped;
-`SomethingSurvived` — when Windows survivors remain or the WSL pass is `Stuck`.
+The result keeps the halves apart: what was closed on Windows, what happened in WSL, what survived.
+The window says it in words, "nothing to stop" and "not confirmed" included.
 
-The GUI offers both buttons while the app is enabled and no chain/launch/stop operation runs,
-grays them out while a stop runs (a launch waits for it), and reports on the result line:
-"nothing to stop", the closed process count plus the WSL word (`no hosts running` / `stopped` /
-`not confirmed` / `no WSL distros configured`), or the partial outcome. The operation is not
-cancellable, has no operation slot and never paints the chain rail.
+The operation cannot be cancelled and never paints the chain rail; launches wait until it ends.
 
 ## Error Handling
 
-- A scan failure inside `RunningApp` reports "not running" with a Warn and closes nothing.
-- A `wsl.exe` failure faults the WSL half; the GUI reports it via `Main.ErrorFmt`, the Windows
-  half may still have completed.
-- A wedged distro is reported `Stuck` after its timeout and the next distro is still visited.
-- A survivor of the forced kill is reported, never retried.
+- A `wsl.exe` failure faults the WSL half only; the Windows half may already be done.
+- A survivor or a stuck distro is reported, never retried —
+  `WindowsSurvivorsAndAStuckWslStopAreReported`.
 
 ## Invariants
 
-- Only the target app's own processes are touched: the marker filters keep CLI processes that
-  share the image name (`claude.exe`, a manual codex CLI) and the other desktop app out.
-- Only already running configured distros are visited; no distro is booted for a stop.
-- The chain is never touched by this action.
-- A stop that has started is not cancelled by the GUI; a launch waits for it.
-- The desktop apps are machine-wide: a stop from any profile's window stops that app for every
-  profile.
+- Only the target app is touched: CLI processes with the same image name and the other desktop app stay
+  — `StopClaudeClosesItsProcessesAndRunsOnlyTheClaudeWslPass`, `StopCodexUsesOnlyTheCodexPass`.
+- An app disabled in the config is not stopped — `DisabledAppIsNotStoppedAtAll`.
+- No distro is booted for a stop, and the chain is never touched.
+- The desktop apps are machine-wide: a stop from any profile's window stops the app for every profile.
 
 ## Related Specs
 

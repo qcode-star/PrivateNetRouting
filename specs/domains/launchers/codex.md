@@ -13,49 +13,34 @@ for the embedded CLI core.
 
 ## Behavior
 
-Shared skeleton with the Claude launcher (live CONNECT -> chain up on failure -> CheckOnly ->
-running-copy warning/restart -> report), then:
+The skeleton is shared with Claude ([Launchers](README.md)). What differs:
 
-1. **`.env` refresh** — `CodexEnvFile.Write(config)` before every launch. The file carries
-   `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` = the AppProxyEndpoint URL, `NO_PROXY` from the bypass
-   zones and `NODE_USE_ENV_PROXY=1`; the launcher restores the Windows form after a WSL session
-   rewrote it to the NAT-gateway form. Unchanged content is not rewritten (backups still pruned).
-2. **Launch script** (`BuildLaunchScript`, run through PowerShell): sets the four proxy env
-   variables for children that inherit them, resolves the package
-   (`Get-AppxPackage -Name <codex.packageName>`; absent -> `IOException`), then
-   `Invoke-CommandInDesktopPackage -PackageFamilyName … -AppId <codex.appId> -Command
-   <InstallLocation>\<codex.appExecutable> -Args '<proxy flags>'`, printing `PNR=ok`. The
-   flags are the same Chromium pair as Claude's (`--proxy-server`, `--proxy-bypass-list`).
-   Non-zero exit -> `IOException`.
-
-Why the detour: the packaged stub loses arguments and a DCOM activation loses the
-environment — only the package-context launch delivers both to the real entry point
-(`app\ChatGPT.exe` by default).
+- **The start goes through `Invoke-CommandInDesktopPackage`.** The packaged stub loses arguments and a
+  DCOM activation loses the environment; only a launch in the package context delivers both to the
+  real entry point.
+- **`.env` is refreshed before every launch.** The embedded CLI core reads this file and not the env of
+  the desktop app. A WSL session may have left the NAT-gateway form there; the launcher restores the
+  Windows form ([Settings sync](../guard/settings-sync.md)).
 
 ## Error Handling
 
-- Package absent -> `IOException` naming the package name.
-- Script failure -> `IOException` with the PowerShell output.
-- An already running copy without flags -> the standard warn/restart contract
-  ([Running app](running-app.md)); marker = the MSIX install-path marker derived from
-  `codex.packageName` (`\WindowsApps\<packageName>_`).
+- An absent package or a failed script fails the launch with the reason —
+  `LaunchScriptFailureStopsTheLaunch`.
+- A running copy without our flags follows the common contract ([Running app](running-app.md)); it is
+  recognised by its install folder, because the process name is shared with the ChatGPT app —
+  `ForeignChatGptProcessesAreNotMistakenForCodex`.
 
 ## Invariants
 
-- Both belt paths carry the same endpoint: the command-line flags and the env variables name
-  the AppProxyEndpoint; the `.env` file is the authoritative one for the embedded CLI core.
-- The `.env` merge is surgical: foreign lines survive byte for byte, newline style is kept,
-  maintained keys collapse to canonical uppercase `KEY=value`.
-- No chain, no proxy state is assumed beyond the shared launch skeleton.
+- The flags, the env and the `.env` file name the same `AppProxyEndpoint` —
+  `LaunchScriptCarriesEnvFlagsAndPackageContext`, `LaunchRefreshesTheEnvFileTheCoreLoads`. For the CLI
+  core the file is the authoritative one.
+- Foreign lines of the `.env` survive byte for byte — `CodexEnvApplyMergesKeysAndKeepsForeignLines`.
 
 ## Configuration
 
-| Key | Default | Notes |
-|---|---|---|
-| `codex.packageName` / `appId` / `appExecutable` | Store package / `App` / `app\ChatGPT.exe` | launch context |
-| `codex.processName` | `ChatGPT` | already-running + update close |
-| `codex.envPath` | `%USERPROFILE%\.codex\.env` | env vars expanded |
-| `codex.settingsPath` | `%USERPROFILE%\.codex\config.toml` | the `[features]` flags (`respect_system_proxy`, `system_proxy_fallback`), the network-proxy block and the privacy switches (maintained by the guard) live here |
+`codex.packageName`, `appId` and `appExecutable` follow the vendor's package and may move with its
+release; defaults are in `config/appsettings.example.json`.
 
 ## Related Specs
 
