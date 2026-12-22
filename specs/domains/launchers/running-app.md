@@ -11,10 +11,10 @@ graceful-then-forced close behind the restart-consent flow and the owner's manua
 
 ## Behavior
 
-**Scan** (`Inspect()`): find processes whose name contains the app's `processName`, require
-each configured command-line marker to appear (Claude: the MSIX install-folder marker and the
-alias path; Codex: the package name), parse `--proxy-server=` from the command line (up to
-space/quote) and compare with our URL (case-insensitive):
+**Scan** (`Inspect()`): find processes whose name contains the app's `processName`, keep those
+whose command line matches any configured marker (case-insensitive substring; Claude: the MSIX
+install-folder marker or the alias path; Codex: the package name), parse `--proxy-server=` from
+the command line (up to space/quote) and compare with our URL (case-insensitive):
 
 | Condition | `RunningAppState` |
 |---|---|

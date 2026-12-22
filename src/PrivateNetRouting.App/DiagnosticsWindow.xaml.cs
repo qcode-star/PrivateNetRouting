@@ -21,7 +21,9 @@ public partial class DiagnosticsWindow : Window
 {
     private readonly ProxyRuntime _runtime;
     private DiagnosticsSummary? _lastSummary;
+    private CancellationTokenSource? _cts;
     private bool _busy;
+    private bool _closed;
 
     public DiagnosticsWindow(ProxyRuntime runtime)
     {
@@ -36,6 +38,8 @@ public partial class DiagnosticsWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _closed = true;
+        _cts?.Cancel();
         Loc.LanguageChanged -= OnLanguageChanged;
         base.OnClosed(e);
     }
@@ -60,30 +64,54 @@ public partial class DiagnosticsWindow : Window
     /// <summary>The summary is rebuilt on demand and on language change: every probe is live traffic.</summary>
     private async Task RefreshAsync()
     {
-        if (_busy)
+        if (_busy || _closed)
         {
             return;
         }
 
         _busy = true;
+        var cts = new CancellationTokenSource();
+        _cts = cts;
         StatusText.Foreground = Theme.TextSecondary;
         StatusText.Text = Loc.S("Diag.Busy");
         BtnRefresh.IsEnabled = false;
         try
         {
-            _lastSummary = await Task.Run(() => _runtime.Diagnostics.GetSummaryAsync(CancellationToken.None));
-            RenderSummary(_lastSummary);
+            var summary = await Task.Run(() => _runtime.Diagnostics.GetSummaryAsync(cts.Token));
+            if (_closed || cts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            _lastSummary = summary;
+            RenderSummary(summary);
             StatusText.Text = "";
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            // the window closed while the probes were running
         }
         catch (Exception ex)
         {
-            StatusText.Foreground = Theme.Bad;
-            StatusText.Text = Loc.F("Main.ErrorFmt", ex.Message);
+            if (!_closed)
+            {
+                StatusText.Foreground = Theme.Bad;
+                StatusText.Text = Loc.F("Main.ErrorFmt", ex.Message);
+            }
         }
         finally
         {
+            if (ReferenceEquals(_cts, cts))
+            {
+                _cts = null;
+            }
+
+            cts.Dispose();
             _busy = false;
-            BtnRefresh.IsEnabled = true;
+            if (!_closed)
+            {
+                BtnRefresh.IsEnabled = true;
+            }
         }
     }
 

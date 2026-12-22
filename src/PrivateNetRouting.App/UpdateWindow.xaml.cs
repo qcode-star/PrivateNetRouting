@@ -104,6 +104,9 @@ public partial class UpdateWindow : Window
             Loc.LanguageChanged -= OnLanguageChanged;
             _clock.Stop();
             _countdown.Stop();
+            _cts?.Cancel();
+            _cts?.Dispose();
+            _cts = null;
         };
         Loc.LanguageChanged += OnLanguageChanged;
         ApplyStrings();
@@ -623,7 +626,10 @@ public partial class UpdateWindow : Window
                 {
                     UseShellExecute = true,
                 });
+                return;
             }
+
+            SetHintKey("Update.Log.Missing");
         }
         catch (Exception ex)
         {

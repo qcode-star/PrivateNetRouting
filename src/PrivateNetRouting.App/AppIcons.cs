@@ -38,6 +38,7 @@ internal static class AppIcons
 
         _variant = variant;
         _windowIcon = null;
+        _trayIcon?.Dispose();
         _trayIcon = null;
     }
 

@@ -17,9 +17,9 @@ Shared skeleton with the Claude launcher (live CONNECT -> chain up on failure ->
 running-copy warning/restart -> report), then:
 
 1. **`.env` refresh** — `CodexEnvFile.Write(config)` before every launch. The file carries
-   `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` = the AppProxyEndpoint URL and `NO_PROXY` from the
-   bypass zones; the launcher restores the Windows form after a WSL session rewrote it to the
-   NAT-gateway form. Unchanged content is not rewritten (backups still pruned).
+   `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` = the AppProxyEndpoint URL, `NO_PROXY` from the bypass
+   zones and `NODE_USE_ENV_PROXY=1`; the launcher restores the Windows form after a WSL session
+   rewrote it to the NAT-gateway form. Unchanged content is not rewritten (backups still pruned).
 2. **Launch script** (`BuildLaunchScript`, run through PowerShell): sets the four proxy env
    variables for children that inherit them, resolves the package
    (`Get-AppxPackage -Name <codex.packageName>`; absent -> `IOException`), then

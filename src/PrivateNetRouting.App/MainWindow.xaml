@@ -100,7 +100,8 @@
                                 <TextBlock Text="{DynamicResource Main.Chain}" Style="{StaticResource Text.Section}"/>
                                 <Ellipse x:Name="ChainDot" Width="10" Height="10" Fill="{Binding ChainStateBrush}"
                                          VerticalAlignment="Center" Margin="12,1,0,1" Visibility="Collapsed"
-                                         ToolTip="{Binding ChainSummary}"/>
+                                         ToolTip="{Binding ChainSummary}"
+                                         AutomationProperties.Name="{Binding ChainSummary}"/>
                                 <TextBlock Text="{Binding ChainSummary}" Style="{StaticResource Text.Caption}"
                                            VerticalAlignment="Center" Margin="10,2,0,0"/>
                             </StackPanel>
@@ -144,9 +145,11 @@
 
                             <!-- What the bring-up is doing right now; empty outside of an operation -->
                             <TextBlock x:Name="ChainDetail" Style="{StaticResource Text.Mono}" Margin="0,12,0,0"
-                                       TextWrapping="Wrap" Visibility="Collapsed"/>
+                                       TextWrapping="Wrap" Visibility="Collapsed"
+                                       AutomationProperties.LiveSetting="Polite"/>
                             <TextBlock x:Name="ChainHint" Style="{StaticResource Text.Note}" Margin="0,6,0,0"
-                                       TextWrapping="Wrap" Visibility="Collapsed"/>
+                                       TextWrapping="Wrap" Visibility="Collapsed"
+                                       AutomationProperties.LiveSetting="Polite"/>
 
                             <Grid Margin="0,16,0,0">
                             <Grid.ColumnDefinitions>
@@ -252,7 +255,8 @@
                             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock Text="{DynamicResource Main.Guard}" Style="{StaticResource Text.Section}"/>
                                 <Ellipse x:Name="GuardDot" Width="10" Height="10" Fill="{StaticResource Brush.Idle}"
-                                         VerticalAlignment="Center" Margin="12,1,0,1" Visibility="Collapsed"/>
+                                         VerticalAlignment="Center" Margin="12,1,0,1" Visibility="Collapsed"
+                                         AutomationProperties.Name="{Binding Text, ElementName=GuardSummary}"/>
                                 <TextBlock x:Name="GuardSummary" Style="{StaticResource Text.Caption}" FontWeight="SemiBold"
                                            VerticalAlignment="Center" Margin="10,0,0,0" Visibility="Collapsed"/>
                             </StackPanel>
@@ -297,7 +301,8 @@
 
                             <!-- Local ban (hosts + NRPT + firewall) -->
                             <Ellipse Grid.Row="0" Grid.Column="0" x:Name="BanDot" Width="10" Height="10" Fill="{StaticResource Brush.Idle}"
-                                     VerticalAlignment="Center" Margin="0,0,6,10" />
+                                     VerticalAlignment="Center" Margin="0,0,6,10"
+                                     AutomationProperties.Name="{Binding Text, ElementName=BanState}"/>
                             <TextBlock Grid.Row="0" Grid.Column="1" Text="{DynamicResource Main.Guard.Ban}"
                                        Style="{StaticResource Text.Body}" MinWidth="128" VerticalAlignment="Center" Margin="0,0,14,10"/>
                             <TextBlock Grid.Row="0" Grid.Column="2" x:Name="BanState" Style="{StaticResource Text.Caption}"
@@ -314,7 +319,8 @@
 
                             <!-- Managed policy egressProxyUrl -->
                             <Ellipse Grid.Row="1" Grid.Column="0" x:Name="PolicyDot" Width="10" Height="10" Fill="{StaticResource Brush.Idle}"
-                                     VerticalAlignment="Center" Margin="0,0,6,10" />
+                                     VerticalAlignment="Center" Margin="0,0,6,10"
+                                     AutomationProperties.Name="{Binding Text, ElementName=PolicyState}"/>
                             <TextBlock Grid.Row="1" Grid.Column="1" Text="{DynamicResource Main.Guard.Policy}"
                                        Style="{StaticResource Text.Body}" VerticalAlignment="Center" Margin="0,0,14,10"/>
                             <TextBlock Grid.Row="1" Grid.Column="2" x:Name="PolicyState" Style="{StaticResource Text.Caption}"
@@ -331,7 +337,8 @@
 
                             <!-- app settings: env in Claude Code settings.json + the system-proxy flag in Codex config.toml -->
                             <Ellipse Grid.Row="2" Grid.Column="0" x:Name="SettingsDot" Width="10" Height="10" Fill="{StaticResource Brush.Idle}"
-                                     VerticalAlignment="Center" Margin="0,0,6,10" />
+                                     VerticalAlignment="Center" Margin="0,0,6,10"
+                                     AutomationProperties.Name="{Binding Text, ElementName=SettingsState}"/>
                             <TextBlock Grid.Row="2" Grid.Column="1" Text="{DynamicResource Main.Guard.Settings}"
                                        Style="{StaticResource Text.Body}" VerticalAlignment="Center" Margin="0,0,14,10"/>
                             <TextBlock Grid.Row="2" Grid.Column="2" x:Name="SettingsState" Style="{StaticResource Text.Caption}"
@@ -344,7 +351,8 @@
 
                             <!-- WSL config: startup script + distro settings.json -->
                             <Ellipse Grid.Row="3" Grid.Column="0" x:Name="WslDot" Width="10" Height="10" Fill="{StaticResource Brush.Idle}"
-                                     VerticalAlignment="Center" Margin="0,0,6,0" />
+                                     VerticalAlignment="Center" Margin="0,0,6,0"
+                                     AutomationProperties.Name="{Binding Text, ElementName=WslState}"/>
                             <TextBlock Grid.Row="3" Grid.Column="1" Text="{DynamicResource Main.Guard.Wsl}"
                                        Style="{StaticResource Text.Body}" VerticalAlignment="Center" Margin="0,0,14,0"/>
                             <TextBlock Grid.Row="3" Grid.Column="2" x:Name="WslState" Style="{StaticResource Text.Caption}"
@@ -405,7 +413,8 @@
                             <TextBlock Text="{DynamicResource Main.Button.UpdateClaude}"/>
                             <Ellipse Width="8" Height="8" Margin="7,0,0,0" VerticalAlignment="Center"
                                      Fill="{StaticResource Brush.Accent}"
-                                     Visibility="{Binding UpdateBadgeVisibility}"/>
+                                     Visibility="{Binding UpdateBadgeVisibility}"
+                                     AutomationProperties.Name="{Binding UpdateBadgeToolTip}"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="BtnStopClaude" Grid.Column="2" Content="{DynamicResource Main.Button.StopClaude}"
@@ -423,7 +432,8 @@
                             <TextBlock Text="{DynamicResource Main.Button.UpdateCodex}"/>
                             <Ellipse Width="8" Height="8" Margin="7,0,0,0" VerticalAlignment="Center"
                                      Fill="{StaticResource Brush.Codex}"
-                                     Visibility="{Binding CodexUpdateBadgeVisibility}"/>
+                                     Visibility="{Binding CodexUpdateBadgeVisibility}"
+                                     AutomationProperties.Name="{Binding CodexUpdateBadgeToolTip}"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="BtnLaunchCodex" Grid.Column="8" Content="{DynamicResource Main.Button.LaunchCodex}" Padding="12,0"
@@ -439,7 +449,8 @@
         <Border Grid.Row="2" Background="{StaticResource Brush.Band}"
                 BorderBrush="{StaticResource Brush.Hairline}" BorderThickness="0,1,0,0">
             <TextBlock Text="{Binding CheckResult}" Foreground="{Binding CheckResultBrush}"
-                       Margin="24,8,24,8" TextWrapping="Wrap"/>
+                       Margin="24,8,24,8" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite"/>
         </Border>
     </Grid>
 </Window>

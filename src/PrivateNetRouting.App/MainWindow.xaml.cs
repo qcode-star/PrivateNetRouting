@@ -90,6 +90,7 @@ public partial class MainWindow : Window
     private CodexUpdateWindow? _codexUpdateWindow;
     private DiagnosticsWindow? _diagnosticsWindow;
     private AboutWindow? _aboutWindow;
+    private ContextMenu? _helpMenu;
     private bool _appUpdateChecking;
     private bool _idleStopBusy;
     private bool _autoStartSyncing;
@@ -329,8 +330,6 @@ public partial class MainWindow : Window
     private void OnLanguageChanged()
     {
         RenderGuards();
-        RenderGuardSummary();
-        UpdateGuardAllButton();
         ApplyCardLayout(); // the toggle tooltips and the guard-all word follow the language
         UpstreamListenersLabel.Text = Loc.S(_externalUpstream ? "Main.EgressListeners" : "Main.TailscaleListeners");
         _rail.Relabel();
@@ -776,6 +775,8 @@ public partial class MainWindow : Window
 
     private void RenderGuards()
     {
+        RenderGuardSummary();
+        UpdateGuardAllButton();
         var snapshot = _lastGuards;
         if (snapshot is null)
         {
@@ -880,9 +881,6 @@ public partial class MainWindow : Window
         WslDetail.ToolTip = snapshot.Wsl.Distros.Count == 0
             ? null
             : string.Join("\n", snapshot.Wsl.Distros.Select(d => $"{d.Distro}: {d.Reason}"));
-
-        RenderGuardSummary();
-        UpdateGuardAllButton();
     }
 
     /// <summary>
@@ -2187,27 +2185,26 @@ public partial class MainWindow : Window
     private void ClearCodexWslNotice() => _viewModel.ClearCodexWslNotice();
 
     /// <summary>
-    /// The help menu of the header "?" button: diagnostics, the logs folder, about. Built on
-    /// every open, so the words follow the current language. The menu hangs on the button's
-    /// ContextMenu property — a menu held only by a local variable does not survive while open.
+    /// The help menu of the header "?" button: diagnostics, the logs folder, about. One
+    /// ContextMenu instance is reused; its items are rebuilt on every open, so the words follow
+    /// the current language and a running update check is reflected. The menu hangs on the
+    /// button's ContextMenu property — a menu held only by a local variable does not survive
+    /// while open.
     /// </summary>
     private void OnHelp(object sender, RoutedEventArgs e)
     {
-        var menu = new ContextMenu
-        {
-            PlacementTarget = HelpButton,
-            Placement = PlacementMode.Bottom,
-        };
-        menu.Items.Add(MakeHelpItem("Main.Help.Diagnostics", OnDiagnostics));
-        menu.Items.Add(MakeHelpItem("Main.Help.OpenLogs", OnOpenLogs));
-        menu.Items.Add(MakeHelpItem("Main.Help.CreateBrowserProfile", OnCreateBrowserProfile));
+        _helpMenu ??= new ContextMenu { PlacementTarget = HelpButton, Placement = PlacementMode.Bottom };
+        HelpButton.ContextMenu = _helpMenu;
+        _helpMenu.Items.Clear();
+        _helpMenu.Items.Add(MakeHelpItem("Main.Help.Diagnostics", OnDiagnostics));
+        _helpMenu.Items.Add(MakeHelpItem("Main.Help.OpenLogs", OnOpenLogs));
+        _helpMenu.Items.Add(MakeHelpItem("Main.Help.CreateBrowserProfile", OnCreateBrowserProfile));
         var checkUpdates = MakeHelpItem("Main.Help.CheckUpdates", OnCheckAppUpdates);
         checkUpdates.IsEnabled = !_appUpdateChecking; // the menu is rebuilt on every open, a running check must show
-        menu.Items.Add(checkUpdates);
-        menu.Items.Add(new Separator());
-        menu.Items.Add(MakeHelpItem("Main.Help.About", OnAbout));
-        HelpButton.ContextMenu = menu;
-        menu.IsOpen = true;
+        _helpMenu.Items.Add(checkUpdates);
+        _helpMenu.Items.Add(new Separator());
+        _helpMenu.Items.Add(MakeHelpItem("Main.Help.About", OnAbout));
+        _helpMenu.IsOpen = true;
     }
 
     /// <summary>

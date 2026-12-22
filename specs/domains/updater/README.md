@@ -21,8 +21,8 @@ activity marker fresh so idle auto-stop never kills the chain under it.
 ```csharp
 public enum UpdatePhase { Check, Chain, Download, Verify, Install, Done }
 public enum UpdateOutcome { UpToDate, Downloaded, Installed, NoChange }
-public sealed record UpdateRunResult(UpdateOutcome Outcome, Version? Installed,
-    Version? InstalledAfter, string? PackageFile, string? PackageUrl, bool Reinstall = false);
+public sealed record UpdateRunResult(UpdateOutcome Outcome, InstalledPackage? Installed,
+    InstalledPackage? InstalledAfter, string? PackageFile, string? PackageUrl, bool Reinstall = false);
 ```
 
 ## Flow

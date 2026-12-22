@@ -1,7 +1,7 @@
 <Window x:Class="PrivateNetRouting.App.AboutWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="About"
+        Title="{DynamicResource Main.About.Title}"
         Width="460" SizeToContent="Height" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{StaticResource Brush.Window}" Foreground="{StaticResource Brush.Text}"

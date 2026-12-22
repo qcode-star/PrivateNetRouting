@@ -25,8 +25,8 @@ at least one configured distro is installed.
 
 | Command state | Runner state | Action |
 |---|---|---|
-| references the runner path | marked ours | `AlreadyOurs` (the runner **file** is still compared and refreshed if stale) |
-| references the runner path | foreign file at the path | `TakeoverRunner` (replace the file, keep the command — wrapping would recurse) |
+| direct call of the runner path (`runnerPath`, `bash runnerPath`, `sh runnerPath`) | marked ours | `AlreadyOurs` (the runner **file** is still compared and refreshed if stale) |
+| direct call of the runner path | foreign file at the path | `TakeoverRunner` (replace the file, keep the command — wrapping would recurse) |
 | empty | — | `InstallRunner` |
 | something else | — | `AdoptForeignCommand` (preserved as `00-user-boot-command.sh`, runs first) |
 
@@ -36,14 +36,14 @@ byte for byte. The runner executes every executable script of the startup dir in
 failing script unless `FAIL_FAST=true`. The already-done marker is the `PNR-BOOT-RUNNER` line
 inside the runner.
 
-**Startup script** (root, at every distro start): refreshes `HTTPS_PROXY`/`HTTP_PROXY` in the
-distro user's `~/.claude/settings.json` to `http://<host>:<port>` — host = the baked external
-address (`PNR_PROXY_HOST`) or the WSL NAT default-route gateway (recomputed each start;
-5×2 s retries); `NO_PROXY` is deliberately untouched. A python3 heredoc does the JSON edit
-(only the two env keys; unparsable/non-object files are refused and left untouched; pid-suffixed
-temp + atomic replace; mode/owner preserved). It also creates `~/.claude` owned by the user and
-runs the root-owned-`~/.claude` handback (only the directory, only when owned by uid 0, never
-through a symlink, never for `root`).
+**Startup script** (root, at every distro start): refreshes every proxy env key of
+`ClaudeSettingsShape.ProxyEnvKeys` in the distro user's `~/.claude/settings.json` to
+`http://<host>:<port>` — host = the baked external address (`PNR_PROXY_HOST`) or the WSL NAT
+default-route gateway (recomputed each start; 5×2 s retries); `NO_PROXY` is deliberately
+untouched. A python3 heredoc does the JSON edit (unparsable/non-object files are refused and
+left untouched; pid-suffixed temp + atomic replace; mode/owner preserved). It also creates
+`~/.claude` owned by the user and runs the root-owned-`~/.claude` handback (only the directory,
+only when owned by uid 0, never through a symlink, never for `root`).
 
 **Codex snippet** (`wsl.proxyEnvPath`, under `/etc/profile.d/`): exports
 `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`/`NO_PROXY`/`NODE_USE_ENV_PROXY` **only** to Codex shells
@@ -54,12 +54,13 @@ shell start (fixed address or `ip route show default`); the port is baked as
 gateway form atomically when the file holds the Windows loopback form (the launcher restores it
 before every launch).
 
-**Codex config.toml** (the distro user, `~/.codex/config.toml`): the flag
-`[features] respect_system_proxy = false`, the same `[features.network_proxy]` block the Windows
-guard maintains (`enabled = true`, `allow_upstream_proxy = true`, `enable_socks5 = false`,
-`[features.network_proxy.domains]` `"*" = "allow"`) and the same privacy switches
-(`[analytics] enabled = false`, `[feedback] enabled = false`, top-level
-`check_for_update_on_startup = false`), written surgically with the shared `CodexSettingsGuard`
+**Codex config.toml** (the distro user, `~/.codex/config.toml`): the flags
+`[features] respect_system_proxy = false` and `system_proxy_fallback = false`, the same
+`[features.network_proxy]` block the Windows guard maintains (`enabled = true`,
+`allow_upstream_proxy = true`, `enable_socks5 = false`, `[features.network_proxy.domains]`
+`"*" = "allow"`) and the same privacy switches (`[analytics] enabled = false`,
+`[feedback] enabled = false`, top-level `check_for_update_on_startup = false`), written
+surgically with the shared `CodexSettingsGuard`
 editor and the `pnr-bak` backup helper. The flag off keeps the Linux core on
 reqwest's default proxy behavior, so it reads the env the snippet exported; `true` would resolve
 the system proxy first and, with the system proxy off, disable env routing. The network block
@@ -71,7 +72,7 @@ a missing file is created with the flag, the block and the privacy switches.
 
 **Per-distro sync/status**: a distro reads `On` only when every enabled check matches —
 script port/host == expected, `settings.json` proxy env fully in sync, Codex env file with the
-expected port/host/NO_PROXY, the Codex `config.toml` flag off, network-proxy block present and
+expected port/host/NO_PROXY, the Codex `config.toml` flags off, network-proxy block present and
 privacy switches off, and `keysOk` (settings `NO_PROXY`, script `USER_NAME` == the configured user, boot wiring
 `AlreadyOurs`, zero privacy/attribution drift). An unknown gateway -> `Partial`. Sync skips
 not-installed/not-running distros with a reason and isolates per-distro failures.
@@ -93,13 +94,15 @@ not-installed/not-running distros with a reason and isolates per-distro failures
 
 - Every WSL-bound text is LF-normalized at the boundary (`NormalizeLf`) — a CRLF checkout can
   never break a distro script.
-- Temp files inside the distro carry a pid suffix (a concurrent sync and boot pass cannot tear
-  each other's writes).
+- Temp files inside the distro have unique names (pid-suffixed for the boot script's settings
+  write, `mktemp` files for the sync scripts) and are removed on exit (a concurrent sync and boot
+  pass cannot tear each other's writes).
 - The boot pass always ensures the runner file itself, even in the `AlreadyOurs` case.
 - Ordinary distro shells never see the proxy env (only Codex's do).
-- The distro `config.toml` carries `respect_system_proxy = false` together with the network
-  block and the privacy switches: the env exported by the snippet is the transport, and the
-  distro has no system proxy to fall back to.
+- The distro `config.toml` carries `respect_system_proxy = false` and
+  `system_proxy_fallback = false` together with the network block and the privacy switches: the
+  env exported by the snippet is the transport, and the distro has no system proxy to fall back
+  to.
 - The two halves are independent switches: `wsl.syncClaude` owns the boot runner/startup
   script/settings.json, `wsl.syncCodex` owns the profile.d snippet/config.toml/.env. In a
   two-profile setup each profile enables only its app's half, so the profiles never write the

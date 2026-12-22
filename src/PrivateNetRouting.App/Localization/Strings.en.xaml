@@ -306,6 +306,7 @@
     <s:String x:Key="Update.Url.Label">Package address (.msix)</s:String>
     <s:String x:Key="Update.Button.Stop">Stop</s:String>
     <s:String x:Key="Update.Button.OpenLog">Open log</s:String>
+    <s:String x:Key="Update.Log.Missing">The log file has not been created yet.</s:String>
     <s:String x:Key="Update.Button.Close">Close</s:String>
     <s:String x:Key="Update.Button.Retry">Retry</s:String>
     <s:String x:Key="Update.Button.LaunchClaude">Launch Claude</s:String>

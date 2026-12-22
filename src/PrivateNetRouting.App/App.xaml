@@ -402,6 +402,7 @@
         <Style x:Key="ComboToggle" TargetType="ToggleButton">
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Focusable" Value="False"/>
+            <Setter Property="IsTabStop" Value="False"/>
             <Setter Property="ClickMode" Value="Press"/>
             <Setter Property="OverridesDefaultStyle" Value="True"/>
             <Setter Property="Template">
@@ -443,6 +444,10 @@
                         <Grid>
                             <ToggleButton x:Name="Toggle" Style="{StaticResource ComboToggle}"
                                           IsChecked="{Binding IsDropDownOpen, Mode=TwoWay,
+                                                      RelativeSource={RelativeSource TemplatedParent}}"
+                                          AutomationProperties.Name="{Binding (AutomationProperties.Name),
+                                                      RelativeSource={RelativeSource TemplatedParent}}"
+                                          AutomationProperties.ItemStatus="{Binding IsDropDownOpen,
                                                       RelativeSource={RelativeSource TemplatedParent}}"/>
                             <ContentPresenter Margin="12,0,32,0" VerticalAlignment="Center" IsHitTestVisible="False"
                                               Content="{TemplateBinding SelectionBoxItem}"

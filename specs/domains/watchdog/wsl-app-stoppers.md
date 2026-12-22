@@ -43,8 +43,9 @@ the window — [App stop](../launchers/app-stop.md)).
 ## Invariants
 
 - Only already running, configured distros are touched; nothing is booted or shut down.
-- Every in-distro script is LF-normalized at the boundary and ends with the `PNR=ok` completion
-  marker (wsl.exe exit codes hide bash failures).
+- Every in-distro script is LF-normalized at the boundary; the stopper's script ends with
+  `REMAIN=n` and `STATE=none|stopped|stuck` (a missing `STATE=` line parses as `Stuck`, because
+  wsl.exe exit codes hide bash failures).
 - Claude daemons are stopped through their own binary's RPC first; signals are the escalation.
 - A process counts as Codex only with BOTH the `CODEX_HOME` environment and the `app-server`
   command-line signature.

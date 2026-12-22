@@ -172,7 +172,7 @@ public sealed class GuardService(
                 sysProxyStatus = sysProxyStatus with
                 {
                     Managed = false,
-                    Detail = "guard.manageSystemProxy=false - not managed by this profile",
+                    Detail = GuardText.NotManagedDetail(GuardText.SystemProxyKey),
                 };
             }
         }
@@ -297,7 +297,7 @@ public sealed class GuardService(
                 policyStatus = policyStatus with
                 {
                     Managed = false,
-                    Detail = "guard.managePolicy=false - not managed by this profile",
+                    Detail = GuardText.NotManagedDetail(GuardText.PolicyKey),
                 };
             }
         }
@@ -478,7 +478,7 @@ public sealed class GuardService(
         if (!config.Guard.ManagePolicy)
         {
             throw new InvalidOperationException(
-                "guard.managePolicy=false - this profile does not manage the machine-wide managed policy");
+                GuardText.PolicyNotManagedError);
         }
 
         var command = enable ? GuardElevatedCommands.PolicyOn : GuardElevatedCommands.PolicyOff;
@@ -743,7 +743,7 @@ public sealed class GuardService(
             if (!config.Guard.ManageSystemProxy)
             {
                 throw new InvalidOperationException(
-                    "guard.manageSystemProxy=false - this profile does not manage the per-user system proxy");
+                    GuardText.SystemProxyNotManagedError);
             }
 
             if (enable)

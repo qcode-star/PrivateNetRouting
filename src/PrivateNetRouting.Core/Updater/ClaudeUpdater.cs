@@ -209,24 +209,8 @@ public sealed class ClaudeUpdater(
     }
 
     /// <summary>Step "Chain": live CONNECT roundtrip; on failure an idempotent bring-up (UAC possible).</summary>
-    public async Task EnsureChainAsync(IProgress<ChainStep>? chainProgress, IProgress<UpdateProgress>? progress, CancellationToken ct)
-    {
-        if (await healthCheck(ct))
-        {
-            log.Info("updater: chain is alive");
-            progress?.Report(new UpdateProgress(UpdatePhase.Chain, 0, 0, "chain is alive"));
-            return;
-        }
-
-        progress?.Report(new UpdateProgress(UpdatePhase.Chain, 0, 0, "raising the chain"));
-        await chain.EnsureRunningAsync(chainProgress, ct);
-        if (!await healthCheck(ct))
-        {
-            throw new ChainException("health", new IOException("chain is up but the CONNECT roundtrip still fails"));
-        }
-
-        progress?.Report(new UpdateProgress(UpdatePhase.Chain, 0, 0, "chain is alive"));
-    }
+    public Task EnsureChainAsync(IProgress<ChainStep>? chainProgress, IProgress<UpdateProgress>? progress, CancellationToken ct) =>
+        UpdaterChain.EnsureAsync(healthCheck, chain, chainProgress, progress, log, "updater", ct);
 
     /// <summary>Step "Download": size, disk space, chunked download; returns the path to the package.</summary>
     public async Task<string> DownloadAsync(string url, IProgress<UpdateProgress>? progress, CancellationToken ct)

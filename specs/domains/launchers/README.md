@@ -21,7 +21,7 @@ either app on Windows and in WSL ([App stop](app-stop.md)).
 public sealed record LauncherOptions(bool CheckOnly, bool RestartRunning = false,
                                      ChainRaisedLinks? RaisedLinks = null);
 
-public enum LaunchOutcome { Launched, CheckOnly, RestartedExisting, Reported }
+public enum LaunchOutcome { Launched, CheckOnly }
 
 public sealed record LaunchResult(LaunchOutcome Outcome, bool ChainRaised,
                                   TimeSpan Elapsed, bool RestartedExisting = false);
@@ -48,9 +48,9 @@ LaunchAsync(options, progress, ct)
   2. CheckOnly? -> LaunchOutcome.CheckOnly
   3. WarnIfPolicyMissing()   (HKLM egressProxyUrl read: match=Info, else Warn; never blocks)
   4. running copy?
-       RestartRunning && WithoutProxy -> graceful close + tree-kill survivors -> RestartedExisting
+       RestartRunning && WithoutProxy -> graceful close + tree-kill survivors (RestartedExisting=true)
        otherwise (incl. Proxied)      -> Report only (Info/Warn to the log)
-  5. start with --proxy-server=<AppProxyEndpoint.Url> --proxy-bypass-list=<bypass>
+  5. start with --proxy-server=<AppProxyEndpoint.Url> --proxy-bypass-list=<bypass> -> Launched
 ```
 
 The bypass base entries are fixed in code: `<local>`, `localhost`, `127.0.0.1`, `[::1]`, the

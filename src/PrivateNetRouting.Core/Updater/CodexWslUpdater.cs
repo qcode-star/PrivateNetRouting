@@ -297,7 +297,8 @@ public sealed class CodexWslUpdater(
             return new CodexWslUpdateResult(before.WindowsVersion, before.Distros, before.Distros);
         }
 
-        await EnsureChainAsync(chainProgress, progress, ct).ConfigureAwait(false);
+        await UpdaterChain.EnsureAsync(healthCheck, chain, chainProgress, progress, log, "codex-wsl", ct)
+            .ConfigureAwait(false);
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(Math.Max(1, config.Codex.Wsl.TimeoutSeconds)));
@@ -377,29 +378,6 @@ public sealed class CodexWslUpdater(
             throw new IOException(
                 $"the WSL runtime update did not finish within {config.Codex.Wsl.TimeoutSeconds} s");
         }
-    }
-
-    /// <summary>Step "Chain": a live CONNECT roundtrip; on failure an idempotent bring-up (UAC possible).</summary>
-    private async Task EnsureChainAsync(
-        IProgress<ChainStep>? chainProgress,
-        IProgress<UpdateProgress>? progress,
-        CancellationToken ct)
-    {
-        if (await healthCheck(ct).ConfigureAwait(false))
-        {
-            log.Info("codex-wsl: chain is alive");
-            progress?.Report(new UpdateProgress(UpdatePhase.Chain, 0, 0, "chain is alive"));
-            return;
-        }
-
-        progress?.Report(new UpdateProgress(UpdatePhase.Chain, 0, 0, "raising the chain"));
-        await chain.EnsureRunningAsync(chainProgress, ct).ConfigureAwait(false);
-        if (!await healthCheck(ct).ConfigureAwait(false))
-        {
-            throw new ChainException("health", new IOException("chain is up but the CONNECT roundtrip still fails"));
-        }
-
-        progress?.Report(new UpdateProgress(UpdatePhase.Chain, 0, 0, "chain is alive"));
     }
 
     // --- versions in the distro ---

@@ -1,7 +1,7 @@
 <Window x:Class="PrivateNetRouting.App.DiagnosticsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Diagnostics"
+        Title="{DynamicResource Diag.Title}"
         Width="780" Height="620" MinWidth="620" MinHeight="420"
         WindowStartupLocation="CenterOwner" ResizeMode="CanResize" ShowInTaskbar="False"
         Background="{StaticResource Brush.Window}" Foreground="{StaticResource Brush.Text}"
@@ -24,7 +24,8 @@
                        Margin="0,0,12,0" TextTrimming="CharacterEllipsis"/>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock x:Name="StatusText" Style="{StaticResource Text.Caption}" VerticalAlignment="Center"
-                           Margin="0,0,12,0" TextTrimming="CharacterEllipsis" MaxWidth="280"/>
+                           Margin="0,0,12,0" TextTrimming="CharacterEllipsis" MaxWidth="280"
+                           AutomationProperties.LiveSetting="Polite"/>
                 <Button x:Name="BtnRefresh" MinWidth="110" Click="OnRefresh"/>
                 <Button x:Name="BtnOpenLogs" MinWidth="140" Margin="8,0,0,0" Style="{StaticResource GhostButton}"
                         Click="OnOpenLogs"/>

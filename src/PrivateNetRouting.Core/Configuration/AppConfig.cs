@@ -350,17 +350,19 @@ public sealed class CodexConfig
     public string ProcessName { get; set; } = "ChatGPT";
 
     /// <summary>
-    /// config.toml of Codex (desktop and CLI) — the settings sync keeps two flags of its
-    /// `[features]` table there, `respect_system_proxy = false` and `system_proxy_fallback =
-    /// false` (the .env proxy env is the transport); surgical edits, .pnr-bak-* backups.
+    /// config.toml of Codex (desktop and CLI): the settings sync keeps the `[features]` proxy
+    /// flags off (`respect_system_proxy = false`, `system_proxy_fallback = false` — the .env proxy
+    /// env is the transport), the `[features.network_proxy]` block and the privacy switches;
+    /// surgical edits, .pnr-bak-* backups.
     /// </summary>
     public string SettingsPath { get; set; } = @"%USERPROFILE%\.codex\config.toml";
 
     /// <summary>
     /// The system requirements file of Codex (machine-wide, administrator-written): the managed
-    /// policy layer keeps `[features] in_app_updates = false`, `[feedback] enabled = false` and
-    /// `check_for_update_on_startup = false` there. The file is pinned to the system location by
-    /// the elevated helper, like the hosts file; foreign keys survive.
+    /// policy layer keeps `[features] in_app_updates = false` and `daemon_updates = false`,
+    /// `[feedback] enabled = false` and `check_for_update_on_startup = false` there. The file is
+    /// pinned to the system location by the elevated helper, like the hosts file; foreign keys
+    /// survive.
     /// </summary>
     public string RequirementsPath { get; set; } = @"%ProgramData%\OpenAI\Codex\requirements.toml";
 
@@ -609,7 +611,7 @@ public sealed class WslConfig
 
     /// <summary>
     /// Startup script inside the distro (the same path in all of them): refreshes the proxy
-    /// address (the WSL NAT gateway) and the Codex env when the distro starts.
+    /// address (the WSL NAT gateway) in the Claude settings when the distro starts.
     /// </summary>
     public string StartupScriptPath { get; set; } = "/etc/wsl.d/startup/10-claude-proxy.sh";
 

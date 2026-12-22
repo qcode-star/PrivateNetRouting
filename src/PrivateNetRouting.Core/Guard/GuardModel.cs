@@ -8,7 +8,7 @@ public enum GuardKind
     /// <summary>Managed policy: Claude egressProxyUrl + disableWslSessions=0 + disableAutoUpdates=1, and the machine-wide Codex requirements file.</summary>
     EgressPolicy,
 
-    /// <summary>env (HTTPS_PROXY/HTTP_PROXY/NO_PROXY) in settings.json of Claude Code, Windows.</summary>
+    /// <summary>The env proxy keys, NO_PROXY, privacy switches and attribution keys in settings.json of Claude Code, Windows.</summary>
     ClaudeSettings,
 
     /// <summary>The flags `[features] respect_system_proxy` / `system_proxy_fallback` in config.toml of Codex (desktop and CLI).</summary>
@@ -27,6 +27,22 @@ public enum GuardState
     Off,
     Partial,
     Unknown,
+}
+
+/// <summary>Shared guard status/error wording for the profile-owned machine-wide switches.</summary>
+internal static class GuardText
+{
+    public const string PolicyKey = "guard.managePolicy";
+
+    public const string SystemProxyKey = "guard.manageSystemProxy";
+
+    public const string PolicyNotManagedError =
+        PolicyKey + "=false - this profile does not manage the machine-wide managed policy";
+
+    public const string SystemProxyNotManagedError =
+        SystemProxyKey + "=false - this profile does not manage the per-user system proxy";
+
+    public static string NotManagedDetail(string key) => $"{key}=false - not managed by this profile";
 }
 
 /// <summary>

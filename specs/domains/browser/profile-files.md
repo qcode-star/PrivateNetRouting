@@ -42,9 +42,10 @@ else rides the command line (the family's command-line proxy switch still works;
 switch is gone from current builds).
 
 **Command lines** (`BrowserProfileCommandLine.Build`):
-- Firefox: `-profile <dir> --new-instance [-private-window] [--url …]` (proxy in `user.js`).
+- Firefox: `-profile <dir> --new-instance [-private-window] [<url>]` (proxy in `user.js`).
 - Chromium: `--proxy-server=<url> --proxy-bypass-list=<list> --user-data-dir=<dir>
-  --no-first-run --no-default-browser-check --restore-last-session [--incognito] [--url …]`.
+  --no-first-run --no-default-browser-check --restore-last-session [--incognito] [<url>]`.
+- The optional URL is a single positional argument at the end of the command line, not a flag.
 - Quoting follows `CommandLineToArgvW` rules (backslash-before-quote doubling).
 
 **Service** (`BrowserProfileService.Create`): writes the family files + `.pnr-profile` marker,

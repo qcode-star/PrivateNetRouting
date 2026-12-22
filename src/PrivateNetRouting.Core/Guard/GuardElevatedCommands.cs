@@ -80,7 +80,8 @@ public static class GuardElevatedCommands
     /// <summary>
     /// Three layers of the ban: the hosts block is rebuilt from the union of the app lists,
     /// the NRPT rule and the firewall group are removed and re-created (idempotent), the DNS cache is
-    /// flushed; after applying, every probe name must not resolve.
+    /// flushed. After applying, the live probes are a diagnostic: a probe that still resolves or
+    /// gets no resolver answer is logged as a warning, while the applied layers stay in place.
     /// </summary>
     internal static string ApplyBanLayers(AppConfig config, FileLog log, IBanSystemOps ops, bool enable)
     {
@@ -216,8 +217,7 @@ public static class GuardElevatedCommands
         if (!config.Guard.ManagePolicy)
         {
             // defense in depth: the explicit policy commands never touch a value another profile owns
-            throw new InvalidOperationException(
-                "guard.managePolicy=false - this profile does not manage the machine-wide managed policy");
+            throw new InvalidOperationException(GuardText.PolicyNotManagedError);
         }
 
         var parts = new List<string>();
