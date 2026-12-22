@@ -548,6 +548,9 @@ public partial class MainWindow : Window
                 return;
             }
 
+            // the last snapshot no longer says anything: the rail must not stay drawn green
+            _lastChainState = null;
+            _rail.Reset(RailStage.Unknown);
             _viewModel.SetChainStateError(ex.Message);
         }
     }
