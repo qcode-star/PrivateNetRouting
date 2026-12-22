@@ -184,12 +184,19 @@ public sealed class CodexWslUpdater(
     IChainSupervisor chain,
     Func<CancellationToken, Task<bool>> healthCheck,
     FileLog log,
-    TimeSpan? manifestTimeout = null)
+    TimeSpan? manifestTimeout = null,
+    TimeSpan? probeTimeout = null)
 {
     /// <summary>The release manifest is small; a slow one is a failure, not a download to wait out.</summary>
     private static readonly TimeSpan DefaultManifestTimeout = TimeSpan.FromSeconds(30);
 
     private readonly TimeSpan _manifestTimeout = manifestTimeout ?? DefaultManifestTimeout;
+
+    /// <summary>A read-only question to WSL (the distro list, a runtime version): a hung distro
+    /// must not hold the check, and with it the whole update window.</summary>
+    private static readonly TimeSpan DefaultProbeTimeout = TimeSpan.FromSeconds(30);
+
+    private readonly TimeSpan _probeTimeout = probeTimeout ?? DefaultProbeTimeout;
 
     /// <summary>The archive entries the distro runtime consists of (the app's layout).</summary>
     private static readonly string[] NeededEntries =
@@ -386,12 +393,29 @@ public sealed class CodexWslUpdater(
     {
         try
         {
-            var running = await WslDistroListing.ListAsync(wsl, "--running", ct).ConfigureAwait(false);
+            var running = await ProbeAsync(
+                token => WslDistroListing.ListAsync(wsl, "--running", token), "wsl --list", ct).ConfigureAwait(false);
             return running.ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception)
         {
             throw new IOException($"WSL is not available: {ex.Message}");
+        }
+    }
+
+    /// <summary>Bounds one question to WSL: the timeout is an <see cref="IOException"/>, the
+    /// caller's own cancellation stays a cancellation.</summary>
+    private async Task<T> ProbeAsync<T>(Func<CancellationToken, Task<T>> probe, string asked, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(_probeTimeout);
+        try
+        {
+            return await probe(timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new IOException($"{asked} did not answer within {_probeTimeout.TotalSeconds:0.#} s");
         }
     }
 
@@ -407,8 +431,11 @@ public sealed class CodexWslUpdater(
             fi
             "$runtime" --version
             """);
-        var output = await wsl.RunAsync(
-            ["-d", distro.Name, "-u", distro.User, "--", "bash", "-s"], script, Encoding.UTF8, ct).ConfigureAwait(false);
+        var output = await ProbeAsync(
+            token => wsl.RunAsync(
+                ["-d", distro.Name, "-u", distro.User, "--", "bash", "-s"], script, Encoding.UTF8, token),
+            $"the distro {distro.Name}",
+            ct).ConfigureAwait(false);
         return output.Contains("PNR-NOCODEX", StringComparison.Ordinal) ? null : ParseVersion(output);
     }
 

@@ -25,7 +25,9 @@ version is a different numbering); the distro side is
 `$HOME/<codex.wsl.runtimeRoot>/current/codex --version` for every configured distro from
 `wsl.distros` that is **running** (`wsl --list --running --quiet`). A stopped distro is reported
 as such and never started just for a check; a running distro without the runtime is a stale one
-(the install is the update). A probe failure carries its reason in the distro status.
+(the install is the update). A probe failure carries its reason in the distro status. Each
+question to WSL (the listing, a runtime version) has 30 s: a hung distro fails its own probe, a
+hung listing fails the check, and a cancellation by the caller stays a cancellation.
 
 **Update** (`UpdateAsync`): check -> the chain is raised when the proxy is down (the same live
 CONNECT roundtrip and idempotent bring-up as the Claude updater; UAC only in the tailscale

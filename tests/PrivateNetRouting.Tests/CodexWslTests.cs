@@ -326,7 +326,59 @@ public class CodexWslTests : IDisposable
         Assert.Contains("not installed", status.Detail);
     }
 
+    [Fact]
+    public async Task AHungDistroFailsItsProbeAndLeavesTheOthers()
+    {
+        var config = CreateConfig();
+        config.Wsl.Distros.Add(new WslDistroConfig { Name = "other", User = "test" });
+        var wsl = new FakeWsl { Running = "debian-12\nother\n", HungDistro = "other" };
+        var updater = CreateProbingUpdater(config, wsl, TimeSpan.FromMilliseconds(200));
+
+        var status = await updater.CheckAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+
+        var hung = status.Distros.Single(d => d.Distro == "other");
+        Assert.Null(hung.Version);
+        Assert.Contains("did not answer", hung.Detail);
+        Assert.Equal("0.171.0", status.Distros.Single(d => d.Distro == "debian-12").Version);
+    }
+
+    [Fact]
+    public async Task AHungDistroListingFailsTheCheck()
+    {
+        var updater = CreateProbingUpdater(CreateConfig(), new FakeWsl { HungList = true }, TimeSpan.FromMilliseconds(200));
+
+        var error = await Assert.ThrowsAsync<IOException>(
+            () => updater.CheckAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10)));
+
+        Assert.Contains("did not answer", error.Message);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CancellingAHungProbeIsNotReportedAsATimeout(bool hungList)
+    {
+        var wsl = new FakeWsl { HungList = hungList, HungDistro = hungList ? null : "debian-12" };
+        var updater = CreateProbingUpdater(CreateConfig(), wsl, TimeSpan.FromSeconds(30));
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => updater.CheckAsync(cts.Token).WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
     // --- helpers ---
+
+    private CodexWslUpdater CreateProbingUpdater(AppConfig config, FakeWsl wsl, TimeSpan probeTimeout) =>
+        new(
+            config,
+            new FakeAppxSource { Installed = Package() },
+            new FakeWindowsCli("0.177.1"),
+            wsl,
+            new HttpClient(new ReleaseHandler([], "0.177.1", Target)),
+            new FakeChain(),
+            _ => Task.FromResult(true),
+            _log,
+            probeTimeout: probeTimeout);
 
     private CodexWslUpdater CreateUpdater(
         HttpClient http,
@@ -433,6 +485,12 @@ public class CodexWslTests : IDisposable
 
         public List<string> InstallScripts { get; } = [];
 
+        /// <summary>`wsl --list` never answers (until the caller gives up).</summary>
+        public bool HungList { get; set; }
+
+        /// <summary>Every script of this distro never answers (until the caller gives up).</summary>
+        public string? HungDistro { get; set; }
+
         private bool _installed;
 
         public Task<string> RunAsync(
@@ -441,7 +499,13 @@ public class CodexWslTests : IDisposable
             Encoding outputEncoding,
             CancellationToken ct)
         {
-            if (arguments.Count > 0 && arguments[0] == "--list")
+            var isList = arguments.Count > 0 && arguments[0] == "--list";
+            if (isList ? HungList : HungDistro is not null && arguments.Contains(HungDistro))
+            {
+                return HangAsync(ct);
+            }
+
+            if (isList)
             {
                 return Task.FromResult(Running);
             }
@@ -467,6 +531,12 @@ public class CodexWslTests : IDisposable
             }
 
             return Task.FromResult("PNR-OK codex-cli 0.177.1\n");
+        }
+
+        private static async Task<string> HangAsync(CancellationToken ct)
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            return "";
         }
     }
 
