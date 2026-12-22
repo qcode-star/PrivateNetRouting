@@ -33,6 +33,7 @@ public partial class UpdateWindow : Window
     private static readonly string[] StepOrder = ["Check", "Chain", "Download", "Install"];
 
     private readonly ProxyRuntime _runtime;
+    private readonly Func<LaunchSlot?> _tryStartLaunch; // the main window's operation interlock
     private readonly string _logPath;
     private readonly StepRailRow[] _rows;
     private readonly ChainStepStatus[] _states;
@@ -59,7 +60,7 @@ public partial class UpdateWindow : Window
     private DateTimeOffset _detailRefreshAt;
     private bool _stallWarned;
 
-    public UpdateWindow(ProxyRuntime runtime)
+    public UpdateWindow(ProxyRuntime runtime, Func<LaunchSlot?> tryStartLaunch)
     {
         InitializeComponent();
         Icon = AppIcons.WindowIcon;
@@ -68,6 +69,7 @@ public partial class UpdateWindow : Window
         // countdown); the cap keeps a short screen from growing the window off the work area
         MaxHeight = SystemParameters.WorkArea.Height;
         _runtime = runtime;
+        _tryStartLaunch = tryStartLaunch;
         _logPath = runtime.Updater.Log.FilePath;
         _text = new DetailHintState(DetailText, HintText);
         _userSteps = new ChainUserSteps(
@@ -591,6 +593,16 @@ public partial class UpdateWindow : Window
 
     private async Task LaunchAsync()
     {
+        using var slot = _tryStartLaunch();
+        if (slot is null)
+        {
+            SetHintKey("Main.Launch.BusyRetry");
+            return;
+        }
+
+        // closing the window and the main window's "Stop" both cancel
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(
+            _cts?.Token ?? CancellationToken.None, slot.Cancelled);
         BtnLaunch.IsEnabled = false;
         var raised = new ChainRaisedLinks(); // a cancelled launch stops only what it started itself
         try
@@ -599,7 +611,7 @@ public partial class UpdateWindow : Window
             // (single instance): the same offer as in the main window.
             var running = await Task.Run(() => _runtime.Launcher.InspectRunning());
             var confirmed = LaunchPrompts.ConfirmRestart(this, running, "App.Name.Claude");
-            _cts?.Token.ThrowIfCancellationRequested(); // cancelled while the question was open
+            cancel.Token.ThrowIfCancellationRequested(); // cancelled while the question was open
             if (!confirmed)
             {
                 _runtime.Launcher.NoteRestartDeclined();
@@ -610,7 +622,7 @@ public partial class UpdateWindow : Window
             // the launcher itself will check/bring up the chain and pass the proxy flags;
             // closing the window cancels the bring-up
             await _runtime.Launcher.LaunchAsync(
-                LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised }, new Progress<ChainStep>(OnLaunchStep), _cts?.Token ?? CancellationToken.None);
+                LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised }, new Progress<ChainStep>(OnLaunchStep), cancel.Token);
             SetHintKey("Update.Launch.Done");
         }
         catch (OperationCanceledException)

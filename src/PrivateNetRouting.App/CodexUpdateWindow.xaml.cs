@@ -31,6 +31,7 @@ public partial class CodexUpdateWindow : Window
     private static readonly string[] StepOrder = ["Check", "Download", "Install"];
 
     private readonly ProxyRuntime _runtime;
+    private readonly Func<LaunchSlot?> _tryStartLaunch; // the main window's operation interlock
     private readonly ChainUserSteps _userSteps; // the WSL update and "Launch Codex" may raise the chain
     private readonly string _logPath;
     private readonly StepRailRow[] _rows;
@@ -51,7 +52,7 @@ public partial class CodexUpdateWindow : Window
     private bool _wslRunning;
     private DateTimeOffset _detailRefreshAt;
 
-    public CodexUpdateWindow(ProxyRuntime runtime)
+    public CodexUpdateWindow(ProxyRuntime runtime, Func<LaunchSlot?> tryStartLaunch)
     {
         InitializeComponent();
         Icon = AppIcons.WindowIcon;
@@ -59,6 +60,7 @@ public partial class CodexUpdateWindow : Window
         // the height belongs to the content; the cap keeps a short screen from growing the window off the work area
         MaxHeight = SystemParameters.WorkArea.Height;
         _runtime = runtime;
+        _tryStartLaunch = tryStartLaunch;
         _logPath = runtime.CodexUpdater.Log.FilePath;
         _text = new DetailHintState(DetailText, HintText);
         _userSteps = new ChainUserSteps(
@@ -556,6 +558,16 @@ public partial class CodexUpdateWindow : Window
 
     private async Task LaunchAsync()
     {
+        using var slot = _tryStartLaunch();
+        if (slot is null)
+        {
+            SetHintKey("Main.Launch.BusyRetry");
+            return;
+        }
+
+        // closing the window and the main window's "Stop" both cancel
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(
+            _cts?.Token ?? CancellationToken.None, slot.Cancelled);
         BtnLaunch.IsEnabled = false;
         var raised = new ChainRaisedLinks(); // a cancelled launch stops only what it started itself
         try
@@ -564,7 +576,7 @@ public partial class CodexUpdateWindow : Window
             // offered a restart (its flags never reach a running single-instance app otherwise)
             var running = await Task.Run(() => _runtime.CodexLauncher.InspectRunning());
             var confirmed = LaunchPrompts.ConfirmRestart(this, running, "App.Name.Codex");
-            _cts?.Token.ThrowIfCancellationRequested(); // cancelled while the question was open
+            cancel.Token.ThrowIfCancellationRequested(); // cancelled while the question was open
             if (!confirmed)
             {
                 _runtime.CodexLauncher.NoteRestartDeclined();
@@ -575,7 +587,7 @@ public partial class CodexUpdateWindow : Window
             // the launcher itself will check/bring up the chain and pass the proxy flags and env;
             // closing the window cancels the bring-up
             await _runtime.CodexLauncher.LaunchAsync(
-                LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised }, new Progress<ChainStep>(OnChainStep), _cts?.Token ?? CancellationToken.None);
+                LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised }, new Progress<ChainStep>(OnChainStep), cancel.Token);
             SetHintKey("CodexUpdate.Launch.Done");
         }
         catch (OperationCanceledException)

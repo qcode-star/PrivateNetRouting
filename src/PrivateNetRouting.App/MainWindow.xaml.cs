@@ -1329,6 +1329,33 @@ public partial class MainWindow : Window
             _codexUpdateWindow?.CancelAndWaitAsync() ?? Task.CompletedTask);
     }
 
+    /// <summary>
+    /// The launch button of an update window: the same interlock as the main window's own launch.
+    /// Null — a chain operation, a launch or a manual stop is running (or the application exits).
+    /// </summary>
+    private LaunchSlot? TryStartWindowLaunch()
+    {
+        if (_exiting || _chainBusy || _launchBusy || _stopBusy)
+        {
+            return null;
+        }
+
+        _launchBusy = true;
+        _viewModel.SetLaunchBusy(true);
+        var cts = StartOperationSlot();
+        return new LaunchSlot(cts.Token, async () =>
+        {
+            EndOperationSlot();
+            cts.Dispose();
+            _launchBusy = false;
+            _viewModel.SetLaunchBusy(false);
+            EndOperation();
+            await WaitForIdleStopAutoStartAsync(); // the raise re-arms the stopper — show it right away
+            await RefreshChainAsync();
+            await RefreshIdleStopAsync();
+        });
+    }
+
     private CancellationTokenSource StartOperationSlot()
     {
         var cts = new CancellationTokenSource();
@@ -2134,7 +2161,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        _updateWindow = new UpdateWindow(_runtime) { Owner = this };
+        _updateWindow = new UpdateWindow(_runtime, TryStartWindowLaunch) { Owner = this };
         _updateWindow.VersionStateResolved += OnVersionStateResolved;
         _updateWindow.Closed += (_, _) =>
         {
@@ -2177,7 +2204,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        _codexUpdateWindow = new CodexUpdateWindow(_runtime) { Owner = this };
+        _codexUpdateWindow = new CodexUpdateWindow(_runtime, TryStartWindowLaunch) { Owner = this };
         _codexUpdateWindow.VersionStateResolved += OnCodexVersionStateResolved;
         _codexUpdateWindow.WslUpdated += ClearCodexWslNotice;
         _codexUpdateWindow.Closed += (_, _) =>
