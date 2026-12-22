@@ -21,10 +21,11 @@ space/quote) and compare with our URL (case-insensitive):
 | Condition | `RunningAppState` |
 |---|---|
 | no matching processes | `NotRunning` |
-| some copy carries our proxy URL and none carries another | `Proxied` |
-| any copy carries another URL, or no copy carries the flag | `WithoutProxy` (+ first foreign URL) |
+| some copy carries our proxy URL | `Proxied` |
+| copies found, none carries our proxy URL | `WithoutProxy` (+ first foreign URL, when one is seen) |
 
-A copy without the flag (a helper child of a flagged parent) does not count either way.
+One process with our URL decides: the apps are single-instance, so the rest of the family (helper
+children without the flag, a leftover with another URL) does not change the verdict.
 
 A scan failure logs Warn and reports `NotRunning`.
 

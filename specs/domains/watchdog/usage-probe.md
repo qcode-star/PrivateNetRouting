@@ -14,7 +14,8 @@ proxy, connections to the chain egress listener, and the activity marker's fresh
 `GetInUseReason(idleWindow)` checks in order, first hit wins:
 
 1. **Processes** — only the profile's enabled apps: when `claude.enabled`, the
-   `FindByNameContains("claude")` count; when `codex.enabled`, processes matching
+   `FindByNameContains("claude")` count — by name alone, on purpose: the Claude Code CLI on Windows
+   is a `claude.exe` too and uses the same proxy; when `codex.enabled`, processes matching
    `codex.processName` filtered by the Codex install-folder command-line marker (a foreign app
    sharing the process-name spelling is not counted; an empty marker falls back to the name).
    Any > 0 -> busy with that reason. A disabled app's processes belong to the other profile's
@@ -44,7 +45,9 @@ Connection counting is listener-side only (`LocalEndPoint.Port`, Established sta
 - Priority order is fixed: processes > proxy connections > egress connections > marker.
 - A marker stamped in the future beyond the tolerance window proves nothing.
 - The marker signal is absent (not "idle") in shapes where no local proxy runs.
-- A foreign process that merely shares a name spelling never keeps the chain alive.
+- A foreign process that merely shares the Codex name spelling never keeps the chain alive. Any
+  process with `claude` in its name does: an extra live chain is cheaper than one stopped under a
+  working CLI.
 - An app disabled in the config is not counted: two profiles run side by side, and one app must
   not keep the other profile's chain alive ([Profiles](../configuration/profiles.md)).
 

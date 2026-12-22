@@ -88,8 +88,10 @@ See [Host <-> Core](../contracts/host-core.md).
 
 ## Anti-Patterns
 
-- **A Core module news up a system implementation** (e.g. `new WmiProcessFinder()`) instead of
-  taking the interface — untestable and hides the privilege requirement.
+- **A Core module news up a system implementation** (e.g. `new WmiProcessFinder()`) with no way to
+  pass another — untestable and hides the privilege requirement. An optional constructor parameter
+  that defaults to a config-free implementation is fine
+  ([System boundary](../contracts/system-boundary.md)).
 - **A host reads or writes config sections directly** outside `AppConfigStore` — the surgical
   patch contract and the restart semantics would be bypassed.
 - **Blocking `.Result`/`.Wait()` on Core async work from the UI thread** — deadlock by design;

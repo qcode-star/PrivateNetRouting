@@ -51,8 +51,11 @@ exclusive-open attempt behind every lock file; only a sharing violation means "h
 ## Initialization
 
 `ProxyRuntime.FromConfig` constructs every implementation above with its config-derived
-parameters and injects them into the modules; the hosts never build a system implementation
-directly. The elevated helpers (`ElevatedChainCommands`, `GuardElevatedCommands`) run in their
+parameters and injects them into the modules. A module may default an optional constructor
+parameter to the production implementation when it needs no config (`WindowsRunningAppCloser`,
+`WslProcessRunner`, the launcher's read of the Claude policy value); a test passes its own. The
+WPF host builds two such stateless implementations itself: `TcpConnectionTable` for the window's
+port readout and `WScriptShortcutFactory` for the shortcut icons. The elevated helpers (`ElevatedChainCommands`, `GuardElevatedCommands`) run in their
 own process and compose their own implementations from pinned locations. The tests substitute fakes — some shared in `tests/PrivateNetRouting.Tests/Fakes/`
 (`FakeFinderByName`, `FakeResolver`, `FakeAppCloser`, `FakeAppReleaseFeed`, `ManualTimeProvider`,
 `BlockingDohSource`), many defined alongside the tests that need them

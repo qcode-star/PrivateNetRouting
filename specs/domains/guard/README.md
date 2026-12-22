@@ -60,7 +60,10 @@ Layer verdicts:
 | SystemProxy | enabled AND ours AND no PAC/AutoDetect override | enabled otherwise | disabled |
 
 The WSL layer status is `Unknown` when any configured distro cannot be judged (stopped, not
-installed, probe failed). The collapsed-card aggregate counts active distros only.
+installed, probe failed). The collapsed-card aggregate counts active distros only. With
+`wsl.mode=on` and a failing `wsl.exe` the layer is `Unknown` with no distro to judge, so it has no
+vote either: the WSL row shows `Unknown` with the reason and the card is folded from the other
+layers.
 
 **Live probes** (`LiveChecksAsync`, after every successful ban change): DNS resolution of each
 `guard.banProbes` name (`HostNotFound`/`NoData` = blocked), a direct HTTPS GET with proxies

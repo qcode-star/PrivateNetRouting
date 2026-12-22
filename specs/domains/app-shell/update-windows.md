@@ -26,8 +26,10 @@ cross, Skipped drawn as Done. The link left of a stage takes the upstream stage'
 are UpdateWindow's), a breathing
 indeterminate bar otherwise.
 
-**Stop/close rules**: "Stop" is enabled only before the installation — the Chain, Download and
-(UpdateWindow) package-verification phases (Codex: it also cancels the Store item); "Close" is
+**Stop/close rules**: in UpdateWindow "Stop" is enabled only before the installation — the Chain,
+Download and package-verification phases. In the Codex window it stays enabled for the whole run,
+the Store's installation included: it cancels the Store item (best effort — the Store may still
+finish a registration it has begun) and is the way out while "Close" is refused. "Close" is
 disabled and refused (`Update.Install.NoClose`) during Install, and in the Codex window from the
 moment the Store accepts the item until it settles, download included; closing during the other
 earlier phases asks for confirmation. The verification belongs to the Download step and turns it
