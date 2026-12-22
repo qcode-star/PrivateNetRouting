@@ -100,13 +100,15 @@ public static class AppConfigStore
     /// read back as the intended model), the raw tree is patched and rewritten instead — the
     /// values survive, the comments do not — and <paramref name="log"/> says why. Environment
     /// variables are not expanded on this path, so %APPDATA% in paths is never saved expanded.
+    /// A missing file is created from the defaults, unless <paramref name="createMissing"/> is
+    /// false (a named profile exists only after <c>config init</c>): then it is an error.
     /// </summary>
-    public static void Update(Action<AppConfig> mutate, string? path = null, Action<string>? log = null)
+    public static void Update(Action<AppConfig> mutate, string? path = null, Action<string>? log = null, bool createMissing = true)
     {
         path ??= GetDefaultConfigPath();
         lock (WriteGate)
         {
-            UpdateLocked(mutate, path, log ?? (message => System.Diagnostics.Trace.TraceWarning(message)));
+            UpdateLocked(mutate, path, log ?? (message => System.Diagnostics.Trace.TraceWarning(message)), createMissing);
         }
     }
 
@@ -117,12 +119,12 @@ public static class AppConfigStore
     /// a quick on→off of a checkbox must leave "off" on disk, and neither the thread pool nor the
     /// write lock keeps an order of their own. A failed write does not stop the ones queued after it.
     /// </summary>
-    public static Task UpdateAsync(Action<AppConfig> mutate, string? path = null, Action<string>? log = null)
+    public static Task UpdateAsync(Action<AppConfig> mutate, string? path = null, Action<string>? log = null, bool createMissing = true)
     {
         lock (QueueGate)
         {
             var next = _queueTail.ContinueWith(
-                _ => Update(mutate, path, log),
+                _ => Update(mutate, path, log, createMissing),
                 CancellationToken.None,
                 TaskContinuationOptions.None,
                 TaskScheduler.Default);
@@ -136,10 +138,15 @@ public static class AppConfigStore
     /// <summary>The last queued asynchronous write; the next one runs after it.</summary>
     private static Task _queueTail = Task.CompletedTask;
 
-    private static void UpdateLocked(Action<AppConfig> mutate, string path, Action<string> log)
+    private static void UpdateLocked(Action<AppConfig> mutate, string path, Action<string> log, bool createMissing)
     {
         if (!File.Exists(path))
         {
+            if (!createMissing)
+            {
+                throw new FileNotFoundException($"config {path} does not exist", path);
+            }
+
             var fresh = new AppConfig();
             mutate(fresh);
             try
@@ -149,7 +156,7 @@ public static class AppConfigStore
             catch (IOException) when (File.Exists(path))
             {
                 // a lost create race: the winner's file is already there — mutate it instead
-                UpdateLocked(mutate, path, log);
+                UpdateLocked(mutate, path, log, createMissing);
             }
 
             return;

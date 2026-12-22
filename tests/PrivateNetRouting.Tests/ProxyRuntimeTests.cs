@@ -51,6 +51,31 @@ public class ProxyRuntimeTests
     }
 
     [Fact]
+    public async Task ReloadOfAMissingNamedProfileFailsWithoutCreatingIt()
+    {
+        var dir = Directory.CreateTempSubdirectory("pnr-runtime-").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "sample.json");
+            var config = new AppConfig { Logging = new LoggingConfig { Directory = dir } };
+            await using var runtime = ProxyRuntime.FromConfig(config, profile: new ProfileContext("sample", path));
+
+            Assert.Throws<FileNotFoundException>(runtime.ReloadConfig);
+            Assert.False(File.Exists(path));
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    [Fact]
     public async Task HttpModeComposesWithAnEmptyTailscaleSection()
     {
         var dir = Directory.CreateTempSubdirectory("pnr-runtime-").FullName;

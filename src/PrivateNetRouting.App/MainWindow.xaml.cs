@@ -445,7 +445,7 @@ public partial class MainWindow : Window
         ApplyCardLayout();
         try
         {
-            await AppConfigStore.UpdateAsync(config => config.Ui.GuardsCardExpanded = _guardsCardExpanded, _viewModel.ConfigPath);
+            await AppConfigStore.UpdateAsync(config => config.Ui.GuardsCardExpanded = _guardsCardExpanded, _viewModel.ConfigPath, createMissing: _runtime.Profile.IsDefault);
         }
         catch (Exception ex)
         {
@@ -471,7 +471,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            await AppConfigStore.UpdateAsync(config => config.Ui.ChainCardExpanded = expanded, _viewModel.ConfigPath);
+            await AppConfigStore.UpdateAsync(config => config.Ui.ChainCardExpanded = expanded, _viewModel.ConfigPath, createMissing: _runtime.Profile.IsDefault);
         }
         catch (Exception ex)
         {
@@ -1426,7 +1426,7 @@ public partial class MainWindow : Window
         {
             // the file is the source of truth: persist first, then let the live config and the
             // control follow — a failed write leaves the checkbox and memory on the old value
-            await AppConfigStore.UpdateAsync(config => config.Watchdog.AutoStart = enabled, _viewModel.ConfigPath);
+            await AppConfigStore.UpdateAsync(config => config.Watchdog.AutoStart = enabled, _viewModel.ConfigPath, createMissing: _runtime.Profile.IsDefault);
             saved = true;
             _runtime.Config.Watchdog.AutoStart = enabled;
             if (!enabled)
@@ -1456,7 +1456,7 @@ public partial class MainWindow : Window
                 // the persisted preference succeeded but the action failed: roll the choice back
                 try
                 {
-                    await AppConfigStore.UpdateAsync(config => config.Watchdog.AutoStart = previous, _viewModel.ConfigPath);
+                    await AppConfigStore.UpdateAsync(config => config.Watchdog.AutoStart = previous, _viewModel.ConfigPath, createMissing: _runtime.Profile.IsDefault);
                 }
                 catch (Exception rollbackEx)
                 {
@@ -2430,7 +2430,7 @@ public partial class MainWindow : Window
         try
         {
             Loc.Apply(preference);
-            await AppConfigStore.UpdateAsync(config => config.Ui.Language = preference, _viewModel.ConfigPath);
+            await AppConfigStore.UpdateAsync(config => config.Ui.Language = preference, _viewModel.ConfigPath, createMissing: _runtime.Profile.IsDefault);
         }
         catch (Exception ex)
         {

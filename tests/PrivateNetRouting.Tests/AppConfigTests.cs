@@ -651,6 +651,17 @@ public class AppConfigTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdateWithoutCreateMissingFailsOnAMissingFile()
+    {
+        File.Delete(_path);
+
+        await Assert.ThrowsAsync<FileNotFoundException>(
+            () => AppConfigStore.UpdateAsync(config => config.Ui.Language = "ru", _path, createMissing: false));
+
+        Assert.False(File.Exists(_path));
+    }
+
+    [Fact]
     public async Task UpdateAsyncAppliesTheMutationOffTheCallerThread()
     {
         File.WriteAllText(_path, """{ "ui": { "language": "en" } }""");

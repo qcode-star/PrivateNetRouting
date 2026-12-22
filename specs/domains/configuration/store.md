@@ -25,7 +25,8 @@ the asking user's profile variables that way) the map is the only environment so
 `%VAR%` in a path is an error, never a fallback to the process environment, and the validator
 expands the tailscale paths with the same map.
 
-**Update** (`Update(mutate)`): read-modify-write serialized per process (`WriteGate`); the
+**Update** (`Update(mutate)`): with `createMissing: false` (every writer of a named profile) a
+missing file is an error instead of being created from the defaults. The write is a read-modify-write serialized per process (`WriteGate`); the
 mutated model is diffed against the read one and only changed values are spliced via
 `JsonTextPatch` — every other byte (comments, formatting, key order, unknown keys, trailing
 commas) survives; a no-op mutation does not touch the file. Keys match case-insensitively; of
@@ -36,7 +37,8 @@ a task chain; a failed write does not cancel later ones. A symlinked config is w
 to its final target (the link stays a link); the replace is atomic and preserves the file's
 ACL/attributes and BOM.
 
-**Reload** (`ReloadInto(target, path, capturedAtComposition)`): copies the fresh values into
+**Reload** (`ReloadInto(target, path, capturedAtComposition)`; `ProxyRuntime.ReloadConfig`
+first requires a named profile's file to exist): copies the fresh values into
 the running composition and returns whether a restart is required — `true` when the
 `forwardProxy` or `chain` sections differ (they are deliberately NOT replaced: the running
 proxy/chain stay one snapshot) or when a composition-captured value differs from the fresh
@@ -67,8 +69,8 @@ wholesale.
 - The restart note is derived from what actually differs, not from "the file changed".
 - The config path is the selected profile's: `%APPDATA%\PrivateNetRouting\appsettings.json` for
   the default profile, `%APPDATA%\PrivateNetRouting\profiles\<name>.json` for `--profile <name>`
-  (the helper receives it as `--config`). A named profile is never created implicitly by a load —
-  only `config init` creates it.
+  (the helper receives it as `--config`). A named profile is never created implicitly by a load,
+  a reload or a settings write — only `config init` creates it.
 - Every writer of a profile's config (GUI settings, reload, browser profile persist, helper)
   uses that profile's path; two profiles write two different files.
 - Load never merges new coded defaults into an existing file: explicit user lists (the ban

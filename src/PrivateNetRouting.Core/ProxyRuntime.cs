@@ -457,7 +457,7 @@ public sealed class ProxyRuntime : IAsyncDisposable
                 config,
                 new WScriptShortcutFactory(),
                 browserLog,
-                persist: mutate => AppConfigStore.Update(mutate, _profile.ConfigPath),
+                persist: mutate => AppConfigStore.Update(mutate, _profile.ConfigPath, createMissing: _profile.IsDefault),
                 profile: _profile);
             return (browser, browserProfile);
         }
@@ -704,7 +704,12 @@ public sealed class ProxyRuntime : IAsyncDisposable
         Chain.HandOverProxyAsync(ProxyControl.DetachAsync, TimeSpan.FromSeconds(Config.ForwardProxy.HandoverLockWaitSeconds), ct);
 
     /// <summary>Re-reads the user config into the shared AppConfig object (the chain card "Reload" button).</summary>
-    public void ReloadConfig() => ConfigNeedsRestart = AppConfigStore.ReloadInto(Config, Profile.ConfigPath, _capturedAtComposition);
+    public void ReloadConfig()
+    {
+        // a reload must not materialize a named profile's vanished file from the defaults
+        AppProfile.EnsureConfigured(Profile);
+        ConfigNeedsRestart = AppConfigStore.ReloadInto(Config, Profile.ConfigPath, _capturedAtComposition);
+    }
 
     /// <summary>
     /// Whether the user file holds values this process cannot apply without a restart: the
