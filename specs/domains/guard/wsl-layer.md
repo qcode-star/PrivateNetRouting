@@ -66,9 +66,10 @@ reqwest's default proxy behavior, so it reads the env the snippet exported; `tru
 the system proxy first and, with the system proxy off, disable env routing. The network block
 turns on the Linux core's managed proxy for sandboxed commands and lets that proxy use the same
 env as its upstream. The permission profile still decides whether the sandbox has network. A file
-with the `features` inline table, dotted `features.network_proxy.*` keys or an inline/dotted
-`analytics`/`feedback` table is refused (the distro fails with the reason, nothing is rewritten);
-a missing file is created with the flag, the block and the privacy switches.
+with the `features` inline table, dotted `features.network_proxy.*` keys, `network_proxy`/`domains`
+defined as a value or dotted key in their parent table, or an inline/dotted `analytics`/`feedback`
+table is refused (the distro fails with the reason, nothing is rewritten); a missing file is
+created with the flag, the block and the privacy switches.
 
 **Per-distro sync/status**: a distro reads `On` only when every enabled check matches —
 script port/host == expected, `settings.json` proxy env fully in sync, Codex env file with the
@@ -87,8 +88,9 @@ not-installed/not-running distros with a reason and isolates per-distro failures
 - A script failure inside the distro leaves the user's files untouched ("left untouched — fix
   it by hand").
 - A distro `config.toml` the shared editor cannot extend (an inline `features` table, dotted
-  `features.network_proxy.*` keys or an inline/dotted `analytics`/`feedback` table) fails that
-  distro's sync with the reason; the file is not rewritten.
+  `features.network_proxy.*` keys, `network_proxy`/`domains` defined as a value or dotted key in
+  their parent table, or an inline/dotted `analytics`/`feedback` table) fails that distro's sync
+  with the reason; the file is not rewritten.
 
 ## Invariants
 

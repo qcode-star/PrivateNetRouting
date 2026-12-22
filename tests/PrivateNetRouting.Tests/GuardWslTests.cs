@@ -462,6 +462,30 @@ public partial class GuardTests
         Assert.Contains("inline table", distro.Reason);
     }
 
+    [Theory]
+    [InlineData("CODEXCFG=present\n[features]\nnetwork_proxy = true\nCODEXCFG=END\n")]
+    [InlineData("CODEXCFG=present\n[features]\nnetwork_proxy = { enabled = true }\nCODEXCFG=END\n")]
+    [InlineData("CODEXCFG=present\n[features]\nnetwork_proxy.enabled = true\nCODEXCFG=END\n")]
+    [InlineData("CODEXCFG=present\n[features.network_proxy]\ndomains = { \"*\" = \"allow\" }\nCODEXCFG=END\n")]
+    [InlineData("CODEXCFG=present\n[features.network_proxy]\ndomains.\"*\" = \"allow\"\nCODEXCFG=END\n")]
+    public async Task WslSyncRefusesConflictingCodexNetworkShapesInTheDistroConfig(string configFile)
+    {
+        var runner = new FakeWslRunner
+        {
+            Installed = ["d1"],
+            Running = ["d1"],
+            ProbeOutput = _ => WslProbeInSync("u1").Replace(CodexConfigInSync, configFile),
+        };
+        var guard = new WslConfigGuard(WslConfig("on", ("d1", "u1")), runner, gatewayProvider: () => IPAddress.Parse("192.0.2.1"));
+
+        var result = await guard.SyncAsync(CancellationToken.None);
+
+        var distro = Assert.Single(result.Distros);
+        Assert.True(distro.Failed);
+        Assert.Contains("config.toml", distro.Reason);
+        Assert.DoesNotContain(runner.Scripts, s => s.Script.Contains("CFG=\"$HOME/.codex/config.toml\"", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task WslSettingsSyncCarriesThePrivacyAndAttributionKeys()
     {

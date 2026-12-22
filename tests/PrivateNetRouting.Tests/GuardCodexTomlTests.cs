@@ -411,6 +411,24 @@ public partial class GuardTests
             CodexSettingsGuard.ApplyNetworkProxy("features.network_proxy.enabled = true\n"));
     }
 
+    [Theory]
+    [InlineData("[features]\nnetwork_proxy = true\n\n[features.network_proxy]\nenabled = true\nallow_upstream_proxy = true\nenable_socks5 = false\n\n[features.network_proxy.domains]\n\"*\" = \"allow\"\n")]
+    [InlineData("[features]\nnetwork_proxy = { enabled = true }\n\n[features.network_proxy]\nenabled = true\nallow_upstream_proxy = true\nenable_socks5 = false\n\n[features.network_proxy.domains]\n\"*\" = \"allow\"\n")]
+    [InlineData("[features]\nnetwork_proxy.enabled = true\n\n[features.network_proxy]\nenabled = true\nallow_upstream_proxy = true\nenable_socks5 = false\n\n[features.network_proxy.domains]\n\"*\" = \"allow\"\n")]
+    [InlineData("[features.network_proxy]\nenabled = true\nallow_upstream_proxy = true\nenable_socks5 = false\ndomains = { \"*\" = \"allow\" }\n\n[features.network_proxy.domains]\n\"*\" = \"allow\"\n")]
+    [InlineData("[features.network_proxy]\nenabled = true\nallow_upstream_proxy = true\nenable_socks5 = false\ndomains.\"*\" = \"allow\"\n\n[features.network_proxy.domains]\n\"*\" = \"allow\"\n")]
+    public void CodexNetworkProxyRefusesConflictingShapesAndLeavesTheFileUntouched(string conflicting)
+    {
+        Assert.False(CodexSettingsGuard.NetworkProxyUpToDate(conflicting));
+        Assert.Throws<InvalidDataException>(() => CodexSettingsGuard.ApplyNetworkProxy(conflicting));
+
+        var config = CodexConfig();
+        var before = Encoding.UTF8.GetBytes(conflicting);
+        File.WriteAllBytes(config.Codex.SettingsPath, before);
+        Assert.Throws<InvalidDataException>(() => new CodexSettingsGuard(config).Sync());
+        Assert.Equal(before, File.ReadAllBytes(config.Codex.SettingsPath));
+    }
+
     [Fact]
     public void CodexStatusRequiresTheNetworkBlock()
     {

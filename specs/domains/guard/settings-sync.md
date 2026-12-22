@@ -71,9 +71,11 @@ edits `[permissions]` or `default_permissions`. The editor recognizes the flags 
 line in place (keeping key spelling, spacing and inline comment), inserts after `[features]` or a
 dotted sibling, or appends the section. Multi-line values are tracked so a header inside a string
 is not mistaken for a section; newline style is kept. The network block is edited by section
-form only: `features = { … }` and top-level `features.network_proxy.*` keys are refused with
-`InvalidDataException` rather than rewritten into invalid TOML. An already-correct text is
-returned unchanged (idempotence).
+form only: `features = { … }`, top-level `features.network_proxy.*` keys, `network_proxy = …` or
+`network_proxy.*` inside `[features]`, and `domains = …` or `domains.*` inside
+`[features.network_proxy]` are refused with `InvalidDataException` rather than rewritten into
+invalid TOML; the status reports the network block as not up to date for those shapes. An
+already-correct text is returned unchanged (idempotence).
 
 The privacy switches are maintained in the same file. `analytics.enabled = false` is the master
 switch: it disables OpenAI analytics across Codex surfaces; the desktop shell keys its Sentry
@@ -133,9 +135,10 @@ written or created, its status reads `Off` with "not synced", and its half has n
 ## Error Handling
 
 - A malformed maintained file is never rewritten (status `Unknown`, `Sync` refuses).
-- A `features` inline table or dotted `features.network_proxy.*` keys leave the network block
-  unedited: `Sync` refuses with `InvalidDataException` instead of producing invalid TOML (the
-  flag editor still supports those shapes for `respect_system_proxy`).
+- A `features` inline table, dotted `features.network_proxy.*` keys, or `network_proxy`/`domains`
+  defined as a value or dotted key in their parent table leave the network block unedited: `Sync`
+  refuses with `InvalidDataException` instead of producing invalid TOML (the flag editor still
+  supports those shapes for `respect_system_proxy`).
 - An inline `analytics = { … }` / `feedback = { … }` table or dotted `analytics.*` /
   `feedback.*` keys leave the privacy switches unedited: `Sync` refuses with
   `InvalidDataException`.

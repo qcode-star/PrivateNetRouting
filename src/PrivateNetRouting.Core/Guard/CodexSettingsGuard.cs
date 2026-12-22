@@ -41,8 +41,9 @@ namespace PrivateNetRouting.Core.Guard;
 ///
 /// The desktop app owns config.toml and rewrites it, so the edits are surgical: every other line is
 /// preserved byte for byte, only the maintained keys are inserted or rewritten, the newline style
-/// is kept. A `features = { … }` inline table or dotted `features.network_proxy.*` keys are a shape
-/// this editor refuses instead of rewriting (InvalidDataException). The .env merge is the same:
+/// is kept. A `features = { … }` inline table, dotted `features.network_proxy.*` keys, or a
+/// `network_proxy`/`domains` value or dotted key inside the parent table are shapes this editor
+/// refuses instead of rewriting (InvalidDataException). The .env merge is the same:
 /// our keys' lines are rewritten, foreign lines survive. Before a rewrite the previous version is
 /// preserved unless an identical copy is already among the `.pnr-bak-*` backups (the matching copy
 /// is touched; three numbered slots, at most three such copies are kept per file). Requires no
@@ -301,6 +302,11 @@ public sealed class CodexSettingsGuard(AppConfig config)
 
         var lines = SplitLines(text);
         var structural = StructuralLines(lines);
+        if (HasConflictingNetworkShape(lines, structural, out _))
+        {
+            return false;
+        }
+
         var network = ReadSectionKeys(lines, structural, NetworkSection);
         if (network is null || !MaintainedKeysMatch(network, NetworkKeys))
         {
@@ -340,8 +346,9 @@ public sealed class CodexSettingsGuard(AppConfig config)
     /// <summary>
     /// The managed-proxy block inserted/updated in a config.toml text: the maintained keys are
     /// rewritten in place or inserted after the section header, foreign keys and every other line
-    /// survive. A shape this editor cannot edit surgically — the `features` inline table or dotted
-    /// `features.network_proxy.*` keys — is refused with InvalidDataException rather than rewritten.
+    /// survive. A shape this editor cannot edit surgically — the `features` inline table, dotted
+    /// `features.network_proxy.*` keys, or `network_proxy`/`domains` defined as a key or dotted
+    /// key in their parent table — is refused with InvalidDataException rather than rewritten.
     /// An already-correct text is returned unchanged (idempotence).
     /// </summary>
     internal static string ApplyNetworkProxy(string? existing)
@@ -767,32 +774,91 @@ public sealed class CodexSettingsGuard(AppConfig config)
     }
 
     /// <summary>
-    /// `features = { … }` and top-level `features.network_proxy.*` keys define the same table in a
-    /// shape the line editor cannot extend without rewriting it: refuse instead of guessing.
+    /// `features = { … }`, top-level `features.network_proxy.*` keys, or the network proxy table
+    /// defined as a single/dotted key inside its parent table define the same tables in a shape
+    /// the line editor cannot extend without rewriting it: refuse instead of guessing.
     /// </summary>
     private static void RefuseUnsupportedNetworkShapes(IReadOnlyList<string> lines)
     {
         RefuseNonTableFeature(lines);
         var structural = StructuralLines(lines);
+        if (HasConflictingNetworkShape(lines, structural, out var conflict))
+        {
+            throw new InvalidDataException(conflict);
+        }
+    }
+
+    /// <summary>
+    /// Whether a key line defines the network-proxy tables in a shape the section editor cannot
+    /// extend: root `features` inline/dotted, `network_proxy` in `[features]` (value or dotted),
+    /// or `domains` in `[features.network_proxy]` (inline value or dotted).
+    /// </summary>
+    private static bool HasConflictingNetworkShape(
+        IReadOnlyList<string> lines,
+        bool[] structural,
+        out string conflict)
+    {
+        conflict = "";
         foreach (var (_, current, key, value, _) in SectionKeyEntries(lines, structural))
         {
-            if (current.Length != 0)
+            if (current.Length == 0)
             {
+                if (key == SectionName && !value.StartsWith('{'))
+                {
+                    conflict = $"{SectionName} is a non-table value in this TOML file; the {SectionName} keys cannot be added without rewriting it";
+                    return true;
+                }
+
+                if (key == SectionName)
+                {
+                    conflict = $"{SectionName} is an inline table in config.toml; the {NetworkSection} block cannot be added without rewriting it";
+                    return true;
+                }
+
+                if (key == NetworkSection || key.StartsWith(NetworkSection + ".", StringComparison.Ordinal))
+                {
+                    conflict = $"{NetworkSection} is defined by dotted keys in config.toml; the block cannot be added without rewriting it";
+                    return true;
+                }
+
                 continue;
             }
 
-            if (key == SectionName && value.StartsWith('{'))
+            if (current == SectionName)
             {
-                throw new InvalidDataException(
-                    $"{SectionName} is an inline table in config.toml; the {NetworkSection} block cannot be added without rewriting it");
-            }
+                if (key == "network_proxy")
+                {
+                    conflict = value.StartsWith('{')
+                        ? $"{NetworkSection} is an inline table in config.toml; the block cannot be added without rewriting it"
+                        : $"{NetworkSection} is already defined in [{SectionName}] in config.toml; the block cannot be added without rewriting it";
+                    return true;
+                }
 
-            if (key == NetworkSection || key.StartsWith(NetworkSection + ".", StringComparison.Ordinal))
+                if (key.StartsWith("network_proxy.", StringComparison.Ordinal))
+                {
+                    conflict = $"{NetworkSection} is defined by dotted keys in config.toml; the block cannot be added without rewriting it";
+                    return true;
+                }
+            }
+            else if (current == NetworkSection)
             {
-                throw new InvalidDataException(
-                    $"{NetworkSection} is defined by dotted keys in config.toml; the block cannot be added without rewriting it");
+                if (key == "domains")
+                {
+                    conflict = value.StartsWith('{')
+                        ? $"{DomainsSection} is an inline table in config.toml; the block cannot be added without rewriting it"
+                        : $"{DomainsSection} is already defined in [{NetworkSection}] in config.toml; the block cannot be added without rewriting it";
+                    return true;
+                }
+
+                if (key.StartsWith("domains.", StringComparison.Ordinal))
+                {
+                    conflict = $"{DomainsSection} is defined by dotted keys in config.toml; the block cannot be added without rewriting it";
+                    return true;
+                }
             }
         }
+
+        return false;
     }
 
     /// <summary>
