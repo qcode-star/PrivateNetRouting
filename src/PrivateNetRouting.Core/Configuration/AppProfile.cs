@@ -26,25 +26,32 @@ public static partial class AppProfile
     private static partial Regex ValidName();
 
     /// <summary>
-    /// The profile named by the arguments, or null for the default one. One option only; a missing
-    /// value or an unusable name is an error (the caller reports it to its user).
+    /// The profile named by the arguments, or null for the default one. The option is written as
+    /// two arguments or as <c>--profile=name</c>. One name only; a missing value or an unusable
+    /// name is an error (the caller reports it to its user).
     /// </summary>
     public static string? ParseName(IReadOnlyList<string> args)
     {
         string? found = null;
         for (var i = 0; i < args.Count; i++)
         {
-            if (!string.Equals(args[i], Option, StringComparison.OrdinalIgnoreCase))
+            var value = EqualsValue(args[i]);
+            if (value is null)
             {
-                continue;
+                if (!IsBareOption(args[i]))
+                {
+                    continue;
+                }
+
+                value = i + 1 < args.Count ? args[++i] : "";
             }
 
-            if (i + 1 >= args.Count)
+            value = value.Trim();
+            if (value.Length == 0)
             {
                 throw new ArgumentException($"{Option} needs a profile name");
             }
 
-            var value = args[i + 1].Trim();
             if (!IsValidName(value))
             {
                 throw new ArgumentException(
@@ -57,25 +64,27 @@ public static partial class AppProfile
             }
 
             found = value;
-            i++;
         }
 
         return found;
     }
 
-    /// <summary>The arguments without their <see cref="Option"/> pairs — what the command dispatchers parse.</summary>
+    /// <summary>The arguments without the option and its value — what the command dispatchers parse.</summary>
     public static IReadOnlyList<string> WithoutOption(IReadOnlyList<string> args)
     {
         var result = new List<string>(args.Count);
         for (var i = 0; i < args.Count; i++)
         {
-            if (string.Equals(args[i], Option, StringComparison.OrdinalIgnoreCase))
+            if (IsBareOption(args[i]))
             {
                 i++; // the value (ParseName has already validated the pair)
                 continue;
             }
 
-            result.Add(args[i]);
+            if (EqualsValue(args[i]) is null)
+            {
+                result.Add(args[i]);
+            }
         }
 
         return result;
@@ -87,9 +96,14 @@ public static partial class AppProfile
     /// </summary>
     public static string? NameFromArguments(IReadOnlyList<string> arguments)
     {
-        for (var i = 1; i < arguments.Count - 1; i++)
+        for (var i = 1; i < arguments.Count; i++)
         {
-            if (string.Equals(arguments[i], Option, StringComparison.OrdinalIgnoreCase))
+            if (EqualsValue(arguments[i]) is { } value)
+            {
+                return value;
+            }
+
+            if (IsBareOption(arguments[i]) && i + 1 < arguments.Count)
             {
                 return arguments[i + 1];
             }
@@ -97,6 +111,15 @@ public static partial class AppProfile
 
         return null;
     }
+
+    private static bool IsBareOption(string argument) =>
+        string.Equals(argument, Option, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The value of <c>--profile=value</c> (possibly empty), or null for any other argument.</summary>
+    private static string? EqualsValue(string argument) =>
+        argument.StartsWith(Option + "=", StringComparison.OrdinalIgnoreCase)
+            ? argument[(Option.Length + 1)..]
+            : null;
 
     /// <summary>The profile's identity, config path and the name as the user typed it.</summary>
     public static ProfileContext Resolve(string? name)

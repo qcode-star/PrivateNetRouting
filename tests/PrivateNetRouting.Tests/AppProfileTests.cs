@@ -51,6 +51,20 @@ public class AppProfileTests
     }
 
     [Fact]
+    public void TheEqualsFormIsTheSameOption()
+    {
+        Assert.Equal("codex", AppProfile.ParseName(["chain", "--Profile=codex", "up"]));
+        Assert.Equal("codex", AppProfile.ParseName(["--profile", "codex", "--profile=Codex"]), ignoreCase: true);
+        Assert.Equal(["chain", "up"], AppProfile.WithoutOption(["chain", "--profile=codex", "up"]));
+        Assert.Equal("codex", AppProfile.NameFromArguments([@"C:\app\pnr.exe", "--profile=codex"]));
+        Assert.Throws<ArgumentException>(() => AppProfile.ParseName(["--profile="]));
+        Assert.Throws<ArgumentException>(() => AppProfile.ParseName(["--profile=a/b"]));
+        Assert.Throws<ArgumentException>(() => AppProfile.ParseName(["--profile=codex", "--profile", "other"]));
+        Assert.Null(AppProfile.ParseName(["--profiles"]));
+        Assert.Equal(["--profiles=x"], AppProfile.WithoutOption(["--profiles=x"]));
+    }
+
+    [Fact]
     public void ResolveNamesTheFileAndScopesTheIdentity()
     {
         var profile = AppProfile.Resolve("Codex");

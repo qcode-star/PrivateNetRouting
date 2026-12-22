@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text;
 using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.Logging;
 
@@ -115,75 +114,11 @@ public sealed class ShortcutIconRefresher
     /// </summary>
     private static bool ServesProfile(string arguments, ProfileContext profile)
     {
-        var named = ProfileArgument(arguments);
+        // a shortcut's arguments carry no program name, the parser expects one first
+        var named = AppProfile.NameFromArguments(ProcessMatch.SplitArguments("app " + arguments));
         return profile.IsDefault
             ? named is null
             : string.Equals(named, profile.Name, StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>The <c>--profile</c> value of a command line, either <c>--profile name</c> or <c>--profile=name</c>.</summary>
-    private static string? ProfileArgument(string arguments)
-    {
-        var tokens = SplitArguments(arguments);
-        for (var i = 0; i < tokens.Count; i++)
-        {
-            var token = tokens[i];
-            if (!token.StartsWith(AppProfile.Option, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            var rest = token[AppProfile.Option.Length..];
-            if (rest.StartsWith('='))
-            {
-                return rest[1..];
-            }
-
-            if (rest.Length == 0)
-            {
-                return i + 1 < tokens.Count ? tokens[i + 1] : null;
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>Splits a shortcut's arguments on whitespace, keeping a quoted path in one token.</summary>
-    private static List<string> SplitArguments(string arguments)
-    {
-        var tokens = new List<string>();
-        var current = new StringBuilder();
-        var quoted = false;
-        foreach (var c in arguments)
-        {
-            if (c == '"')
-            {
-                quoted = !quoted;
-                continue;
-            }
-
-            if (!quoted && char.IsWhiteSpace(c))
-            {
-                Flush();
-                continue;
-            }
-
-            current.Append(c);
-        }
-
-        Flush();
-        return tokens;
-
-        void Flush()
-        {
-            if (current.Length == 0)
-            {
-                return;
-            }
-
-            tokens.Add(current.ToString());
-            current.Clear();
-        }
     }
 
     /// <summary>

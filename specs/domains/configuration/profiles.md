@@ -23,8 +23,8 @@ single-valued and have exactly one owning profile.
 
 ### Selection
 
-`--profile <name>` anywhere among the arguments of the GUI, `pnr` and the detached workers; without it,
-the default profile. Names are case-insensitive, because the file system is. `profile.name` in the
+`--profile <name>` or `--profile=<name>` anywhere among the arguments of the GUI, `pnr` and the detached
+workers; without it, the default profile. Names are case-insensitive, because the file system is. `profile.name` in the
 config is for display only, the identity comes from the option.
 
 A named profile has to exist: a file created silently from the defaults would collide with the running
