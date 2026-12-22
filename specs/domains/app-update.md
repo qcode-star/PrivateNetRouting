@@ -13,49 +13,37 @@ per-user step.
 
 ## Core Types
 
-```csharp
-public sealed record AppUpdateCheck(Version Current, Version? Latest, string? ReleaseUrl) {
-    public bool HasUpdate => Latest is not null && Latest > Current;
-}
-public interface IAppReleaseFeed {
-    Task<(string Tag, string Url)?> GetLatestReleaseAsync(CancellationToken ct);
-}
-```
+`AppUpdateCheck.HasUpdate` is true only for a readable, strictly newer release; everything unclear is
+"no update".
 
 ## Flow
 
 ```
-CheckAsync -> feed.GetLatestReleaseAsync()      // GET api.github.com/repos/<repo>/releases/latest
-           -> ParseTagVersion(tag)              // optional v-prefix, Version.TryParse
-           -> AppUpdateCheck(current, latest, releaseUrl)
-consumers:  GUI "?" menu  -> visible message box on failure, offer on update
-            GUI startup   -> quiet log on failure (ui.checkAppUpdatesOnStart)
+"?" menu:    check -> offer, "up to date" or the failure, always answered
+GUI startup: check -> offer; a failure goes to the log only
 ```
 
-The request is anonymous (no auth header), fixed `User-Agent: PrivateNetRouting`, 10 s
-timeout, a plain handler — no chain and no proxy wiring. A 404 (nothing published) is
-"no update", not an error; other non-success statuses throw; a missing/malformed body field
-is "no update".
+The request is anonymous and does not depend on the chain: the check has to work before the chain is
+up.
 
 ## Error Handling
 
-- Network failures propagate to the caller: the menu path shows them, the start check logs
-  quietly and never interrupts startup.
-- An unparsable release tag is "no update" (never an error).
+- Network failures reach the caller — `FeedFailurePropagates`: the menu shows them, the start check
+  logs them and never interrupts the start.
+- Nothing published, a malformed body or an unparsable tag is "no update" —
+  `NotFoundMeansNothingPublished`, `MalformedBodyMeansNothingPublished`,
+  `UnparsableLatestTagMeansNoUpdate`.
 
 ## Invariants
 
-- The check is read-only and side-effect free: no download, no install, no chain, no UAC.
-- The current version comes from the running assembly's version (the release tag must match
-  `Directory.Build.props` — enforced by the release workflow).
-- The update offer opens the releases page in the browser; the application never installs
-  itself.
+- The check is read-only: no download, no install, no chain, no UAC. The offer opens the releases
+  page in the browser.
+- The current version is the assembly's; the release workflow enforces that the release tag matches
+  `Directory.Build.props`.
 
 ## Configuration
 
-| Key | Default | Notes |
-|---|---|---|
-| `ui.checkAppUpdatesOnStart` | `true` | the one-time start check |
+`ui.checkAppUpdatesOnStart` turns the start check off; the menu check always works.
 
 ## Extension Points
 

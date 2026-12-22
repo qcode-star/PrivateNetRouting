@@ -15,74 +15,53 @@ through the proxy chain, Publisher verification, and the MSIX install.
 
 ## Behavior
 
-**Phases** (`UpdatePhase`): `Check -> Chain -> Download -> Verify -> Install -> Done` (`Verify`
-is not reported as progress).
+**Where the package URL comes from**, first match wins: `--url`; Claude's own update feed; the
+Windows AppX deployment journal, which remembers the URL of the app's own last update attempt. The
+feed needs a live proxy (its host is under the ban), the journal works without one. A source that
+fails is a warning and the next one is tried.
 
-**URL sources, in precedence** (`FindPackageUrlAsync`):
-1. `--url` (manual) — overrides everything.
-2. `UpdateFeedUrlFinder` — GET `claude.update.updateFeedUrl` with `device_id=pnr-update-check`
-   and version/os query (over the live proxy only — the check never raises the chain); parse
-   `{currentRelease, releases:[{version, updateTo:{url}}]}`; any failure -> Warn + fall through.
-3. `PowerShellJournalUrlFinder` — the Windows AppXDeploymentServer operational journal
-   (`Get-WinEvent`, `journalMaxEvents`), the first event matching the configured package host;
-   the URL is extracted by a host-anchored match and, like every source, gated at download
-   (`PackageUrl.IsTrustedPackageUrl`: absolute https `.msix`, no userinfo, exact host match).
+When no source gives an address, the run raises the chain and asks again. This is the only case where
+a run that ends `UpToDate` may have raised the chain.
 
-**Download** (`FragmentDownloader`): `chunkBytes`-sized ranges (`part{n:0000}` under
-`<target>.parts`), up to `parallelChunks` workers, per-chunk retry (`chunkRetries` with
-`retryDelaySeconds`), per-chunk idle-read timeout (every received byte restarts the window),
-HEAD for the total size (a failed HEAD surfaces as `IOException`). Resume manifest
-`resume.manifest` binds parts to exactly (`url`, `length`, `chunkBytes`); a mismatch discards
-the whole `.parts` directory. A second concurrent download of the same target is refused
-(`<target>.lock`) after a 15 s wait. Success assembles the parts into
-`<target>.assembling`, verifies the length, renames it over the target, records `<target>.meta`
-(url, length) and deletes `.parts`; a target short-circuits only when its length and `.meta`
-match this URL. Discarding a cached package removes its `.meta` and `.parts` with it. Before
-downloading, the cache drive holds the parts still missing, a second copy of the package for
-assembly and 300 MiB of install headroom (a reusable target needs only the headroom), otherwise
-the run fails with `IOException`. Cancellation keeps the parts (resumable). The activity marker
-is touched before and throughout.
+**Download**: ranges in parallel, resumable after a failure or a cancel. Parts are bound to one exact
+(url, length, chunk size); anything else would assemble a file from two packages. The disk check
+counts the missing parts, the assembled copy beside them and the install headroom. A second download
+of the same target is refused.
 
-**Verification** (`VerifyPackageAsync`, run at Verify, and by an install that receives no verified package):
-`MsixIdentity` from `AppxManifest.xml` — Name and Publisher must equal the installed package's
-(case-insensitive), architecture must match the OS (or `neutral`), the package version must not
-be older than installed. Failures, a damaged package included (not a readable ZIP, or a broken
-or incomplete `AppxManifest.xml`), throw `PackageVerificationException`; a cached failing
-package is deleted unless `--keep-file`.
+**Verification**: Name, Publisher and architecture of the manifest inside the package against the
+installed package, and a version not older than the installed one. Windows checks the signature itself
+at install; our check exists to refuse a wrong package *before* Claude is closed.
 
-**Install**: verify, unless the run hands in its `VerifiedPackage` (the identity and the
-installed state it was checked against), which is reused; the installed-version check (`IsInstalledVersion`) short-circuits to
-`AlreadyInstalled` unless `--force`; close Claude (unless `--keep-running`);
-`Add-AppxPackage -ForceApplicationShutdown` (suppressed by `--keep-running`); an installer
-refusal removes a cached file (unless `--keep-file`); re-read the installed version —
-reaching the package's version is `Installed`, otherwise `NoChange`. `--force` accepts only
-the reinstall of the version it asked for: a `NoChange` of a newer package is still a failure.
+**Install**: the verified package is reused, not read again. An `--install-from` file goes through the
+same verification.
 
-**Flags** (`UpdateOptions`): `--check` (check only), `--download-only`, `--force` (reinstall),
-`--keep-file` (never delete the package), `--keep-running` (no close, no forced shutdown),
-`--url <url>`, `--install-from <path>` (install a given file, no download). A flag the chosen
-mode would ignore is an error (`UpdateOptions.ConflictWith`).
+**Flags**: a flag the chosen mode would ignore is an error, not silence —
+`UpdateModesRefuseTheFlagsTheyWouldIgnore`.
 
 ## Error Handling
 
-- URL discovery failures are warnings — the check answers "no address known", never "an update
-  exists".
-- Download failures keep the parts for resume; a permanently failed chunk throws
-  `IOException("incomplete fragments …")` after the other workers finish.
-- `NoChange` is a failed run (CLI non-zero) except a `--force` reinstall of the installed
-  version.
-- A chain failure during the `Chain` phase is a `ChainException` — the run stops there.
+- No address found means "no address known", never "an update exists" —
+  `MissingUrlFailsAfterChainRaiseWithHintToPassUrl`.
+- A failed or cancelled download keeps its parts — `ExhaustedRetriesFailAndKeepParts`,
+  `CancellationKeepsDownloadedParts`.
+- A damaged cached package counts as a failed verification, so the next run downloads it anew —
+  `ACorruptCachedPackageIsDiscardedSoTheNextRunRedownloadsIt`.
+- A chain that cannot be raised stops the run before the download — `ChainFailureStopsBeforeDownload`.
 
 ## Invariants
 
-- The check phase runs before any chain bring-up (no UAC for "nothing to install"). The one
-  exception: a run for which neither the feed nor the journal gives an address raises the chain,
-  asks again, and may then end `UpToDate`.
-- Every download URL passes the https + host + `.msix` gate, manual URLs included; redirects
-  are not followed (`AllowAutoRedirect=false`).
-- An older package is refused before Claude is closed.
-- The resume manifest binds parts to one exact (url, length, chunkBytes) triple.
-- The cache-removal rule never touches a file outside `cacheDir`.
+- Every URL, a manual one included, passes one gate: https, the exact package host, `.msix`, no
+  userinfo; redirects are not followed — `APackageUrlMustBeHttpsToThePackageHostWithoutUserinfo`,
+  `DownloaderDoesNotFollowARedirectOffThePackageHost`.
+- Another publisher, application or architecture, or an older version, is refused before Claude is
+  closed — `PublisherMismatchStopsBeforeInstall`, `APackageOfAnotherApplicationIsRejectedByVerification`,
+  `VerifyRefusesAPackageOlderThanTheInstalledOne`.
+- Parts of another cut are never reused — `PartsOfAnotherCutAreDiscardedBeforeTheDownload`,
+  `ACompleteFileOfAnotherUrlIsDownloadedAnew`; a server that ignores the range fails the fragment —
+  `FullBodyInsteadOfRangeFailsFragment`.
+- `--force` accepts only a reinstall of the version it asked for: a newer package that did not land is
+  still a failure — `AForcedUpdateThatDoesNotReachThePackageIsNotAReinstall`.
+- Cleanup never touches a file outside `cacheDir` — `AFileOutsideTheCacheIsNeverRemovedOnAFailedVerification`.
 
 ## Related Specs
 
