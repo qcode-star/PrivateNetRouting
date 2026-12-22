@@ -44,64 +44,44 @@ public interface IProcessFinder
 
 public sealed class WmiProcessFinder : IProcessFinder
 {
-    public IReadOnlyList<FoundProcess> Find(string processName, string commandLineContains)
+    /// <summary>A WMI service that stopped answering must not hang the caller.</summary>
+    private static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(15);
+
+    public IReadOnlyList<FoundProcess> Find(string processName, string commandLineContains) =>
+        Query($"Name = {Quote(processName)}", (_, commandLine) =>
+            commandLineContains.Length == 0 || commandLine.Contains(commandLineContains, StringComparison.OrdinalIgnoreCase));
+
+    public IReadOnlyList<FoundProcess> FindByNames(IReadOnlyList<string> processNames) =>
+        processNames.Count == 0
+            ? []
+            : Query(string.Join(" OR ", processNames.Select(name => $"Name = {Quote(name)}")), (_, _) => true);
+
+    // WQL LIKE treats %, _ and [ as pattern syntax: the query is only a coarse prefilter,
+    // the exact substring match is done on the client
+    public IReadOnlyList<FoundProcess> FindByNameContains(string namePart) =>
+        Query($"Name LIKE '%{namePart.Replace("'", "''")}%'", (name, _) => name.Contains(namePart, StringComparison.OrdinalIgnoreCase));
+
+    public FoundProcess? FindById(int processId) =>
+        Query($"ProcessId = {processId}", (_, _) => true).FirstOrDefault();
+
+    private static string Quote(string value) => $"'{value.Replace("'", "''")}'";
+
+    private static IReadOnlyList<FoundProcess> Query(string condition, Func<string, string, bool> matches)
     {
         using var searcher = new ManagementObjectSearcher(
-            new SelectQuery("Win32_Process", $"Name = '{processName.Replace("'", "''")}'"));
-        return Search(searcher, commandLineContains);
-    }
-
-    public IReadOnlyList<FoundProcess> FindByNames(IReadOnlyList<string> processNames)
-    {
-        if (processNames.Count == 0)
-        {
-            return [];
-        }
-
-        var filter = string.Join(" OR ", processNames.Select(name => $"Name = '{name.Replace("'", "''")}'"));
-        using var searcher = new ManagementObjectSearcher(new SelectQuery("Win32_Process", filter));
-        return Search(searcher, commandLineContains: string.Empty);
-    }
-
-    public IReadOnlyList<FoundProcess> FindByNameContains(string namePart)
-    {
-        // WQL LIKE treats %, _ and [ as pattern syntax: the query is only a coarse prefilter,
-        // the exact substring match is done on the client
-        using var searcher = new ManagementObjectSearcher(
-            new SelectQuery("Win32_Process", $"Name LIKE '%{namePart.Replace("'", "''")}%'"));
+            new SelectQuery("Win32_Process", condition, ["ProcessId", "Name", "CommandLine"]));
+        searcher.Options.Timeout = QueryTimeout;
+        using var items = searcher.Get();
         var found = new List<FoundProcess>();
-        foreach (var item in searcher.Get())
+        foreach (var item in items)
         {
-            var name = item["Name"] as string ?? string.Empty;
-            if (!name.Contains(namePart, StringComparison.OrdinalIgnoreCase))
+            using (item)
             {
-                continue;
-            }
-
-            var commandLine = item["CommandLine"] as string ?? string.Empty;
-            found.Add(new FoundProcess(Convert.ToInt32(item["ProcessId"]), commandLine));
-        }
-
-        return found;
-    }
-
-    public FoundProcess? FindById(int processId)
-    {
-        using var searcher = new ManagementObjectSearcher(
-            new SelectQuery("Win32_Process", $"ProcessId = {processId}"));
-        return Search(searcher, commandLineContains: string.Empty).FirstOrDefault();
-    }
-
-    private static IReadOnlyList<FoundProcess> Search(ManagementObjectSearcher searcher, string commandLineContains)
-    {
-        var found = new List<FoundProcess>();
-        foreach (var item in searcher.Get())
-        {
-            var commandLine = item["CommandLine"] as string ?? string.Empty;
-            if (string.IsNullOrEmpty(commandLineContains)
-                || commandLine.Contains(commandLineContains, StringComparison.OrdinalIgnoreCase))
-            {
-                found.Add(new FoundProcess(Convert.ToInt32(item["ProcessId"]), commandLine));
+                var commandLine = item["CommandLine"] as string ?? string.Empty;
+                if (matches(item["Name"] as string ?? string.Empty, commandLine))
+                {
+                    found.Add(new FoundProcess(Convert.ToInt32(item["ProcessId"]), commandLine));
+                }
             }
         }
 
