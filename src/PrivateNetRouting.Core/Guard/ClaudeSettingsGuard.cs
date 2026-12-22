@@ -1,3 +1,4 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using PrivateNetRouting.Core.Configuration;
@@ -266,10 +267,24 @@ public sealed class ClaudeSettingsGuard(AppConfig config)
         }
     }
 
-    private static void Write(string path, JsonObject root) =>
-        AtomicFile.Write(path, root.ToJsonString(JsonOptions));
-
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+    /// <summary>
+    /// The file is the owner's: non-ASCII and the likes of <c>&lt;</c> stay as typed, and the line
+    /// endings (with the final one) stay those of the file being replaced.
+    /// </summary>
+    private static void Write(string path, JsonObject root)
+    {
+        var existing = File.Exists(path) ? File.ReadAllText(path) : "";
+        var newline = existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n"
+            : existing.Contains('\n') ? "\n"
+            : Environment.NewLine;
+        var options = new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            NewLine = newline,
+        };
+        AtomicFile.Write(path, root.ToJsonString(options) + (existing.EndsWith('\n') ? newline : ""));
+    }
 
     private static readonly JsonDocumentOptions JsonDocOptions = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
 }

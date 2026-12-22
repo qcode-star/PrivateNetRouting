@@ -355,4 +355,19 @@ public partial class GuardTests
         Assert.Equal(GuardState.Partial, status.State);
         Assert.Contains("attribution", status.Drift!);
     }
+
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    public void SettingsSyncKeepsTheOwnersTextReadableAndItsLineEndings(string newline)
+    {
+        var config = SettingsConfig();
+        File.WriteAllText(config.Claude.SettingsPath, "{" + newline + "  \"note\": \"caf\u00e9 <a> & 'b'\"" + newline + "}" + newline);
+
+        new ClaudeSettingsGuard(config).Sync();
+
+        var text = File.ReadAllText(config.Claude.SettingsPath);
+        Assert.Contains("caf\u00e9 <a> & 'b'", text);
+        Assert.Equal(newline == "\r\n", text.Contains('\r'));
+    }
 }
