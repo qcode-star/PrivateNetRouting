@@ -26,7 +26,12 @@ internal sealed class FakeChain : IChainSupervisor
     /// <summary>How many stops throw before they start succeeding; 0 — every stop throws.</summary>
     public int StopFailures { get; set; }
 
+    /// <summary>How many idle-stop attempts answer false (a concurrent operation) before stopping.</summary>
+    public int IdleStopRefusals { get; set; }
+
     private int _stopCalls;
+
+    private int _idleStopCalls;
 
     public FakeChain()
     {
@@ -59,6 +64,18 @@ internal sealed class FakeChain : IChainSupervisor
         }
 
         return Task.CompletedTask;
+    }
+
+    public async Task<bool> TryStopIdleAsync(Func<bool> stillIdle, IProgress<ChainStep>? progress, CancellationToken ct)
+    {
+        _idleStopCalls++;
+        if (_idleStopCalls <= IdleStopRefusals || !stillIdle())
+        {
+            return false;
+        }
+
+        await StopAsync(progress, ct);
+        return true;
     }
 }
 

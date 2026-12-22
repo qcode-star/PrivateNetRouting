@@ -122,9 +122,25 @@ public sealed class WatchdogService(
             }
         }
 
+        string? resumedDuringStop = null;
         try
         {
-            await chain.StopAsync(progress, ct).ConfigureAwait(false);
+            var stopped = await chain.TryStopIdleAsync(
+                () =>
+                {
+                    resumedDuringStop = usage.GetInUseReason(idleWindow);
+                    return resumedDuringStop is null;
+                },
+                progress,
+                ct).ConfigureAwait(false);
+            if (!stopped)
+            {
+                // the idle verdict went stale while another operation ran or the usage probe saw
+                // activity under the locks: skip this tick, it is not a stop failure
+                var skipReason = resumedDuringStop ?? "a chain operation is in flight";
+                log.Info($"watchdog: chain stop skipped — {skipReason}");
+                return new TickOutcome(false, skipReason);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {

@@ -38,7 +38,7 @@ public class WatchdogTests : IDisposable
 
         await watchdog.RunAsync(null, CancellationToken.None);
 
-        Assert.Equal(["delay", "usage.check", "wsl.stop:pnr-test", "usage.check", "chain.stop"], events);
+        Assert.Equal(["delay", "usage.check", "wsl.stop:pnr-test", "usage.check", "usage.check", "chain.stop"], events);
     }
 
     [Fact]
@@ -51,8 +51,10 @@ public class WatchdogTests : IDisposable
 
         await watchdog.RunAsync(null, CancellationToken.None);
 
-        Assert.Equal(3, usage.Checks);
-        Assert.Equal(["delay", "usage.check", "delay", "usage.check", "wsl.stop:pnr-test", "usage.check", "chain.stop"], events);
+        Assert.Equal(4, usage.Checks);
+        Assert.Equal(
+            ["delay", "usage.check", "delay", "usage.check", "wsl.stop:pnr-test", "usage.check", "usage.check", "chain.stop"],
+            events);
     }
 
     [Fact]
@@ -120,13 +122,40 @@ public class WatchdogTests : IDisposable
     {
         var events = new List<string>();
         var chain = new FakeChain(events) { StopThrows = new ChainException("daemon", new IOException("UAC declined")), StopFailures = 4 };
-        // idle, idle, busy, idle, idle, idle: two failures, a reset, two more failures, then success
-        var usage = new SequenceUsage([null, null, "claude processes: 1", null, null, null]);
+        // idle, idle, busy, idle, idle, idle: two failures, a reset, two more failures, then success;
+        // every idle tick also re-checks activity under the stop lock
+        var usage = new SequenceUsage([null, null, null, null, "claude processes: 1", null, null, null, null, null, null]);
         var watchdog = Create(usage: usage, wsl: null, chain: chain);
 
         await watchdog.RunAsync(null, CancellationToken.None);
 
         Assert.Equal(5, events.Count(e => e == "chain.stop"));
+    }
+
+    [Fact]
+    public async Task IdleStopSkippedWhileAnotherOperationRunsIsNotAFailure()
+    {
+        var events = new List<string>();
+        var chain = new FakeChain(events) { IdleStopRefusals = 3 };
+        var watchdog = Create(usage: new FakeUsage(null), wsl: null, chain: chain);
+
+        await watchdog.RunAsync(null, CancellationToken.None);
+
+        // three skipped ticks do not count as stop failures: the next idle tick still stops the chain
+        Assert.Equal(["chain.stop"], events);
+    }
+
+    [Fact]
+    public async Task ActivityRegainedBeforeTheStopLockKeepsTheChain()
+    {
+        var events = new List<string>();
+        // the initial check sees idle, the re-check under the stop lock sees activity, then idle again
+        var usage = new SequenceUsage([null, "claude processes: 1", null, null]);
+        var watchdog = Create(usage: usage, wsl: null, chain: new FakeChain(events));
+
+        await watchdog.RunAsync(null, CancellationToken.None);
+
+        Assert.Equal(["chain.stop"], events); // the first tick skipped the stop, the second stopped
     }
 
     private sealed class SequenceUsage(IReadOnlyList<string?> reasons) : IClaudeUsageProbe
@@ -146,7 +175,7 @@ public class WatchdogTests : IDisposable
         await watchdog.RunAsync(null, CancellationToken.None);
 
         Assert.Equal(["chain.stop"], events);
-        Assert.Equal(2, usage.Checks);
+        Assert.Equal(3, usage.Checks); // the failed tick, the next tick's check and its re-check under the stop lock
     }
 
     [Fact]

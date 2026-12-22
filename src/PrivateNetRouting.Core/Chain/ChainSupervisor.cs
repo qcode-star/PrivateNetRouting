@@ -148,6 +148,14 @@ public interface IChainSupervisor
     Task StopAsync(IProgress<ChainStep>? progress, CancellationToken ct);
 
     /// <summary>
+    /// Stops the chain only when the idle verdict is still valid and no other chain operation is
+    /// in flight: one non-waiting attempt to take both operation locks, then <paramref name="stillIdle"/>
+    /// is re-checked under them. Returns false when the verdict is stale or another operation runs;
+    /// false is a skipped idle stop, not an error.
+    /// </summary>
+    Task<bool> TryStopIdleAsync(Func<bool> stillIdle, IProgress<ChainStep>? progress, CancellationToken ct);
+
+    /// <summary>
     /// Stops only the links recorded in <paramref name="raised"/> by a bring-up — a cancelled
     /// launch extinguishes what it raised itself and leaves the links that already existed alone.
     /// The default is the full stop.
@@ -293,6 +301,43 @@ public sealed class ChainSupervisor(
     public Task StopRaisedAsync(ChainRaisedLinks raised, IProgress<ChainStep>? progress, CancellationToken ct) =>
         Task.Run(() => StopSerializedAsync(progress, ct, raised));
 
+    public Task<bool> TryStopIdleAsync(Func<bool> stillIdle, IProgress<ChainStep>? progress, CancellationToken ct) =>
+        Task.Run(() => TryStopIdleSerializedAsync(stillIdle, progress, ct));
+
+    private async Task<bool> TryStopIdleSerializedAsync(Func<bool> stillIdle, IProgress<ChainStep>? progress, CancellationToken ct)
+    {
+        // the idle verdict was taken before the locks: an operation in flight means another
+        // caller is raising or stopping the chain, so this verdict is stale — never wait for it
+        if (!await _operation.WaitAsync(0, ct).ConfigureAwait(false))
+        {
+            log.Debug("chain: idle stop skipped, another operation is in flight");
+            return false;
+        }
+
+        try
+        {
+            using var crossProcess = TryAcquireOperationLockOnce();
+            if (crossProcess is null)
+            {
+                log.Debug("chain: idle stop skipped, another process's operation is in flight");
+                return false;
+            }
+
+            if (!stillIdle())
+            {
+                log.Debug("chain: idle stop skipped, the chain is in use again");
+                return false;
+            }
+
+            await StopCoreAsync(progress, ct).ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            _operation.Release();
+        }
+    }
+
     private async Task StopSerializedAsync(IProgress<ChainStep>? progress, CancellationToken ct, ChainRaisedLinks? raised = null)
     {
         // a stop is never abandoned while it waits for this process's turn (the bring-up in flight
@@ -369,11 +414,13 @@ public sealed class ChainSupervisor(
     /// read-only folder) is logged and the operation runs without it at once — the operations are
     /// idempotent, and a broken lock must never keep the chain card from acting.
     /// </summary>
+    private string OperationLockPath => Path.Combine(
+        Path.GetDirectoryName(log.FilePath) ?? AppContext.BaseDirectory,
+        "chain-operation.lock");
+
     private async Task<IDisposable> AcquireOperationLockAsync(IProgress<ChainStep>? progress, CancellationToken waitToken)
     {
-        var path = Path.Combine(
-            Path.GetDirectoryName(log.FilePath) ?? AppContext.BaseDirectory,
-            "chain-operation.lock");
+        var path = OperationLockPath;
         var waiting = false;
         while (true)
         {
@@ -404,6 +451,29 @@ public sealed class ChainSupervisor(
             }
 
             await Task.Delay(50, waitToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// One non-waiting attempt at the cross-process lock: null — held by another process (the
+    /// caller skips its idle stop instead of waiting for that operation); an unopenable lock
+    /// still fails open like the waiting path.
+    /// </summary>
+    private IDisposable? TryAcquireOperationLockOnce()
+    {
+        var path = OperationLockPath;
+        try
+        {
+            return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+        }
+        catch (IOException ex) when (IsHeldByAnotherProcess(ex))
+        {
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log.Warn($"chain: the operation lock {path} cannot be opened, running without it: {ex.Message}");
+            return NoOperationLock.Instance;
         }
     }
 

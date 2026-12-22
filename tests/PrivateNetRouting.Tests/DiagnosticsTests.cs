@@ -637,6 +637,9 @@ public class DiagnosticsTests : IDisposable
 
     private sealed class FakeDiagChain(ChainState state) : IChainSupervisor
     {
+        public Task<bool> TryStopIdleAsync(Func<bool> stillIdle, IProgress<ChainStep>? progress, CancellationToken ct) =>
+            Task.FromResult(false);
+
         public Exception? Error { get; init; }
 
         public Task<ChainState> GetStateAsync(CancellationToken ct) =>

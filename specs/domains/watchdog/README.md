@@ -38,8 +38,12 @@ RunAsync(loop):
       Info "auto-stop"
       stop app hosts in RUNNING configured distros   (WSL step; skipped when none)
       re-check activity   (only when the WSL step ran — minutes passed)
-      still idle -> Chain.StopAsync through the orchestrator
-        success -> stopper exits
+      still idle -> Chain.TryStopIdleAsync through the orchestrator:
+                     one non-waiting attempt at both operation locks,
+                     activity re-checked under them
+        skipped (false: another operation in flight or activity resumed)
+              -> tick ends without stopping, not counted as a failure
+        stopped -> stopper exits
         failure -> ChainStopFailedException counted;
                    3 consecutive -> give up, rethrow, stopper exits
 ```

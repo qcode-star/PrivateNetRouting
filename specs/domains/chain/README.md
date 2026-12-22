@@ -24,6 +24,7 @@ public interface IChainSupervisor {
     Task<ChainState> GetStateAsync(CancellationToken ct);
     Task EnsureRunningAsync(IProgress<ChainStep>? progress, CancellationToken ct);
     Task StopAsync(IProgress<ChainStep>? progress, CancellationToken ct);
+    Task<bool> TryStopIdleAsync(Func<bool> stillIdle, IProgress<ChainStep>? progress, CancellationToken ct);
     // + defaulted overloads taking ChainRaisedLinks for rollback-scoped stops
 }
 

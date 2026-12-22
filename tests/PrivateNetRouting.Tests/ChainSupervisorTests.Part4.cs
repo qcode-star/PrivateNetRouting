@@ -306,6 +306,78 @@ public partial class ChainSupervisorTests
     }
 
     [Fact]
+    public async Task IdleStopSkipsWithoutWaitingForABringUpInFlight()
+    {
+        var gate = new TaskCompletionSource();
+        var daemon = new FakeDaemon(_calls) { EnsureGate = gate };
+        var supervisor = Create(daemon: daemon);
+        var bringUp = supervisor.EnsureRunningAsync(null, CancellationToken.None);
+        while (daemon.ConcurrentEnsures == 0)
+        {
+            await Task.Delay(10);
+        }
+
+        try
+        {
+            var tryStop = supervisor.TryStopIdleAsync(() => true, null, CancellationToken.None);
+            var completed = await Task.WhenAny(tryStop, Task.Delay(500));
+            Assert.Same(tryStop, completed); // not blocked behind the bring-up
+            Assert.False(await tryStop);
+            Assert.DoesNotContain("daemon.kill", _calls);
+        }
+        finally
+        {
+            gate.SetResult();
+            await bringUp;
+        }
+
+        Assert.True(await supervisor.TryStopIdleAsync(() => true, null, CancellationToken.None)); // the lock was not leaked
+    }
+
+    [Fact]
+    public async Task IdleStopSkipsWithoutWaitingForAnotherProcessesOperation()
+    {
+        var lockPath = Path.Combine(Path.GetDirectoryName(_logPath)!, "chain-operation.lock");
+        using var holder = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+        var supervisor = Create();
+
+        var tryStop = supervisor.TryStopIdleAsync(() => true, null, CancellationToken.None);
+        var completed = await Task.WhenAny(tryStop, Task.Delay(500));
+
+        Assert.Same(tryStop, completed);
+        Assert.False(await tryStop);
+        Assert.Empty(_calls);
+    }
+
+    [Fact]
+    public async Task IdleStopStopsWhenNothingBlocksAndTheChainIsStillIdle()
+    {
+        var supervisor = Create();
+        var checkedUnderLock = false;
+        var tryStop = supervisor.TryStopIdleAsync(
+            () =>
+            {
+                checkedUnderLock = true;
+                return true;
+            },
+            null,
+            CancellationToken.None);
+
+        Assert.True(await tryStop);
+        Assert.True(checkedUnderLock);
+        Assert.Contains("keeper.kill", _calls);
+    }
+
+    [Fact]
+    public async Task IdleStopSkipsWhenActivityResumedBeforeTheStop()
+    {
+        var supervisor = Create();
+
+        Assert.False(await supervisor.TryStopIdleAsync(() => false, null, CancellationToken.None));
+        Assert.Empty(_calls);
+    }
+
+    [Fact]
     public async Task ACancelledWaiterLeavesTheOperationLockFree()
     {
         var gate = new TaskCompletionSource();

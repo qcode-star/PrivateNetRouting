@@ -43,6 +43,13 @@ keeper.kill`; every step runs even after earlier failures (the first failure is 
 receive `CancellationToken.None`. `StopRaisedAsync(raised, …)` stops exactly the links marked
 in `ChainRaisedLinks` (rollback of a cancelled bring-up/launch).
 
+**Idle stop** (`TryStopIdleAsync(stillIdle, …)`): one non-waiting attempt to take both locks —
+the in-process semaphore and the cross-process lock file. When either is held (another operation
+is in flight) it returns false at once instead of waiting; with both taken, `stillIdle` is
+re-checked under them and false skips the stop without running any step. A true runs the full
+stop; a stop failure raises `ChainException` as in `StopAsync`. The manual `StopAsync` keeps
+waiting for the locks.
+
 **Rollback attribution**: `ChainRaisedLinks` marks each link *before* its start attempt, under
 the lock. A bring-up cancelled while still waiting for the lock marks nothing and rolls back
 nothing.
