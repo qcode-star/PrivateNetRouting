@@ -40,7 +40,8 @@ profile that asked.
 the helper takes system locations (the tailscale install, hosts, PowerShell, the Codex requirements
 file, its own log and the result directory) from constants and warns when the config says otherwise.
 
-**What it refuses**: a result file outside the pinned directory or name shape, a config that is not an
+**What it refuses**: a result file outside the pinned directory
+(`%ProgramData%\PrivateNetRouting\elevated`) or name shape, a config that is not an
 absolute local `.json`, a state directory it would create at an unsafe path, and a reparse point in
 place of anything it writes: a junction planted there would redirect an administrator's write.
 
