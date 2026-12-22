@@ -92,7 +92,7 @@ public sealed class PowerShellBanSystemOps(AppConfig config, IPowerShellExecutor
     {
         var name = ShellQuoting.PowerShellSingleQuote(config.Guard.NrptRuleName);
         var remove = $"Get-DnsClientNrptRule | Where-Object {{ $_.DisplayName -eq {name} }} | Remove-DnsClientNrptRule -Force";
-        if (!apply)
+        if (!apply || config.BanTrees.Count == 0)
         {
             return $"$ErrorActionPreference = 'Stop'\n{remove}";
         }
@@ -113,7 +113,7 @@ public sealed class PowerShellBanSystemOps(AppConfig config, IPowerShellExecutor
         // "no rules in the group" is an error of the rule lookup, hence its SilentlyContinue — which
         // would hide an unreachable firewall as well, so that is asked for first
         var remove = $"Get-NetFirewallProfile | Out-Null\nGet-NetFirewallRule -Group {group} -ErrorAction SilentlyContinue | Remove-NetFirewallRule";
-        if (!apply)
+        if (!apply || config.FirewallSubnets.Count == 0)
         {
             return $"$ErrorActionPreference = 'Stop'\n{remove}";
         }

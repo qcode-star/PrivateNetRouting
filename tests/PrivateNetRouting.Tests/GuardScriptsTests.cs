@@ -159,4 +159,19 @@ public partial class GuardTests
     {
         public Task<(int Code, string Output)> RunScriptAsync(string script, CancellationToken ct) => Task.FromResult((0, ""));
     }
+
+    [Fact]
+    public void AnEmptyBanListLeavesOnlyTheRemovalInItsScript()
+    {
+        var config = new AppConfig();
+        config.Claude.BanTrees.Clear();
+        config.Codex.BanTrees.Clear();
+        config.Claude.FirewallSubnets.Clear();
+        config.Codex.FirewallSubnets.Clear();
+        var ops = new PowerShellBanSystemOps(config, new StubPowerShell());
+
+        // Add-DnsClientNrptRule refuses an empty namespace list
+        Assert.Equal(ops.BuildNrptScript(apply: false), ops.BuildNrptScript(apply: true));
+        Assert.Equal(ops.BuildFirewallScript(apply: false), ops.BuildFirewallScript(apply: true));
+    }
 }

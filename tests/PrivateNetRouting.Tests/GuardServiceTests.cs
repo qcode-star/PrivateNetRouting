@@ -529,4 +529,81 @@ public partial class GuardTests
         await service.SetSystemProxyAsync(false, CancellationToken.None);
         Assert.Equal(["127.0.0.1:18082"], sysProxy.DisabledWith); // the address is passed as the ours-hint
     }
+
+    [Theory]
+    [InlineData("hosts")]
+    [InlineData("nrpt")]
+    [InlineData("firewall")]
+    public async Task ALayerWithAnEmptyListIsNotRequiredAndItsLeftoversArePartial(string layer)
+    {
+        var (service, config) = AppliedBan(state => state);
+        var hosts = layer == "hosts";
+        if (hosts)
+        {
+            config.Claude.BanHosts.Clear();
+            config.Codex.BanHosts.Clear();
+        }
+        else if (layer == "nrpt")
+        {
+            config.Claude.BanTrees.Clear();
+            config.Codex.BanTrees.Clear();
+        }
+        else
+        {
+            config.Claude.FirewallSubnets.Clear();
+            config.Codex.FirewallSubnets.Clear();
+        }
+
+        // the old rules of the emptied layer are still there
+        Assert.Equal(GuardState.Partial, (await service.GetStatusAsync(CancellationToken.None)).Ban.State);
+
+        var (withoutLeftovers, emptied) = AppliedBan(state => layer switch
+        {
+            "nrpt" => state with { NrptRules = 0, NrptNamespaces = [] },
+            "firewall" => state with { FirewallRules = 0, FirewallSubnets = [] },
+            _ => state,
+        });
+        if (hosts)
+        {
+            emptied.Claude.BanHosts.Clear();
+            emptied.Codex.BanHosts.Clear();
+            HostsFileBlock.Apply(emptied.Guard.HostsFile, emptied.Guard.HostsBeginMarker, emptied.Guard.HostsEndMarker, emptied.Guard.HostsComment, emptied.BanHosts);
+            Assert.DoesNotContain(emptied.Guard.HostsBeginMarker, File.ReadAllText(emptied.Guard.HostsFile));
+        }
+        else if (layer == "nrpt")
+        {
+            emptied.Claude.BanTrees.Clear();
+            emptied.Codex.BanTrees.Clear();
+        }
+        else
+        {
+            emptied.Claude.FirewallSubnets.Clear();
+            emptied.Codex.FirewallSubnets.Clear();
+        }
+
+        Assert.Equal(GuardState.On, (await withoutLeftovers.GetStatusAsync(CancellationToken.None)).Ban.State);
+    }
+
+    [Fact]
+    public async Task ABanWithEveryListEmptyIsOffAndSaysWhy()
+    {
+        var config = new AppConfig();
+        config.Guard.HostsFile = Path.Combine(_tempDir, "hosts-no-lists");
+        foreach (var list in new[]
+        {
+            config.Claude.BanHosts, config.Codex.BanHosts, config.Claude.BanTrees, config.Codex.BanTrees,
+            config.Claude.FirewallSubnets, config.Codex.FirewallSubnets,
+        })
+        {
+            list.Clear();
+        }
+
+        var service = MakeService(config, new FakeEgressPolicyStore(), new FakeBanSystemOps(), new FakeSystemProxyStore(), new FakeElevatedRunner(), out _);
+
+        var snapshot = await service.GetStatusAsync(CancellationToken.None);
+
+        Assert.Equal(GuardState.Off, snapshot.Ban.State);
+        Assert.True(snapshot.Ban.ListsEmpty);
+        Assert.Contains("the ban lists are empty", snapshot[GuardKind.LocalBan].Detail);
+    }
 }

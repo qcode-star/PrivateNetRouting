@@ -69,9 +69,18 @@ public static class HostsFileBlock
             string.Join("\n", block) == string.Join("\n", desired));
     }
 
-    /// <summary>Writes (or updates) the block; if already current, the file is left untouched.</summary>
+    /// <summary>
+    /// Writes (or updates) the block; if already current, the file is left untouched. No names — no
+    /// block: an existing one is removed.
+    /// </summary>
     public static void Apply(string path, string begin, string end, string comment, IReadOnlyList<string> domains)
     {
+        if (domains.Count == 0)
+        {
+            Remove(path, begin, end);
+            return;
+        }
+
         var (encoding, bom, lines) = ReadForWrite(path);
         ThrowIfUnterminated(lines, begin, end);
         var (kept, current) = Split(lines, begin, end);

@@ -216,11 +216,21 @@ public sealed class GuardService(
             // is not "on": the card then offers "enable all", which re-applies it
             var nrptCurrent = layers.NrptRules == 0 || BanLayersMatch.SameNamespaces(layers.NrptNamespaces, config.BanTrees);
             var firewallCurrent = layers.FirewallRules == 0 || BanLayersMatch.SameSubnets(layers.FirewallSubnets, config.FirewallSubnets);
-            var allPresent = hostsLayerOn && layers.NrptRules > 0 && layers.FirewallRules > 0;
+            // a layer with an empty list is not wanted: it is not required, and what is left of it
+            // makes the ban partial until "enable" removes it
+            (bool Wanted, bool Present)[] shape =
+            [
+                (config.BanHosts.Count > 0, hostsLayerOn),
+                (config.BanTrees.Count > 0, layers.NrptRules > 0),
+                (config.FirewallSubnets.Count > 0, layers.FirewallRules > 0),
+            ];
+            var nothingWanted = !shape.Any(layer => layer.Wanted);
+            var asWanted = !nothingWanted && shape.All(layer => layer.Wanted == layer.Present);
+            var hostsCurrent = !shape[0].Wanted || hosts.Current;
             var firewallInactive = Math.Max(0, layers.FirewallRules - layers.FirewallActiveRules);
-            var state = allPresent && hosts.Current && nrptCurrent && firewallCurrent && firewallInactive == 0 ? GuardState.On
-                : hostsLayerOn || layers.NrptRules > 0 || layers.FirewallRules > 0 ? GuardState.Partial
-                : GuardState.Off;
+            var state = !shape.Any(layer => layer.Present) ? GuardState.Off
+                : asWanted && hostsCurrent && nrptCurrent && firewallCurrent && firewallInactive == 0 ? GuardState.On
+                : GuardState.Partial;
             ban = new LocalBanStatus(
                 state,
                 hosts.EntryCount,
@@ -234,6 +244,7 @@ public sealed class GuardService(
                 FirewallCurrent = firewallCurrent,
                 FirewallInactiveRules = firewallInactive,
                 FirewallProfilesOff = layers.FirewallProfilesOff,
+                ListsEmpty = nothingWanted && state == GuardState.Off,
             };
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -392,7 +403,7 @@ public sealed class GuardService(
     {
         return
         [
-            new(GuardKind.LocalBan, ban.State, ban.Detail ?? $"hosts: {ban.HostsEntries} names{(ban.HostsCurrent || ban.HostsEntries == 0 ? "" : " (stale list)")}; NRPT: {ban.NrptRules} rule(s) on {ban.NrptNamespaces.Count} namespaces{(ban.NrptCurrent ? "" : " (stale list)")}; firewall: {ban.FirewallRules} rule(s) on {ban.FirewallSubnets.Count} subnets{(ban.FirewallCurrent ? "" : " (stale list)")}{ban.FirewallNote}"),
+            new(GuardKind.LocalBan, ban.State, ban.Detail ?? (ban.ListsEmpty ? "the ban lists are empty" : null) ?? $"hosts: {ban.HostsEntries} names{(ban.HostsCurrent || ban.HostsEntries == 0 ? "" : " (stale list)")}; NRPT: {ban.NrptRules} rule(s) on {ban.NrptNamespaces.Count} namespaces{(ban.NrptCurrent ? "" : " (stale list)")}; firewall: {ban.FirewallRules} rule(s) on {ban.FirewallSubnets.Count} subnets{(ban.FirewallCurrent ? "" : " (stale list)")}{ban.FirewallNote}"),
             new(GuardKind.EgressPolicy, policy.Managed ? policy.State : GuardState.Off, PolicyDetailText(policy)),
             new(GuardKind.ClaudeSettings, settings.State, ClaudeSettingsGuard.DescribeStatus(settings)),
             new(GuardKind.CodexSettings, codex.State, CodexSettingsGuard.DescribeStatus(codex)),

@@ -213,6 +213,7 @@
     <s:String x:Key="Main.Guard.Ban">Локальный бан</s:String>
     <s:String x:Key="Main.Guard.Ban.DetailFmt">hosts: {0} имён · NRPT: {1} зон · firewall: {2} правил</s:String>
     <s:String x:Key="Main.Guard.Ban.Off">правил hosts/NRPT/firewall нет</s:String>
+    <s:String x:Key="Main.Guard.Ban.ListsEmpty">списки запрета пусты</s:String>
     <s:String x:Key="Main.Guard.Ban.StaleMark">(список устарел)</s:String>
     <s:String x:Key="Main.Guard.Ban.Stale">Бан отличается от конфига (блок в hosts, пространства имён NRPT или подсети firewall) — включите бан заново, чтобы обновить.</s:String>
     <s:String x:Key="Main.Guard.Ban.InactiveMarkFmt">(правила firewall не блокируют: {0})</s:String>

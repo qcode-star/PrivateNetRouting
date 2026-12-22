@@ -783,7 +783,7 @@ public partial class MainWindow : Window
         var staleHosts = snapshot.Ban.Stale;
         var banDetail = snapshot.Ban.Detail ?? (snapshot.Ban.State switch
         {
-            GuardState.Off => Loc.S("Main.Guard.Ban.Off"),
+            GuardState.Off => Loc.S(snapshot.Ban.ListsEmpty ? "Main.Guard.Ban.ListsEmpty" : "Main.Guard.Ban.Off"),
             GuardState.Unknown => Loc.S("Main.Guard.Unknown"),
             _ => Loc.F("Main.Guard.Ban.DetailFmt", snapshot.Ban.HostsEntries, snapshot.Ban.NrptNamespaces.Count, snapshot.Ban.FirewallRules),
         });

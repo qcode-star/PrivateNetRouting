@@ -81,6 +81,9 @@ public sealed record LocalBanStatus(
     /// <summary>The NRPT rule covers exactly the configured subtrees (no rule — nothing to be stale).</summary>
     public bool NrptCurrent { get; init; } = true;
 
+    /// <summary>Off because every ban list is empty: there is nothing to apply.</summary>
+    public bool ListsEmpty { get; init; }
+
     /// <summary>The firewall rules block exactly the configured subnets (no rule — nothing to be stale).</summary>
     public bool FirewallCurrent { get; init; } = true;
 
