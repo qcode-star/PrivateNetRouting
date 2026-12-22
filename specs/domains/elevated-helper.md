@@ -66,15 +66,19 @@ including a stop requested from a cancelled start — applies exactly the profil
 
 **Result file**: under the pinned `%ProgramData%\PrivateNetRouting\elevated` directory, name
 shape `<command>=<8-hex-nonce>.result`; content `ok <detail>` / `fail <message>`, written
-atomically (temp + rename). The parent polls every 500 ms up to `uacWaitSeconds`; a
-`.cancel` suffix marker aborts or kills an in-flight helper; results older than a day are
+atomically (temp + rename). The parent polls every 500 ms up to `uacWaitSeconds` and reads
+once more at the deadline; with no result it drops the `.cancel` marker (a UAC prompt confirmed
+late starts nothing) and reports the start as not confirmed. The `.cancel` suffix marker aborts
+or kills an in-flight helper; results older than a day are
 swept.
 
 **What the helper refuses**: a result file outside the pinned shape, a non-absolute/non-`.json`
 config path, a stateDir that is not an absolute inert local path ("refusing to create it as
-administrator"). The chain helper pins the system Tailscale install and the system PowerShell
+administrator"). It also refuses to write through a reparse point: a junction or symlink in
+place of the pinned directory or its parent, the result file or the helper log. The chain helper
+pins the system Tailscale install and the system PowerShell
 (a differing `powerShellPath`/`logging.directory` is warned and ignored); the guard helper
-pins the system hosts file and PowerShell (`PinSystemLocations`).
+pins the system hosts file, PowerShell and Codex requirements file (`PinSystemLocations`).
 
 **Command bodies**:
 - `--elevated-start-daemon` — cancel-marker check, binary pinning, dev flag from the pinned
@@ -108,7 +112,9 @@ pins the system hosts file and PowerShell (`PinSystemLocations`).
 - The result file is the only channel from helper to parent; it lives in the pinned directory
   and matches the expected name shape.
 - An already elevated host runs the command in-process — no nested UAC.
-- Helper logs go to the pinned `chain-elevated.log` regardless of the user's logging config.
+- Helper logs go to the pinned `chain-elevated.log` (chain commands) or `guard-elevated.log`
+  (guard commands) regardless of the user's logging config.
+- The helper only reads an existing config and never creates one; a missing file is a failure.
 
 ## Configuration
 

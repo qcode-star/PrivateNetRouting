@@ -27,7 +27,8 @@ indeterminate bar otherwise.
 
 **Stop/close rules**: "Stop" is enabled only before the installation — the Chain, Download and
 (UpdateWindow) package-verification phases (Codex: it also cancels the Store item); "Close" is
-disabled during Install and refused there (`Update.Install.NoClose`); closing during those
+disabled and refused (`Update.Install.NoClose`) during Install, and in the Codex window from the
+moment the Store accepts the item until it settles, download included; closing during the other
 earlier phases asks for confirmation. The verification belongs to the Download step and turns it
 failed on a refused package. UpdateWindow
 adds a pre-install pause when Claude is running (`Install now`/`Defer`; Stop = defer) and the

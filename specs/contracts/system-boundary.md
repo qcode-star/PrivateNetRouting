@@ -26,7 +26,7 @@ reached without an interface that the tests can fake.
 | `IStoreUpdateSource` / `IStoreInstallHandle` (`StoreUpdateSource`) | `Updater` | Codex updater | WinRT AppInstallManager |
 | `ICodexVersionManifest` (`CodexVersionManifest`) | `Updater` | Codex updater | offered-version manifest |
 | `IClaudeProcessSource` / `IClaudeProcessHandle` (`RunningClaudeProcessSource`) | `Updater` | both updaters | running app handles for the close |
-| `IRunningAppCloser` (`WindowsRunningAppCloser`) | `Launcher` | launchers (restart, manual stop), updaters | graceful close + tree kill |
+| `IRunningAppCloser` (`WindowsRunningAppCloser`) | `Launcher` | launchers (restart, manual stop) | graceful close + tree kill |
 | `IEgressPolicyStore` (`RegistryEgressPolicyStore`) | `Guard` | GuardService | HKLM managed policy |
 | `ICodexRequirementsStore` (`FileCodexRequirementsStore`) | `Guard` | GuardService, elevated helper | machine-wide Codex requirements.toml |
 | `IBanSystemOps` (`PowerShellBanSystemOps`) | `Guard` | GuardService | NRPT + firewall |
@@ -40,13 +40,14 @@ Static system helpers (not interfaces, but boundary code): `ProcessOps` (cmd lau
 file redirection that outlives the app, handle pinning), `WindowsPrivilege`, `ProcessMatch`
 (PID-reuse-safe matching/kills), `AtomicFile`, `FileLock` (per-target cross-process write lock),
 `ShellQuoting` (single PowerShell/bash literal quoting), `CommandLineSafety`,
-`ElevatedHelperArguments`, `ElevatedHelperTrust`, `WslGateway`.
+`ElevatedHelperArguments`, `ElevatedHelperTrust`, `WslGateway`, `ExclusiveFile` (the one
+exclusive-open attempt behind every lock file; only a sharing violation means "held").
 
 ## Initialization
 
 `ProxyRuntime.FromConfig` constructs every implementation above with its config-derived
 parameters and injects them into the modules; the hosts never build a system implementation
-directly. The tests substitute fakes — some shared in `tests/PrivateNetRouting.Tests/Fakes.cs`
+directly. The tests substitute fakes — some shared in `tests/PrivateNetRouting.Tests/Fakes/`
 (`FakeFinderByName`, `FakeResolver`, `FakeAppCloser`, `FakeAppReleaseFeed`, `ManualTimeProvider`,
 `BlockingDohSource`), many defined alongside the tests that need them
 (`FakePortProbe`, `FakeProxyInstance`, `FakeFinderById`, `FakeTcpTable`, …).

@@ -81,6 +81,9 @@ chain, no UAC.
   shortcuts. A config reload switches the tray and the shortcuts; an open window keeps the icon
   it was created with (its title bar and taskbar button follow the next start).
 - Closing or minimizing the window never stops the proxy or the idle stopper.
+- The main window's polling timers (status, chain, guards) run only while it is visible and
+  refresh at once when it is shown again; probes run off the UI thread and a poll still in
+  flight is not started again.
 - The tray is a WinForms `NotifyIcon` referenced for that alone (global usings removed to
   avoid WPF name conflicts).
 - All visual properties come from the `App.xaml` token dictionary

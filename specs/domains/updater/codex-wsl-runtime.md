@@ -40,7 +40,7 @@ downloaded through the proxied client with progress and its sha256 is verified -
 runtime entries are unpacked (`bin/codex`, `bin/codex-code-mode-host`,
 `bin/codex-exec-server`, `codex-resources/bwrap`, `codex-path/rg`, `codex-package.json` — the
 version and target inside must match) -> per distro an install script runs as the configured
-user: a fresh `runtime-<uuid>` directory (0700) with the five files (755), an atomic `current`
+user: a fresh `runtime-<uuid>` directory (0700) with the five files (755), the new `codex` answering `--version` before an atomic `current`
 symlink switch (`ln -s` + `mv -Tf`), the runtimes beyond the previous one removed, `PNR-OK` as
 the success marker -> the version is re-read and must equal the Windows CLI's. Each run unpacks
 into its own staging directory, removed after the install and on a failed unpack; one left by a
@@ -77,6 +77,7 @@ failure is a hint — the Store result stays as it is.
   trusted).
 - A package that fails the sha256 or describes another version/target -> `IOException`, nothing
   is installed.
+- A distro that was to be updated and is not running at the final re-read -> `IOException`.
 - A distro script failure -> `IOException` with the script output tail; the script's trap
   removes the fresh runtime directory and `current` stays on the previous runtime.
 - A stopped distro -> skipped with a reason, never booted.

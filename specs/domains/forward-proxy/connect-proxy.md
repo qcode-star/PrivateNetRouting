@@ -22,7 +22,8 @@ Pipeline order per accepted connection (`HandleClientAsync`):
    `headerTimeoutSeconds`. A client that never completes the request is closed quietly
    (Debug log, no HTTP answer, not a failed connection). Oversized header: silent close.
 2. **Parse** (`ConnectRequestParser.TryParse`) — request line must be exactly three
-   space-separated parts, method `CONNECT` (case-insensitive), terminated by `\r`. Authority:
+   space-separated parts, method `CONNECT` (case-insensitive), terminated by `\r`; a line longer than
+   `MaxRequestLineBytes` = 2048 is rejected (`400`). Authority:
    bracketed IPv6 literal, `host:port`, or bare host (default port 443); port 1..65535. Accepted
    host forms: bracketed IPv6 literal without zone, canonical dotted-quad IPv4 only (platform
    shorthands like `1` or `0x7f.1` are rejected), or an LDH DNS name (ASCII letters/digits/`-`/`_`,

@@ -63,7 +63,8 @@ throttled (5 s minimum gap doubling to 15 s). A refresh cancelled by pool dispos
 cancellation and is not counted as a failed round.
 
 Netmap discovery (`TailscaleNetmapDohSource`): runs `<cliPath> --socket <socket> debug netmap`
-(40 s hard timeout, stdout/stderr drained concurrently), extracts `http(s)://host[:port]/dns-query`
+(one 40 s budget for the command and the named-host resolution,
+stdout/stderr drained concurrently), extracts `http(s)://host[:port]/dns-query`
 entries; IP literals kept as-is; a named host is resolved once at discovery with the system
 resolver (resolver names are not part of the ban) and the name is kept for SNI; unresolvable
 hosts are skipped (Warn once per distinct message).

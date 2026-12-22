@@ -67,8 +67,8 @@ splitting): the GUI/worker form by the `--watchdog-worker` marker, `pnr.exe` by 
 the first argument after the global options (`pnr logs show watchdog` is not a stopper); the
 executable directory must be this installation's, and the profile must match (`--profile` in
 the command line; a default-profile worker carries none) — one profile's stop, chain-stopped
-hook or status never touches another profile's stopper. Stop kills only re-identified pids
-(pid-reuse guard), spares the calling stopper.
+hook or status never touches another profile's stopper. Stop pins each stopper's process handle,
+re-checks its identity and kills its process tree (pid-reuse guard), sparing the calling stopper.
 
 **autoStart** (`watchdog.autoStart`, default on): after every successful chain raise the
 orchestrator's hook re-arms the stopper fire-and-forget (tracked so a CLI can await it before

@@ -70,7 +70,8 @@ open; all blocked = blocked; otherwise null ("not checked").
 - A malformed maintained file (unparseable `settings.json`, unterminated hosts block) is never
   rewritten: status `Unknown`/refusal instead.
 - An app disabled in the config (`claude.enabled`/`codex.enabled=false`) is skipped entirely:
-  no file of it is written or created, and its half has no vote in the status.
+  no file of it is written or created, policy on/off neither applies nor removes its managed
+  policy, and its half has no vote in the status.
 - The elevated helper pins system locations (PowerShell, hosts file) regardless of config.
 - `GuardAggregate` treats SystemProxy as non-voting; a layer with no verdict has no vote;
   Unknown dominates; all voting layers on = all-on.
@@ -96,6 +97,11 @@ parallel one):
 | `managePolicy` | `true` | false - another profile owns the machine-wide managed policy (Claude registry + Codex requirements) |
 | `manageSystemProxy` | `true` | false - another profile owns the per-user WinINET switch |
 | `banProbes` | 2 probe names | inside ban trees, outside hosts lists |
+
+The validator requires every `banHosts`, `banTrees` and `guard.banProbes` entry to be a plain
+host name (ASCII letters, digits, `-`, `_`; no leading or trailing dot), every `firewallSubnets`
+entry to be an IP address or subnet, the hosts markers to be non-empty single lines and the hosts
+comment a single line.
 
 The name lists themselves (`claude.banHosts/banTrees/firewallSubnets`, same for `codex`) live
 in the app sections; the union is exposed as `BanHosts`/`BanTrees`/`FirewallSubnets`. The Codex

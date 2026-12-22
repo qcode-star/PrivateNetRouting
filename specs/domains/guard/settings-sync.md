@@ -135,6 +135,8 @@ written or created, its status reads `Off` with "not synced", and its half has n
 ## Error Handling
 
 - A malformed maintained file is never rewritten (status `Unknown`, `Sync` refuses).
+- A root `features` defined as a non-table value is refused with `InvalidDataException` by the
+  `config.toml` and requirements editors.
 - A `features` inline table, dotted `features.network_proxy.*` keys, or `network_proxy`/`domains`
   defined as a value or dotted key in their parent table leave the network block unedited: `Sync`
   refuses with `InvalidDataException` instead of producing invalid TOML (the flag editor still

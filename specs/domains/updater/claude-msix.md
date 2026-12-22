@@ -34,17 +34,24 @@ is not reported as progress).
 HEAD for the total size (a failed HEAD surfaces as `IOException`). Resume manifest
 `resume.manifest` binds parts to exactly (`url`, `length`, `chunkBytes`); a mismatch discards
 the whole `.parts` directory. A second concurrent download of the same target is refused
-(`<target>.lock`). Success concatenates, verifies the length, deletes `.parts`; an already
-complete target short-circuits. Cancellation keeps the parts (resumable). The activity marker
+(`<target>.lock`) after a 15 s wait. Success assembles the parts into
+`<target>.assembling`, verifies the length, renames it over the target, records `<target>.meta`
+(url, length) and deletes `.parts`; a target short-circuits only when its length and `.meta`
+match this URL. Discarding a cached package removes its `.meta` and `.parts` with it. Before
+downloading, the cache drive holds the parts still missing, a second copy of the package for
+assembly and 300 MiB of install headroom (a reusable target needs only the headroom), otherwise
+the run fails with `IOException`. Cancellation keeps the parts (resumable). The activity marker
 is touched before and throughout.
 
-**Verification** (`VerifyPackageAsync`, run at Verify and again before install):
+**Verification** (`VerifyPackageAsync`, run at Verify, and by an install that receives no verified package):
 `MsixIdentity` from `AppxManifest.xml` — Name and Publisher must equal the installed package's
 (case-insensitive), architecture must match the OS (or `neutral`), the package version must not
-be older than installed. Failures throw `PackageVerificationException`; a cached failing
+be older than installed. Failures, a damaged package included (not a readable ZIP, or a broken
+or incomplete `AppxManifest.xml`), throw `PackageVerificationException`; a cached failing
 package is deleted unless `--keep-file`.
 
-**Install**: re-verify; the installed-version check (`IsInstalledVersion`) short-circuits to
+**Install**: verify, unless the run hands in its `VerifiedPackage` (the identity and the
+installed state it was checked against), which is reused; the installed-version check (`IsInstalledVersion`) short-circuits to
 `AlreadyInstalled` unless `--force`; close Claude (unless `--keep-running`);
 `Add-AppxPackage -ForceApplicationShutdown` (suppressed by `--keep-running`); an installer
 refusal removes a cached file (unless `--keep-file`); re-read the installed version —

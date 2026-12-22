@@ -15,6 +15,7 @@ activity marker fresh so idle auto-stop never kills the chain under it.
 - `src/PrivateNetRouting.Core/Updater/CodexWslUpdater.cs` — the distro Linux CLI (detail: [Codex WSL runtime](codex-wsl-runtime.md))
 - `src/PrivateNetRouting.Core/Updater/UpdaterChain.cs` — the shared `Chain` phase step (live CONNECT roundtrip, on failure an idempotent bring-up, then the roundtrip again)
 - `src/PrivateNetRouting.Core/Updater/ClaudeProcessSource.cs` — running-Claude handles for the close step (shared)
+- `src/PrivateNetRouting.Core/Updater/ProcessClose.cs` — `ProcessCloser`, the close step of both app updaters
 - `src/PrivateNetRouting.Core/Updater/PowerShellAppxPackageSource.cs` — `Get-AppxPackage`/`Add-AppxPackage` wrapper
 
 ## Core Types
@@ -42,7 +43,8 @@ check offered vs installed
        no advance                  -> NoChange  (CLI exits non-zero)
 ```
 
-Shared close semantics (before an install): graceful `CloseMainWindow`, wait
+Shared close semantics (before an install): `WM_CLOSE` to every top-level window of each process,
+hidden ones included (an app sitting in the tray is reached), wait
 `closeWaitSeconds` (1 s polls), tree kill, settle `killSettleSeconds`. `keepRunning` skips the
 close entirely (Claude: no `-ForceApplicationShutdown`, an in-use install fails instead).
 
@@ -56,8 +58,7 @@ close entirely (Claude: no `-ForceApplicationShutdown`, an in-use install fails 
 - The download keeps the activity marker fresh (once before, then on every progress tick).
 - A cached package that fails verification, or that the installer refuses, is removed unless
   `--keep-file`; a user-pointed file (`--install-from`) is never deleted.
-- The app being updated is closed by the shared close contract
-  ([Running app](../launchers/running-app.md)) before any install.
+- The app being updated is closed by the shared close semantics above before any install.
 - The Codex WSL runtime matches the Windows CLI bundled with the app package; only running
   configured distros are touched, and a check never starts a distro or raises the chain.
 

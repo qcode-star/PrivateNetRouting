@@ -59,8 +59,8 @@ app enabled its stop button sits in the launch row next to that pair (the missin
 room).
 No dialog: the click is the decision; the chain stays untouched, and a stop that started is not
 cancelled. The launch buttons keep their meaning — a launch of a running copy still activates
-its window. Both stop buttons gray out while a chain/launch/stop operation runs; a launch waits
-while a stop runs. The result line says what was found ("nothing to stop" included), how many
+its window. Both stop buttons gray out while a chain/launch/stop operation runs; launches and chain
+operations wait while a stop runs. The result line says what was found ("nothing to stop" included), how many
 Windows processes were closed and the WSL outcome; survivors make it a partial result.
 
 **Guards card**: four rows (ban / policy / settings / WSL) with per-layer state words and
@@ -76,6 +76,8 @@ the live ban verdict) / "disable all" (ban + policy, one elevation). Status is p
 - A failing chain link paints its rail stage Failed (cross) with the component's message; the
   operation slot clears and the card collapses back on success only.
 - A failed proxy handover on exit logs + a MessageBox and the exit continues (never blocks).
+- The idle-stop checkbox persists the preference before acting: a failed save changes nothing,
+  and a failed stopper start or stop rolls the preference back and reports on the result line.
 - A failed config reload is reported on the result line; `ConfigNeedsRestart` persists until the
   file matches the running values.
 - A snapshot repaint is dropped when stale (epoch/seq guard) — a slow refresh never clobbers a
@@ -84,8 +86,8 @@ the live ban verdict) / "disable all" (ban + policy, one elevation). Status is p
 ## Invariants
 
 - At most one chain/launch operation at a time (shared busy flags and one operation slot).
-- A manual app stop is not a chain operation: it has its own busy flag, blocks a launch while it
-  runs, and never touches the operation slot, the rail or the chain.
+- A manual app stop is not a chain operation: it has its own busy flag, blocks launches and chain
+  up/down while it runs, and never touches the operation slot, the rail or the chain.
 - Stop during a bring-up cancels; Stop during a stop waits it out.
 - A cancelled bring-up restores the pre-operation chain state (rollback of raised links only).
 - The rail is never repainted from a stale or mid-operation snapshot.

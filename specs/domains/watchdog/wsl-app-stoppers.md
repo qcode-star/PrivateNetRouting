@@ -21,8 +21,11 @@ the window — [App stop](../launchers/app-stop.md)).
    the idle auto-stop passes the apps enabled in the config, the manual stop exactly one app.
 3. **Claude pass**: daemons identified by the ps-args suffix pattern of the Claude RPC server
    (`…/.claude/remote/srv/<hash>/server`), sessions by the `ccd-cli` path pattern. Each daemon
-   is stopped by **its own binary via RPC** (`timeout 20 <exe-from-/proc/pid/exe> --stop
-   --socket <socket-from-cmdline>`; unverifiable -> SKIP), then SIGTERM (daemon + sessions)
+   is stopped by **its own binary via RPC**, run as the distro's configured user
+   (`runuser -u <user> -- timeout 20 <exe-from-/proc/pid/exe> --stop --socket
+   <socket-from-cmdline>`), only when the daemon and the socket belong to that user, the exe lies
+   under the user's `~/.claude/remote/srv/` and the socket path is absolute; otherwise (no
+   configured user or no `runuser` included) the RPC is skipped. Then SIGTERM (daemon + sessions)
    after a 15 s wait, SIGKILL after 10 s more. Orphan sessions (no daemon) get
    SIGTERM -> SIGKILL directly.
 4. **Codex pass**: roots are processes whose `/proc/<pid>/environ` carries `CODEX_HOME` AND
@@ -49,6 +52,7 @@ the window — [App stop](../launchers/app-stop.md)).
   `REMAIN=n` and `STATE=none|stopped|stuck` (a missing `STATE=` line parses as `Stuck`, because
   wsl.exe exit codes hide bash failures).
 - Claude daemons are stopped through their own binary's RPC first; signals are the escalation.
+- A binary from a user's home is never executed as root.
 - A process counts as Codex only with BOTH the `CODEX_HOME` environment and the `app-server`
   command-line signature.
 

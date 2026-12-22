@@ -26,8 +26,9 @@ failure is `StoreUnavailable=true` (Warn, not an error). No chain, no UAC.
 **Update** (`UpdateAsync`): read the installed package (needs `PackageFamilyName`, else
 `IOException`) -> close Codex (shared close contract; reported as the `Check` phase
 deliberately) -> `UpdateAppByPackageFamilyNameAsync` (a null item -> `IOException` "the Store
-queued no update…" — Codex is already closed) -> `onHandle` callback (the window's "Stop"
-button cancels the Store item) -> poll `GetStatus()` every 1 s until `Completed`/`Error`/
+queued no update…" — Codex is already closed) -> `onHandle` callback (run on a thread-pool
+thread, so a UI caller marshals to its dispatcher; the window's "Stop" button cancels the Store
+item) -> poll `GetStatus()` every 1 s until `Completed`/`Error`/
 `Canceled`. `updateTimeoutSeconds` counts from the queue call, queueing included. Completed -> re-read: a version that moved forward
 (numeric compare; same versions in other formats are equal) is `Installed`; unchanged or not
 advanced is **NoChange** (CLI non-zero — Codex has no force-reinstall). Caller

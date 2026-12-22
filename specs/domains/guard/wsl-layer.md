@@ -83,12 +83,14 @@ created with the flag, the block and the privacy switches.
 script port/host == expected, `settings.json` proxy env fully in sync, Codex env file with the
 expected port/host/NO_PROXY, the Codex `config.toml` flags off, network-proxy block present and
 privacy switches off, and `keysOk` (settings `NO_PROXY`, script `USER_NAME` == the configured user, boot wiring
-`AlreadyOurs`, zero privacy/attribution drift). An unknown gateway -> `Partial`. Sync skips
+`AlreadyOurs`, `python3` present when `syncClaude`, zero privacy/attribution drift). An unknown gateway -> `Partial`. Sync skips
 not-installed/not-running distros with a reason and isolates per-distro failures.
 
 ## Error Handling
 
 - The sync refuses a non-dedicated startup script path (nothing is written anywhere).
+- With `wsl.syncClaude`, a distro without `python3` fails its sync before anything is written
+  (the boot-time refresh script needs it), and its status reads `Partial` with that reason.
 - A missing `PNR=ok` completion marker in any script output is a failure (wsl.exe exit codes
   hide bash failures).
 - A root-owned `~/.claude` handback failure is fatal in the sync root step, log-only in the
@@ -104,6 +106,11 @@ not-installed/not-running distros with a reason and isolates per-distro failures
 
 - Every WSL-bound text is LF-normalized at the boundary (`NormalizeLf`) — a CRLF checkout can
   never break a distro script.
+- The config validator rejects WSL values that could steer a root write:
+  `wsl.startupScriptPath` (with `syncClaude`) is a dedicated `startup` path without `..` or shell
+  metacharacters; `wsl.proxyEnvPath` (with `syncCodex`, when set) is such a file under
+  `/etc/profile.d/`; distro and user names are limited to ASCII letters, digits, `.`, `_`, `-`,
+  with no leading `-` (and no leading digit for a user).
 - A distro's status is evaluated in one structured pass (`Evaluate`): the verdict flags and the
   mismatch text are produced together; the bash `pnr_url_host` helper brackets IPv6 hosts with
   the same rule as `ClaudeEnvValues.UrlHost`.

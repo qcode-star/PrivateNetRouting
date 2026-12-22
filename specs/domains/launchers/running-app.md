@@ -57,5 +57,5 @@ honest number of processes the close removed (the window-close/kill split is not
 
 - [Launchers](README.md) — who calls Inspect/Report/Close
 - [App stop](app-stop.md) — the manual stop's Windows half
-- [Updater](../updater/README.md) — the same close runs before an update install
+- [Updater](../updater/README.md) — its own close step before an update install, over the same window-closing primitive (`WindowCloser`)
 - [Watchdog](../watchdog/wsl-app-stoppers.md) — the in-distro counterpart

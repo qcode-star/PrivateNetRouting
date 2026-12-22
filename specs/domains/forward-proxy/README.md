@@ -43,9 +43,12 @@ public interface IForwardProxyInstance : IProxyControl, IProxyStatistics;
 public sealed record ConnectRequest(string Host, int Port, bool IsProbe = false);
 
 // the direct route of the bypass zones: the lists are providers over the live config, so a
-// reload (new bypass zones, copied ban lists) reaches the next CONNECT without recreating the proxy
-public sealed record DirectRoute(Func<IEnumerable<string>> BypassZones,
-    Func<IEnumerable<string>> BanNames, ISystemResolver Resolver, IDirectDialer Dialer);
+// reload (new bypass zones, copied ban lists) reaches the next CONNECT without recreating the proxy.
+// Normalized snapshots are cached while a provider returns the same list instance with the same
+// length, so a reload replaces a list rather than editing it in place
+public sealed class DirectRoute(Func<IEnumerable<string>> bypassZones,
+    Func<IEnumerable<string>> banNames, ISystemResolver resolver,
+    IDirectDialer dialer);   // GoesDirect(host), ZoneCount, Resolver, Dialer
 ```
 
 The supervisor (`ForwardProxySupervisor`) implements the same two interfaces over either the

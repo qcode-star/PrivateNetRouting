@@ -31,7 +31,7 @@ public sealed class Socks5Client {
 
 - Method negotiation offers exactly one method: no-auth (`0x00`) when no credentials are
   configured, RFC 1929 (`0x02`) otherwise. Empty strings mean no auth; only one of
-  user/password set is an `ArgumentException` at construction.
+  user/password set, or a value over 255 UTF-8 bytes, is an `ArgumentException` at construction.
 - Dial by IP: IPv4 -> ATYP=1, IPv6 -> ATYP=4; other address families -> `NotSupportedException`.
 - Dial by name: ATYP=3, UTF-8 name 1..255 bytes (`ArgumentException` beyond).
 - Port must be 1..65535 (`ArgumentOutOfRangeException`).

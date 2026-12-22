@@ -78,6 +78,8 @@ external upstream itself in the skipped shapes (`chain.socks5.upstream` for sock
   rejected by the validator. A listen address (`forwardProxy.listen`,
   `chain.tailscale.socksListen`/`httpListen`) may not be the unspecified one (`0.0.0.0`,
   `[::]`): the proxies take no credentials.
+- In the socks5 mode `chain.socks5.user`/`password` are both empty or both set, each at most
+  255 UTF-8 bytes.
 - An unknown enum string falls back to the documented default (`ChainMode` -> tailscale,
   elevation -> auto, log level -> info, egress -> forward-proxy).
 - The validator names the offending key in its message and refuses null sections, bad
