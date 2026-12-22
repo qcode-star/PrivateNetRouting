@@ -4,7 +4,7 @@ using PrivateNetRouting.Core.SystemOps;
 namespace PrivateNetRouting.Core.Guard;
 
 /// <summary>
-/// The proxy env part of the Codex guard layer: the file `&lt;CODEX_HOME&gt;/.env` (guard.codexEnvPath).
+/// The proxy env part of the Codex guard layer: the file `&lt;CODEX_HOME&gt;/.env` (codex.envPath).
 /// The embedded CLI core loads this file after its own start and — unlike a plain dotenv load —
 /// applies the values over the inherited environment (only `CODEX_*` names are protected), so this
 /// file is what actually carries the proxy to the core: the desktop app strips the inherited proxy

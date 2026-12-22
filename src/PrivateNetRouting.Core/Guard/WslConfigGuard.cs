@@ -1062,7 +1062,7 @@ public sealed class WslConfigGuard(
     /// back before every launch.
     /// </summary>
     internal static string BuildCodexProxyEnvScript(int port, string noProxy, string? fixedHost = null) => NormalizeLf($$"""
-        # Managed by PrivateNetRouting (guard.wsl.proxyEnvPath) — do not edit by hand.
+        # Managed by PrivateNetRouting (wsl.proxyEnvPath) — do not edit by hand.
         # Exports the application's forward proxy to the Codex CLI running inside this distro:
         # the desktop app passes CODEX_HOME into the distro for its own processes (the marker),
         # the codex command name is the fallback. Everything else — ordinary shells, apt, pip,
@@ -1499,7 +1499,7 @@ public sealed class WslConfigGuard(
     /// </summary>
     internal static string BuildBootRunner(string startupDir) => NormalizeLf($$"""
         #!/bin/bash
-        # {{BootRunnerMarker}}: managed by PrivateNetRouting (guard.wsl) — do not edit by hand.
+        # {{BootRunnerMarker}}: managed by PrivateNetRouting (wsl) — do not edit by hand.
         # Runs at WSL start (the [boot] command of /etc/wsl.conf points here) and executes
         # every executable script of {{startupDir}} in name order (00-… first).
         # Logs to /var/log/wsl-boot.log; one failing script does not stop the rest unless

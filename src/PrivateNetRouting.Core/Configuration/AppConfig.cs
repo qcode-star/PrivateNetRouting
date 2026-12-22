@@ -854,7 +854,7 @@ public sealed class ForwardProxyConfig
     /// <summary>Main listener "host:port" (clients connect here).</summary>
     public string Listen { get; set; } = "127.0.0.1:18081";
 
-    /// <summary>One-time bind on the WSL NAT gateway (the adapter address is looked up at start with retries).</summary>
+    /// <summary>Bind on the WSL NAT gateway too (looked up at start with retries, then re-checked every 30 s).</summary>
     public bool BindWslGateway { get; set; } = true;
 
     /// <summary>
