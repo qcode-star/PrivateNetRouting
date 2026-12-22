@@ -346,9 +346,7 @@ public sealed class ProxyRuntime : IAsyncDisposable
         {
             if (_skipProxy)
             {
-                log.Info(_mode == ChainMode.Http
-                    ? $"forward-proxy: the http mode runs no local proxy — the applications point at {_config.Chain.Http.Upstream}"
-                    : $"forward-proxy: skipped in the socks5 mode (forwardProxy.enabled=false) — the applications point at {_config.Chain.Socks5.Upstream}");
+                log.Info($"forward-proxy: {AppProxyEndpoint.SkipReason(_config)}");
                 if (_mode == ChainMode.Http && _config.ForwardProxy.Enabled)
                 {
                     log.Warn("forward-proxy: forwardProxy.enabled=true is ignored in the http mode — the provided HTTP upstream is the applications endpoint");
@@ -372,8 +370,7 @@ public sealed class ProxyRuntime : IAsyncDisposable
         private ForwardProxySupervisor BuildProxyControl(FileLog log, ForwardProxyService? proxy) =>
             new(_config.ForwardProxy, proxy, _ports, _tcpTable, _processes, log,
                 skipped: _skipProxy,
-                skippedAppsEndpoint: _skipProxy ? AppProxyEndpoint.Address(_config) : null,
-                skippedReason: _skipProxy ? SkipReason(_config) : null,
+                skippedReason: _skipProxy ? $"forward-proxy: {AppProxyEndpoint.SkipReason(_config)}" : null,
                 stopChannel: new NamedEventProxyStopChannel(),
                 profile: _profile);
 
@@ -674,12 +671,6 @@ public sealed class ProxyRuntime : IAsyncDisposable
         }
     }
 
-    /// <summary>The skipped-shape log line: which mode skipped the local proxy and what stands in for it.</summary>
-    private static string SkipReason(AppConfig config) =>
-        config.Chain.EffectiveMode == ChainMode.Http
-            ? $"forward-proxy: skipped in the http mode — the applications point at {config.Chain.Http.Upstream}"
-            : $"forward-proxy: skipped in the socks5 mode (forwardProxy.enabled=false) — the applications point at {config.Chain.Socks5.Upstream}";
-
     private static Task<HealthProbeResult> ChainProbeAsync(AppConfig config, CancellationToken ct)
     {
         var endpoint = AppProxyEndpoint.EndPoint(config);
@@ -756,17 +747,8 @@ public sealed class ProxyRuntime : IAsyncDisposable
                 config.Chain.Socks5.Password)
             : (config.Chain.Tailscale.SocksListen, "", "");
 
-    public Task<bool> CheckHealthAsync(TimeSpan timeout, CancellationToken ct = default)
-    {
-        var endpoint = AppProxyEndpoint.EndPoint(Config);
-        return ProxyHealthCheck.CheckAsync(
-            endpoint.Address.ToString(),
-            endpoint.Port,
-            Config.ForwardProxy.HealthCheckHost,
-            Config.ForwardProxy.HealthCheckPort,
-            timeout,
-            ct);
-    }
+    /// <summary>A live CONNECT through the applications' proxy endpoint.</summary>
+    public Task<bool> CheckHealthAsync(CancellationToken ct = default) => ChainHealthAsync(Config, ct);
 
     public async ValueTask DisposeAsync()
     {

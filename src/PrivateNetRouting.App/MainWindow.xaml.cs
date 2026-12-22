@@ -1878,7 +1878,7 @@ public partial class MainWindow : Window
 
             // the pre-check is cancellable too (Stop acts during it); the probe swallows a cancel as a
             // failed check, so the token is re-checked: a cancel here raised nothing to roll back
-            var healthy = await _runtime.CheckHealthAsync(TimeSpan.FromSeconds(15), cts.Token);
+            var healthy = await _runtime.CheckHealthAsync(cts.Token);
             cts.Token.ThrowIfCancellationRequested();
             if (!healthy)
             {

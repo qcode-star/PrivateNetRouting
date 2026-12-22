@@ -470,7 +470,7 @@ public partial class App : Application
             await Task.Delay(TimeSpan.FromSeconds(2));
             var recheck = new UpdateRecheck(TimeProvider.System);
             // over a live proxy this check already asks the feed: it counts as today's
-            recheck.TryClaim(await _runtime.CheckHealthAsync(TimeSpan.FromSeconds(5), CancellationToken.None), blocked: false);
+            recheck.TryClaim(await _runtime.CheckHealthAsync(CancellationToken.None), blocked: false);
             await CheckClaudeUpdateAsync(window, recheck);
             window.ChainStateSeen += fullyUp =>
             {

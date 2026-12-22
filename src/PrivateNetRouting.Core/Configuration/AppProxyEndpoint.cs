@@ -25,6 +25,13 @@ public static class AppProxyEndpoint
         config.Chain.EffectiveMode == ChainMode.Http
         || (config.Chain.EffectiveMode == ChainMode.Socks5 && !config.ForwardProxy.Enabled);
 
+    /// <summary>Why no local proxy runs in a skipped shape, and what stands in for it (logs and the CLI).</summary>
+    public static string SkipReason(AppConfig config) =>
+        (config.Chain.EffectiveMode == ChainMode.Http
+            ? "the local forward proxy does not run in the http mode"
+            : "the local forward proxy is skipped in the socks5 mode (forwardProxy.enabled=false)")
+        + $" — the applications point at {Address(config)}";
+
     /// <summary>The endpoint ("host:port") every client is pointed at.</summary>
     public static string Address(AppConfig config) =>
         IsSkipped(config)

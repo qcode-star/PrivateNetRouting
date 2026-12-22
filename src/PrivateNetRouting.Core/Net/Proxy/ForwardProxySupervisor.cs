@@ -31,7 +31,6 @@ public sealed class ForwardProxySupervisor(
     Action<int>? killProcess = null,
     Func<string?>? currentExePath = null,
     bool skipped = false,
-    string? skippedAppsEndpoint = null,
     string? skippedReason = null,
     IProxyStopChannel? stopChannel = null,
     Func<int, bool>? processAlive = null,
@@ -572,9 +571,7 @@ public sealed class ForwardProxySupervisor(
 
     private string DescribeOwners() => DescribeOwners(tcpTable.GetListeners(Port));
 
-    private string SkippedMessage =>
-        skippedReason
-        ?? $"forward-proxy: skipped in the socks5 mode (forwardProxy.enabled=false) — the applications point at {skippedAppsEndpoint ?? "chain.socks5.upstream"}";
+    private string SkippedMessage => skippedReason ?? "forward-proxy: skipped — no local proxy runs in this shape";
 
     private static string DescribeOwners(IReadOnlyList<TcpListenerEntry> owners) =>
         string.Join(", ", owners

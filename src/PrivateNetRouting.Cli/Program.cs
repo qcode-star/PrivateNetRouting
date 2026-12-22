@@ -158,11 +158,7 @@ internal static class Program
         var config = LoadConfig();
         if (AppProxyEndpoint.IsSkipped(config))
         {
-            Console.WriteLine(config.Chain.EffectiveMode == ChainMode.Http
-                ? "the local forward proxy does not run in the http mode — " +
-                  $"the applications point at {config.Chain.Http.Upstream}"
-                : "the local forward proxy is skipped in the socks5 mode (forwardProxy.enabled=false) — " +
-                  $"the applications point at {config.Chain.Socks5.Upstream}");
+            Console.WriteLine(AppProxyEndpoint.SkipReason(config));
             return 0;
         }
 
@@ -376,7 +372,7 @@ internal static class Program
         var endpoint = AppProxyEndpoint.EndPoint(config);
         Console.WriteLine($"CONNECT-roundtrip {endpoint} -> {fp.HealthCheckHost}:{fp.HealthCheckPort}...");
         await using var runtime = ProxyRuntime.FromConfig(config, profile: _profile);
-        var alive = await runtime.CheckHealthAsync(TimeSpan.FromSeconds(20), Interrupt.Token);
+        var alive = await runtime.CheckHealthAsync(Interrupt.Token);
         Console.WriteLine(alive ? "chain is alive" : "chain is not responding");
         return alive ? 0 : 2;
     }
