@@ -210,6 +210,18 @@ Detailed system specs live in `specs/`. Before making structural changes, read t
 - Start with `specs/INDEX.md` to find the right document for your task.
 - `specs/META.md` defines spec formats and update rules.
 
+What a spec is for — the code says *how*, a spec says *why* and *what must not break*:
+
+- Write down only what the code cannot tell: reasons for decisions, invariants, safety rules,
+  contracts between modules and with external applications. Do not retell the code: signatures, key
+  lists, step-by-step algorithms, defaults.
+- The test for a paragraph: without it, could someone who reads only the code do the wrong thing?
+  If not, delete it.
+- What a test can check, a test checks; the spec keeps one line with the reason and the test name.
+- Update a spec when a rule, a reason or a contract changes, not on every code change.
+- When a spec and the code disagree, neither is right by default: find out which one is wrong, and
+  ask the owner when it is unclear (rule #0).
+
 ## Environment and commands
 
 The build needs the .NET 10 SDK (the projects target `net10.0-windows10.0.19041.0`; `global.json`

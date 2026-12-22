@@ -10,10 +10,11 @@ Specifications provide AI coding agents with deterministic context about system 
 
 1. **Self-standing documents** — specs are NOT generated from code. They describe intended behavior; a discrepancy between spec and code indicates a bug (in the code or the spec — determine by context).
 2. **Agent-optimized** — predictable structure, explicit cross-references, no filler prose. Every section has a purpose.
-3. **Living documents** — updated after code changes that alter documented behavior. Never silently drifting. Current state only — no history, no "it was changed from X", no dates.
-4. **Domain-based** — organized by conceptual domains, NOT by file/directory structure.
-5. **Contracts are first-class** — cross-boundary interfaces deserve their own documents.
-6. **Repository rules apply** — everything in `specs/` is in English (rule #1) and free of environment-specific values: no real addresses, host names of the environment, user names, secrets (rule #2). Public documented constants (API hosts of the vendors' public endpoints, the conventional ports) are allowed.
+3. **Reasons and rules, not a retelling** — a spec holds what the code cannot tell: why a decision was made, what must not break, what other modules and external applications rely on. A statement a test can check is one line with the reason and the test name (never a line number).
+4. **Living documents** — updated after code changes that alter documented behavior. Never silently drifting. Current state only — no history, no "it was changed from X", no dates.
+5. **Domain-based** — organized by conceptual domains, NOT by file/directory structure.
+6. **Contracts are first-class** — cross-boundary interfaces deserve their own documents.
+7. **Repository rules apply** — everything in `specs/` is in English (rule #1) and free of environment-specific values: no real addresses, host names of the environment, user names, secrets (rule #2). Public documented constants (API hosts of the vendors' public endpoints, the conventional ports) are allowed.
 
 ## File Organization
 
@@ -63,7 +64,7 @@ Required sections in order:
 
 ## Core Types
 
-Key type definitions (code blocks) with brief explanations.
+The types a reader must know, with what the code does not say about them.
 
 ## Flow
 
@@ -103,7 +104,7 @@ For individual components within a domain:
 
 ## Behavior
 
-Detailed description. May include:
+What is not obvious from the code, with the reasons. Where it is shorter than prose:
 - State machines (ASCII)
 - Decision tables
 - Pseudocode
@@ -231,4 +232,6 @@ What was evaluated and why it was rejected.
 - [ ] Cross-references point to existing files
 - [ ] Code paths in Key Files are accurate
 - [ ] Invariants are stated affirmatively
+- [ ] Named tests and types exist in the code
+- [ ] Nothing only retells the code
 - [ ] INDEX.md reflects the current file set
