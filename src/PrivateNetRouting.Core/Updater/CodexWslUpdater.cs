@@ -143,18 +143,9 @@ public sealed class WindowsCodexCli(CodexWslConfig config) : IWindowsCodexCli
 
     private static void KillQuietly(Process? process)
     {
-        if (process is null)
+        if (process is not null)
         {
-            return;
-        }
-
-        try
-        {
-            process.Kill(entireProcessTree: true);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            // already gone
+            SystemOps.ProcessOps.KillTree(process);
         }
     }
 

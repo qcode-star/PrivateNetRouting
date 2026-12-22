@@ -63,12 +63,12 @@ internal static class ProcessRunner
         {
             if (!process.HasExited)
             {
-                process.Kill(entireProcessTree: true);
+                SystemOps.ProcessOps.KillTree(process);
             }
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            // it exited on its own in the meantime
+            // HasExited: the process exited or cannot be queried
         }
     }
 

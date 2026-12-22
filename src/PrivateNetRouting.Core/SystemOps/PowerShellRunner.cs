@@ -40,15 +40,7 @@ public sealed class PowerShellRunner(string powerShellPath) : IPowerShellExecuto
         }
         catch (OperationCanceledException)
         {
-            try
-            {
-                process.Kill(entireProcessTree: true);
-            }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-            {
-                // the process has already exited on its own
-            }
-
+            ProcessOps.KillTree(process);
             await ObserveQuietlyAsync(stdoutTask, stderrTask).ConfigureAwait(false);
             throw;
         }

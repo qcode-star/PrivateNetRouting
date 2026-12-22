@@ -106,17 +106,7 @@ public sealed class WslProcessRunner : IWslProcessRunner
             ?? throw new IOException("failed to start wsl.exe");
 
         // a cancelled call (the stopper's own timeout included) must not leave a hung wsl.exe behind
-        using var killOnCancel = ct.Register(() =>
-        {
-            try
-            {
-                process.Kill(entireProcessTree: true);
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-                // already gone
-            }
-        });
+        using var killOnCancel = ct.Register(() => SystemOps.ProcessOps.KillTree(process));
         var stdoutTask = process.StandardOutput.ReadToEndAsync(ct);
         var stderrTask = process.StandardError.ReadToEndAsync(ct);
         if (standardInput is not null)

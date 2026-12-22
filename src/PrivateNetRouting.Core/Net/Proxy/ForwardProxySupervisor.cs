@@ -315,7 +315,8 @@ public sealed class ForwardProxySupervisor(
             _killProcess(pid.Value);
             log.Warn($"forward-proxy: killed the spawned worker pid={pid} — {reason}");
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException
+            or System.ComponentModel.Win32Exception or AggregateException)
         {
             // already gone (it exited on its own, e.g. on a busy port or a config error)
             log.Debug($"forward-proxy: spawned worker pid={pid} was not killed: {ex.Message}");
@@ -441,7 +442,8 @@ public sealed class ForwardProxySupervisor(
                 _killProcess(pid);
                 log.Info($"forward-proxy: killed worker pid={pid}");
             }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException
+                or System.ComponentModel.Win32Exception or AggregateException)
             {
                 log.Warn($"forward-proxy: failed to kill worker pid={pid}: {ex.Message}");
             }

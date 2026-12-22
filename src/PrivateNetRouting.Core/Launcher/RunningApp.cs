@@ -210,7 +210,7 @@ public sealed class WindowsRunningAppCloser : IRunningAppCloser, IDisposable
             var process = Handle(processId);
             if (process is not null && !process.HasExited)
             {
-                process.Kill(entireProcessTree: true);
+                SystemOps.ProcessOps.KillTree(process);
             }
         }
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)

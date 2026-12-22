@@ -325,6 +325,28 @@ public class WatchdogSupervisorTests : IDisposable
     }
 
     [Fact]
+    public async Task StopGoesOnWhenAStopperTreeCannotBeKilled()
+    {
+        var finder = new FakeFinderByName();
+        var tried = new List<int>();
+        var supervisor = Create(finder, config: new WatchdogConfig { WorkerStopWaitSeconds = 0 }, kill: pid =>
+        {
+            tried.Add(pid);
+            // what Kill(entireProcessTree: true) throws when a child of the tree survives
+            throw new AggregateException(new System.ComponentModel.Win32Exception(5));
+        });
+        finder.ByName["PrivateNetRouting.App.exe"] =
+        [
+            new(11, @"""C:\app\PrivateNetRouting.App.exe"" --watchdog-worker"),
+            new(12, @"""C:\app\PrivateNetRouting.App.exe"" --watchdog-worker"),
+        ];
+
+        await supervisor.StopAsync(CancellationToken.None);
+
+        Assert.Equal([11, 12], tried);
+    }
+
+    [Fact]
     public async Task StopKillsOnlyTheIdentifiedStoppers()
     {
         var finder = new FakeFinderByName();

@@ -121,6 +121,28 @@ public static class ProcessOps
     }
 
     /// <summary>
+    /// Kills a process with its children, best effort: a tree kill also throws
+    /// AggregateException (a child that could not be killed) besides the exited/access denied
+    /// pair, and none of them may escape a cleanup path. A process that already exited is silent;
+    /// a survivor is logged when a log is given.
+    /// </summary>
+    public static void KillTree(Process process, Logging.FileLog? log = null)
+    {
+        try
+        {
+            process.Kill(entireProcessTree: true);
+        }
+        catch (InvalidOperationException)
+        {
+            // it exited on its own in the meantime
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or AggregateException)
+        {
+            log?.Warn($"process tree kill failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>
     /// Opens and keeps the OS handle of <paramref name="process"/>. Process.GetProcessById opens
     /// nothing — a PID alone pins nothing and is handed to another process soon after the original
     /// exits. With the handle held the PID cannot be reused, and every later call on this object

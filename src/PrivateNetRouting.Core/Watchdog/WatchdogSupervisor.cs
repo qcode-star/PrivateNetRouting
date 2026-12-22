@@ -353,7 +353,8 @@ public sealed class WatchdogSupervisor(
 
                 log.Info($"watchdog: stopped stopper pid={stopper.Pid}");
             }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException
+                or System.ComponentModel.Win32Exception or AggregateException)
             {
                 log.Warn($"watchdog: failed to stop stopper pid={stopper.Pid}: {ex.Message}");
             }
