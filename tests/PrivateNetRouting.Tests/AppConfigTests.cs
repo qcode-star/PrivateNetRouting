@@ -627,6 +627,48 @@ public class AppConfigTests : IDisposable
     }
 
     [Fact]
+    public void ReloadOfAChangedDistroUserNeedsARestart()
+    {
+        File.WriteAllText(_path, """{ "wsl": { "distros": [ { "name": "Sample", "user": "first" } ] } }""");
+        var running = AppConfigStore.LoadOrCreate(_path);
+        File.WriteAllText(_path, """{ "wsl": { "distros": [ { "name": "Sample", "user": "second" } ] } }""");
+
+        Assert.True(AppConfigStore.ReloadInto(running, _path));
+    }
+
+    [Theory]
+    [InlineData("claude.update.feedTimeoutSeconds")]
+    [InlineData("codex.update.updateTimeoutSeconds")]
+    [InlineData("codex.wsl.timeoutSeconds")]
+    [InlineData("browser.probeTimeoutSeconds")]
+    public void ValidationBoundsTheClampedTimeoutsFromAboveOnly(string key)
+    {
+        foreach (var (value, rejected) in new[] { (-1, false), (0, false), (2_073_600, false), (2_073_601, true) })
+        {
+            var config = new AppConfig();
+            switch (key)
+            {
+                case "claude.update.feedTimeoutSeconds":
+                    config.Claude.Update.FeedTimeoutSeconds = value;
+                    break;
+                case "codex.update.updateTimeoutSeconds":
+                    config.Codex.Update.UpdateTimeoutSeconds = value;
+                    break;
+                case "codex.wsl.timeoutSeconds":
+                    config.Codex.Wsl.TimeoutSeconds = value;
+                    break;
+                default:
+                    config.Browser.ProbeTimeoutSeconds = value;
+                    break;
+            }
+
+            var errors = AppConfigValidator.Validate(config);
+
+            Assert.Equal(rejected, errors.Any(e => e.StartsWith(key + ":", StringComparison.Ordinal)));
+        }
+    }
+
+    [Fact]
     public void ReloadOfAnUnchangedProxyAndChainNeedsNoRestart()
     {
         var running = AppConfigStore.LoadOrCreate(_path);

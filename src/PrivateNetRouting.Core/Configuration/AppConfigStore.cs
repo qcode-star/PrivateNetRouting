@@ -413,7 +413,7 @@ public static class AppConfigStore
     /// The values ProxyRuntime.FromConfig hands to its components as copies: the log files (the
     /// directory, the level and the rotation limits), the PowerShell runners, the process markers
     /// of both applications (the alias path, the package names, the Codex process name), the Codex
-    /// requirements file, the application switches and the distro list of the WSL stopper. A reload copies them into the
+    /// requirements file, the application switches and the distros (name and user) of the WSL stopper. A reload copies them into the
     /// config, but the running components keep the old ones until the application restarts.
     /// </summary>
     internal static object CapturedAtComposition(AppConfig config) => new
@@ -427,7 +427,7 @@ public static class AppConfigStore
         CodexPackageName = config.Codex.PackageName,
         config.Codex.ProcessName,
         config.Codex.RequirementsPath,
-        Distros = config.Wsl.Distros.Select(distro => distro.Name).ToList(),
+        Distros = config.Wsl.Distros.Select(distro => new { distro.Name, distro.User }).ToList(),
         config.Profile,
     };
 
