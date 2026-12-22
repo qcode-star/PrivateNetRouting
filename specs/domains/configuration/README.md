@@ -70,7 +70,8 @@ external upstream itself in the skipped shapes (`chain.socks5.upstream` for sock
 
 - Nothing environment-specific is hardcoded: addresses, ports, paths, distro names, bypass
   lists and timeouts all live in the user config (rule #3). The repository ships placeholders
-  only (`config/appsettings.example.json`).
+  only (`config/appsettings.example.json`), apart from the documented public vendor constants
+  allowed by the [security model](../../architecture/security-model.md).
 - The first-run config file keeps `%VAR%` unexpanded (no user name leaks into the file); the
   in-memory copy is expanded.
 - Endpoints are `IP:port` literals — a host name is rejected by the validator.

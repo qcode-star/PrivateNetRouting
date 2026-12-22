@@ -24,8 +24,9 @@ a `Node` step with a new `AuthUrl` opens the browser once per URL.
 **Snapshot protection**: `RefreshChainAsync` bails while an operation is busy; every snapshot
 carries an epoch (bumped at operation begin/end) and a monotonic sequence number — a result
 whose epoch moved or whose sequence is older than the applied one is dropped. A chain
-snapshot taken during an operation never overwrites the rail; a language change repaints from
-the last state only when no operation is live.
+snapshot taken during an operation never overwrites the rail. A language change relabels the
+rail labels and the live stage/hint words in place; outside an operation it repaints from the
+last snapshot.
 
 **Stop-as-cancel**: while a bring-up runs, "Stop" cancels it — the raised links are rolled
 back (nothing, if the bring-up was still waiting for another process's lock). While a launch

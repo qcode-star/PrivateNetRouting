@@ -230,8 +230,7 @@ internal static class Program
 
         var config = LoadConfig();
         await using var runtime = ProxyRuntime.FromConfig(config, profile: _profile);
-        var progress = new SyncProgress<ChainStep>(step =>
-            Console.WriteLine($"[{step.Status,-7}] {step.Component}: {step.Detail}"));
+        var progress = ChainStepProgress();
 
         switch (action)
         {
@@ -580,8 +579,7 @@ internal static class Program
         }
 
         await using var runtime = ProxyRuntime.FromConfig(config, profile: _profile);
-        var progress = new SyncProgress<ChainStep>(step =>
-            Console.WriteLine($"[{step.Status,-7}] {step.Component}: {step.Detail}"));
+        var progress = ChainStepProgress();
 
         var restart = false;
         if (!checkOnly)
@@ -706,8 +704,7 @@ internal static class Program
             return Task.FromResult(Console.ReadLine()?.Trim().ToLowerInvariant() is "y" or "yes");
         }
 
-        var progress = new SyncProgress<ChainStep>(step =>
-            Console.WriteLine($"[{step.Status,-7}] {step.Component}: {step.Detail}"));
+        var progress = ChainStepProgress();
         var result = await HandOverOnFailureAsync(
             runtime,
             () => runtime.Browser.LaunchAsync(options with { ConfirmDeadEgress = ConfirmDeadEgress }, progress, Interrupt.Token));
@@ -788,8 +785,7 @@ internal static class Program
         }
 
         await using var runtime = ProxyRuntime.FromConfig(config, profile: _profile);
-        var progress = new SyncProgress<ChainStep>(step =>
-            Console.WriteLine($"[{step.Status,-7}] {step.Component}: {step.Detail}"));
+        var progress = ChainStepProgress();
 
         var restart = false;
         if (!checkOnly)
@@ -986,8 +982,7 @@ internal static class Program
         }
 
         var progress = new SyncProgress<UpdateProgress>(p => Console.WriteLine($"[{p.Phase}] {p.Message}"));
-        var chainProgress = new SyncProgress<ChainStep>(step =>
-            Console.WriteLine($"[{step.Status,-7}] {step.Component}: {step.Detail}"));
+        var chainProgress = ChainStepProgress();
         CodexWslUpdateResult result;
         try
         {
@@ -1064,8 +1059,7 @@ internal static class Program
             Console.WriteLine("watchdog: no distros configured (wsl.distros), the WSL step will be skipped on idle");
         }
 
-        var progress = new SyncProgress<ChainStep>(step =>
-            Console.WriteLine($"[{step.Status,-7}] {step.Component}: {step.Detail}"));
+        var progress = ChainStepProgress();
         try
         {
             await runtime.Watchdog.RunAsync(progress, Interrupt.Token);
@@ -1153,8 +1147,7 @@ internal static class Program
             Console.WriteLine(p.TotalBytes > 0 && p.Phase == UpdatePhase.Download
                 ? $"  download {ByteSize.Format(p.DoneBytes)} of {ByteSize.Format(p.TotalBytes)}"
                 : $"[{p.Phase.ToString().ToLowerInvariant()}] {p.Message}"));
-        var chainProgress = new SyncProgress<ChainStep>(step =>
-            Console.WriteLine($"  [{step.Status,-7}] {step.Component}: {step.Detail}"));
+        var chainProgress = ChainStepProgress("  ");
 
         if (installFrom is not null)
         {
@@ -1528,6 +1521,10 @@ internal static class Program
     }
 
     /// <summary>Synchronous IProgress: without a synchronization context Progress&lt;T&gt; would print out of order from the thread pool.</summary>
+    /// <summary>The one step printer shared by every CLI flow that reports chain progress.</summary>
+    private static SyncProgress<ChainStep> ChainStepProgress(string indent = "") =>
+        new(step => Console.WriteLine($"{indent}[{step.Status,-7}] {step.Component}: {step.Detail}"));
+
     private sealed class SyncProgress<T>(Action<T> report) : IProgress<T>
     {
         private readonly object _gate = new();

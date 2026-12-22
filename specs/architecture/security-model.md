@@ -85,6 +85,12 @@ path where a dial leaves this machine itself, so the same refusals carry more we
   bypass domains, keys, tokens): placeholders only (`config/*.example.json`, RFC 5737/3849
   documentation ranges where a literal is needed). Machine facts live in the local,
   git-ignored `.secret.agents.md` and in the user config.
+- The one exception is documented public vendor constants that are part of the product the
+  application wraps and its default ban/update policy: the Claude/Codex service domains and ban
+  lists, the Anthropic/OpenAI firewall subnets, the package names and Store product id, and the
+  public update feed / release manifest URLs. They come from the vendors' public clients and
+  release pages, live in `AppConfig` and are mirrored by `config/appsettings.example.json`; any
+  address or identifier specific to the owner's network still lives only in the user config.
 - Logs may record host names of proxied targets and state changes; they never carry
   credentials (the socks5 user is shown in status lines, the password never).
 
@@ -109,8 +115,9 @@ path where a dial leaves this machine itself, so the same refusals carry more we
   one — the status and removal logic key off `guard.*` identifiers.
 - **Trusting a `--config`/`--env`-supplied path in the elevated helper without validation** —
   the helper runs as administrator against user-writable input.
-- **Writing real endpoints into an example file, a spec, or a log sample that lands in the
-  repo** — placeholders and documentation ranges only.
+- **Writing real environment endpoints into an example file, a spec, or a log sample that lands
+  in the repo** — placeholders and documentation ranges only; only documented public vendor
+  constants (above) may appear in code/templates.
 - **"Improving" the guard with a driver or injection approach** — see
   [ADR-001](../decisions/001-routing-without-drivers.md).
 - **Reporting a ban as on while one layer lags the config** — staleness is `Partial` and

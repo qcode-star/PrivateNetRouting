@@ -98,7 +98,7 @@ public class ElevatedHelperTests : IDisposable
     public void KillIfStillCarriesKillsOnlyAProcessThatIsStillOurs()
     {
         using var child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
-            Path.Combine(Environment.SystemDirectory, "ping.exe"), "-n 60 127.0.0.1")
+            Path.Combine(Environment.SystemDirectory, "cmd.exe"), "/c timeout /t 60 /nobreak > nul")
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -110,12 +110,12 @@ public class ElevatedHelperTests : IDisposable
             var scanned = new FoundProcess(child.Id, @"tailscaled.exe ""--statedir=C:\x\sidecar""");
 
             // the pid now reports a foreign command line: left alone
-            finder.ByName["ping.exe"] = [new FoundProcess(child.Id, "ping.exe -n 60 127.0.0.1")];
+            finder.ByName["cmd.exe"] = [new FoundProcess(child.Id, "cmd.exe /c timeout /t 60 /nobreak")];
             Assert.False(finder.KillIfStillCarries(scanned, @"C:\x\sidecar"));
             Assert.False(child.HasExited);
 
             // still ours: killed
-            finder.ByName["ping.exe"] = [scanned];
+            finder.ByName["cmd.exe"] = [scanned];
             Assert.True(finder.KillIfStillCarries(scanned, @"C:\x\sidecar"));
             Assert.True(child.WaitForExit(5000));
 

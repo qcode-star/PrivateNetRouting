@@ -59,9 +59,6 @@ public sealed partial class SidecarCli(ChainTailscaleConfig config) : ISidecarCl
         // turns that into an error (and kills the process) instead of a hung raise/stop/poll
         var timeout = TimeSpan.FromSeconds(
             command == "up" ? config.UpTimeoutSeconds + UpTimeoutMarginSeconds : config.CliTimeoutSeconds);
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(timeout);
-
         var info = new ProcessStartInfo(config.CliPath)
         {
             UseShellExecute = false,
@@ -76,35 +73,17 @@ public sealed partial class SidecarCli(ChainTailscaleConfig config) : ISidecarCl
             info.ArgumentList.Add(argument);
         }
 
-        using var process = Process.Start(info)
-            ?? throw new IOException($"failed to start {config.CliPath}");
         try
         {
-            var stdoutTask = process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
-            var stderrTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
-            await process.WaitForExitAsync(timeoutCts.Token);
-            var output = (await stdoutTask + await stderrTask).Trim();
-            return new CliResult(process.ExitCode, output);
+            var (exitCode, stdout, stderr) = await ProcessRunner
+                .CaptureAsync(info, timeout, ct, $"tailscale {command}")
+                .ConfigureAwait(false);
+            return new CliResult(exitCode, (stdout + stderr).Trim());
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (TimeoutException ex)
         {
             // our own limit fired, not the caller's cancellation
-            throw new IOException(
-                $"tailscale {command} did not exit within {(int)timeout.TotalSeconds} s — the daemon pipe is unresponsive");
-        }
-        finally
-        {
-            if (!process.HasExited)
-            {
-                try
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-                {
-                    // lost the race with the process exiting on its own — nothing to kill
-                }
-            }
+            throw new IOException($"{ex.Message} — the daemon pipe is unresponsive");
         }
     }
 
@@ -161,8 +140,7 @@ public sealed partial class SidecarCli(ChainTailscaleConfig config) : ISidecarCl
         // caller's cancellation (the GUI Stop, Ctrl+C) aborts it at any moment. The CLI has no
         // --timeout of its own here — the wrapper limit is the real one.
         var timeout = TimeSpan.FromSeconds(config.LoginWaitSeconds);
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(timeout);
+        using var timeoutCts = ProcessRunner.LinkedTimeout(ct, timeout);
 
         var info = new ProcessStartInfo(config.CliPath)
         {
@@ -179,12 +157,12 @@ public sealed partial class SidecarCli(ChainTailscaleConfig config) : ISidecarCl
             info.ArgumentList.Add($"--login-server={loginServer}");
         }
 
-        using var process = Process.Start(info)
-            ?? throw new IOException($"failed to start {config.CliPath}");
+        using var process = ProcessRunner.Start(info);
         var output = new StringBuilder();
         var extractor = new AuthUrlExtractor();
         string? authUrl = null;
         var gate = new object();
+        Task? pumps = null;
         try
         {
             async Task Pump(StreamReader reader)
@@ -210,9 +188,9 @@ public sealed partial class SidecarCli(ChainTailscaleConfig config) : ISidecarCl
                 }
             }
 
-            var pumps = Task.WhenAll(Pump(process.StandardOutput), Pump(process.StandardError));
-            await process.WaitForExitAsync(timeoutCts.Token);
-            await pumps;
+            pumps = Task.WhenAll(Pump(process.StandardOutput), Pump(process.StandardError));
+            await process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+            await pumps.ConfigureAwait(false);
             lock (gate)
             {
                 return new CliResult(process.ExitCode, output.ToString().Trim(), authUrl);
@@ -226,17 +204,8 @@ public sealed partial class SidecarCli(ChainTailscaleConfig config) : ISidecarCl
         }
         finally
         {
-            if (!process.HasExited)
-            {
-                try
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-                {
-                    // lost the race with the process exiting on its own — nothing to kill
-                }
-            }
+            ProcessRunner.KillIfRunning(process);
+            await ProcessRunner.ObserveQuietlyAsync(pumps).ConfigureAwait(false);
         }
     }
 }

@@ -552,28 +552,9 @@ public sealed class CodexSettingsGuard(AppConfig config)
         var structural = StructuralLines(lines);
         var remove = new HashSet<int>();
         var changed = false;
-        var current = "";
-        for (var i = 0; i < lines.Count; i++)
+        foreach (var (i, current, key, value, _) in SectionKeyEntries(lines, structural))
         {
-            if (!structural[i])
-            {
-                continue;
-            }
-
-            var trimmed = lines[i].Trim();
-            if (trimmed.StartsWith('[') && trimmed.IndexOf(']') > 1)
-            {
-                current = HeaderName(trimmed);
-                continue;
-            }
-
-            var key = KeyOf(trimmed);
-            if (key is null)
-            {
-                continue;
-            }
-
-            if (current.Length == 0 && key == SectionName && ValueOf(trimmed).StartsWith('{'))
+            if (current.Length == 0 && key == SectionName && value.StartsWith('{'))
             {
                 // features = { … } is the table in inline form: the two maintained keys leave it,
                 // the foreign entries survive (the line goes when nothing else is left)
@@ -784,33 +765,14 @@ public sealed class CodexSettingsGuard(AppConfig config)
     {
         RefuseNonTableFeature(lines);
         var structural = StructuralLines(lines);
-        var current = "";
-        for (var i = 0; i < lines.Count; i++)
+        foreach (var (_, current, key, value, _) in SectionKeyEntries(lines, structural))
         {
-            if (!structural[i])
-            {
-                continue;
-            }
-
-            var trimmed = lines[i].Trim();
-            if (trimmed.StartsWith('[') && trimmed.IndexOf(']') > 1)
-            {
-                current = HeaderName(trimmed);
-                continue;
-            }
-
             if (current.Length != 0)
             {
                 continue;
             }
 
-            var key = KeyOf(trimmed);
-            if (key is null)
-            {
-                continue;
-            }
-
-            if (key == SectionName && ValueOf(trimmed).StartsWith('{'))
+            if (key == SectionName && value.StartsWith('{'))
             {
                 throw new InvalidDataException(
                     $"{SectionName} is an inline table in config.toml; the {NetworkSection} block cannot be added without rewriting it");
@@ -831,6 +793,21 @@ public sealed class CodexSettingsGuard(AppConfig config)
     private static void RefuseNonTableFeature(IReadOnlyList<string> lines)
     {
         var structural = StructuralLines(lines);
+        foreach (var (_, current, key, value, _) in SectionKeyEntries(lines, structural))
+        {
+            if (current.Length == 0 && key == SectionName && !value.StartsWith('{'))
+            {
+                throw new InvalidDataException(
+                    $"{SectionName} is a non-table value in this TOML file; the {SectionName} keys cannot be added without rewriting it");
+            }
+        }
+    }
+
+    /// <summary>Every structural key line of the TOML text with its current section ("" at the root).</summary>
+    private static IEnumerable<(int Index, string Section, string Key, string Value, string Trimmed)> SectionKeyEntries(
+        IReadOnlyList<string> lines, bool[] structural)
+    {
+        var current = "";
         for (var i = 0; i < lines.Count; i++)
         {
             if (!structural[i])
@@ -841,13 +818,14 @@ public sealed class CodexSettingsGuard(AppConfig config)
             var trimmed = lines[i].Trim();
             if (trimmed.StartsWith('[') && trimmed.IndexOf(']') > 1)
             {
-                return; // the root region is over
+                current = HeaderName(trimmed);
+                continue;
             }
 
-            if (KeyOf(trimmed) == SectionName && !ValueOf(trimmed).StartsWith('{'))
+            var key = KeyOf(trimmed);
+            if (key is not null)
             {
-                throw new InvalidDataException(
-                    $"{SectionName} is a non-table value in this TOML file; the {SectionName} keys cannot be added without rewriting it");
+                yield return (i, current, key, ValueOf(trimmed), trimmed);
             }
         }
     }

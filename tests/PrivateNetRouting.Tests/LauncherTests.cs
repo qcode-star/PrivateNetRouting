@@ -340,35 +340,7 @@ public class LauncherTests : IDisposable
         return reader.ReadToEnd();
     }
 
-    private sealed class FakeChain : IChainSupervisor
-    {
-        public int EnsureCalls { get; private set; }
 
-        public ChainException? Failure { get; set; }
-
-        public Task<ChainState> GetStateAsync(CancellationToken ct) => Task.FromResult(new ChainState(
-            DaemonHttpListening: true, DaemonProcessAlive: true, KeeperRunning: true,
-            BackendState: "Running", ProxyRunning: true, ProxyHealthy: true));
-
-        public Task EnsureRunningAsync(IProgress<ChainStep>? progress, CancellationToken ct)
-        {
-            EnsureCalls++;
-            return Failure is null ? Task.CompletedTask : Task.FromException(Failure);
-        }
-
-        public Task StopAsync(IProgress<ChainStep>? progress, CancellationToken ct) => Task.CompletedTask;
-    }
-
-    private sealed class FakeProcessFinder : IProcessFinder
-    {
-        public IReadOnlyList<FoundProcess> Processes { get; set; } = [];
-
-        public IReadOnlyList<FoundProcess> Find(string processName, string commandLineContains) => Processes;
-
-        public IReadOnlyList<FoundProcess> FindByNameContains(string namePart) => Processes;
-
-        public FoundProcess? FindById(int processId) => null;
-    }
 
     public void Dispose()
     {

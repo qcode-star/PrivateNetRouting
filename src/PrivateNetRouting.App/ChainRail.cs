@@ -16,8 +16,9 @@ internal enum RailMark
     Cross,
 }
 
-/// <summary>One stage of the chain rail: the word, the colour of the marker and its mark.</summary>
-internal sealed record RailStage(string Text, Brush Brush, RailMark Mark = RailMark.None)
+/// <summary>One stage of the chain rail: the word, the colour of the marker and its mark.
+/// Key — the localization key the word came from (re-applied on a language change).</summary>
+internal sealed record RailStage(string Text, Brush Brush, RailMark Mark = RailMark.None, string? Key = null)
 {
     /// <summary>Nothing is known about the stage yet.</summary>
     public static RailStage Unknown => new("…", Theme.Idle);
@@ -48,6 +49,7 @@ internal sealed class ChainRail
     private readonly SolidColorBrush[] _markerBrushes;
     private readonly SolidColorBrush[] _linkBrushes;
     private readonly RailMark[] _marks;
+    private readonly RailStage[] _stages;
 
     /// <param name="host">Empty grid of the chain card the rail is drawn into.</param>
     /// <param name="labelKeys">Localization keys of the stage labels, in bring-up order.</param>
@@ -65,6 +67,8 @@ internal sealed class ChainRail
         _markerBrushes = new SolidColorBrush[_stageCount];
         _linkBrushes = new SolidColorBrush[_stageCount - 1];
         _marks = new RailMark[_stageCount];
+        _stages = new RailStage[_stageCount];
+        Array.Fill(_stages, RailStage.Unknown);
 
         host.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0.5, GridUnitType.Star) });
         for (var i = 0; i < _stageCount; i++)
@@ -155,12 +159,17 @@ internal sealed class ChainRail
         }
     }
 
-    /// <summary>Stage names after a language change.</summary>
+    /// <summary>Stage names and live state words after a language change.</summary>
     public void Relabel()
     {
         for (var i = 0; i < _stageCount; i++)
         {
             _labels[i].Text = Loc.S(_labelKeys[i]);
+            if (_stages[i].Key is { } key)
+            {
+                _stages[i] = _stages[i] with { Text = Loc.S(key) };
+                _states[i].Text = _stages[i].Text;
+            }
         }
     }
 
@@ -196,6 +205,7 @@ internal sealed class ChainRail
 
         // an idle marker is a neutral grey that is too faint for a word, so the word stays readable
         _states[index].Foreground = target == idle ? Theme.TextMuted : brush;
+        _stages[index] = stage;
         _states[index].Text = stage.Text;
 
         if (animate && stage.Mark != RailMark.None && _marks[index] != stage.Mark)

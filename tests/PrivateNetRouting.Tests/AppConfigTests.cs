@@ -1120,6 +1120,12 @@ public class AppConfigTests : IDisposable
         var strictConfig = System.Text.Json.JsonSerializer.Deserialize<AppConfig>(text, strict);
         Assert.NotNull(strictConfig);
         Assert.Equal(25, strictConfig.CloseWaitSeconds);
+
+        // the template mirrors the coded defaults apart from the documented public vendor constants
+        // (both sides carry those): no undocumented drift between example and code
+        Assert.Equal(
+            System.Text.Json.JsonSerializer.Serialize(new AppConfig(), strict),
+            System.Text.Json.JsonSerializer.Serialize(strictConfig, strict));
     }
 
     public void Dispose()

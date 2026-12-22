@@ -37,35 +37,18 @@ public sealed partial class SystemControlUrlFinder(ChainTailscaleConfig config, 
         info.ArgumentList.Add("debug");
         info.ArgumentList.Add("prefs");
 
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(TimeSpan.FromSeconds(config.CliTimeoutSeconds));
         try
         {
-            using var process = Process.Start(info);
-            if (process is null)
-            {
-                log.Debug("system tailscale: failed to start the CLI");
-                return null;
-            }
-
-            try
-            {
-                var stdoutTask = process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
-                var stderrTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
-                await process.WaitForExitAsync(timeoutCts.Token);
-                var url = ParseControlUrl(await stdoutTask + await stderrTask);
-                log.Debug(url is null
-                    ? "system tailscale: no ControlURL in the prefs (the daemon is not running, or the output is unexpected)"
-                    : "system tailscale: control server picked up from the prefs");
-                return url;
-            }
-            finally
-            {
-                // a hung CLI (the limit, a cancellation) must not outlive the call
-                KillIfRunning(process);
-            }
+            var (_, stdout, stderr) = await ProcessRunner
+                .CaptureAsync(info, TimeSpan.FromSeconds(config.CliTimeoutSeconds), ct, "system tailscale debug prefs")
+                .ConfigureAwait(false);
+            var url = ParseControlUrl(stdout + stderr);
+            log.Debug(url is null
+                ? "system tailscale: no ControlURL in the prefs (the daemon is not running, or the output is unexpected)"
+                : "system tailscale: control server picked up from the prefs");
+            return url;
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (TimeoutException)
         {
             // our own limit fired — no system-wide tailscale to steal from, a normal case
             log.Debug("system tailscale: control server lookup did not answer within the limit");
@@ -75,21 +58,6 @@ public sealed partial class SystemControlUrlFinder(ChainTailscaleConfig config, 
         {
             log.Debug($"system tailscale: control server lookup failed: {ex.Message}");
             return null;
-        }
-    }
-
-    private static void KillIfRunning(Process process)
-    {
-        try
-        {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-            }
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            // it exited on its own in the meantime
         }
     }
 

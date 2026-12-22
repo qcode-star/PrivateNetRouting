@@ -24,61 +24,32 @@ public static class GuardElevatedCommands
         argument is BanOn or BanOff or PolicyOn or PolicyOff or AllOn or AllOff;
 
     /// <summary>Runs in an already elevated process (App or pnr); returns the exit code.</summary>
-    public static int Execute(string command, string resultFile, string? configPath = null, IReadOnlyList<string>? profileEnvironment = null)
-    {
-        // an administrator must not write wherever the caller points: only our own result file shape
-        if (!ElevatedHelperTrust.IsValidResultFile(resultFile))
-        {
-            return 1;
-        }
-
-        FileLog? log = null;
-        try
-        {
-            if (configPath is not null && !ElevatedHelperTrust.IsValidConfigPath(configPath))
-            {
-                throw new InvalidOperationException("the config path of the elevated helper is not an absolute .json path");
-            }
-
-            // the paths are expanded with the asking user's profile variables, not the administrator's;
-            // the helper only reads an existing config — it never creates one as administrator
-            var config = AppConfigStore.Load(configPath, ElevatedHelperArguments.ToProfileEnvironment(profileEnvironment));
-            log = ElevatedHelperTrust.OpenPinnedLog(config, "guard-elevated.log");
-
+    public static int Execute(string command, string resultFile, string? configPath = null, IReadOnlyList<string>? profileEnvironment = null) =>
+        ElevatedHelperHost.Execute(
+            command,
+            resultFile,
+            configPath,
+            profileEnvironment,
+            "guard-elevated.log",
             // the config is writable by any process of the user; what runs and is overwritten as
             // administrator is pinned to the system locations instead of read from it
-            PinSystemLocations(config, log);
-            var powershell = new PowerShellRunner(config.PowerShellPath);
-            var registryPolicy = new RegistryEgressPolicyStore();
-            var codexRequirements = new FileCodexRequirementsStore(config.Codex.RequirementsPath);
-            var detail = command switch
+            PinSystemLocations,
+            (config, log) =>
             {
-                BanOn => ApplyBanLayers(config, log, new PowerShellBanSystemOps(config, powershell), enable: true),
-                BanOff => ApplyBanLayers(config, log, new PowerShellBanSystemOps(config, powershell), enable: false),
-                PolicyOn => ApplyPolicy(config, registryPolicy, codexRequirements, enable: true),
-                PolicyOff => ApplyPolicy(config, registryPolicy, codexRequirements, enable: false),
-                AllOn => ApplyAll(config, log, new PowerShellBanSystemOps(config, powershell), registryPolicy, codexRequirements, enable: true),
-                AllOff => ApplyAll(config, log, new PowerShellBanSystemOps(config, powershell), registryPolicy, codexRequirements, enable: false),
-                _ => $"unknown command: {command}",
-            };
-            log.Info($"elevated {command}: {detail}");
-            ElevatedHelperTrust.WriteResultFile(resultFile, $"ok {detail}");
-            return 0;
-        }
-        catch (Exception ex)
-        {
-            log?.Error($"elevated {command}: failed: {ex.Message}");
-            try
-            {
-                ElevatedHelperTrust.WriteResultFile(resultFile, $"fail {ex.Message}");
-            }
-            catch (IOException)
-            {
-            }
-
-            return 1;
-        }
-    }
+                var powershell = new PowerShellRunner(config.PowerShellPath);
+                var registryPolicy = new RegistryEgressPolicyStore();
+                var codexRequirements = new FileCodexRequirementsStore(config.Codex.RequirementsPath);
+                return command switch
+                {
+                    BanOn => ApplyBanLayers(config, log, new PowerShellBanSystemOps(config, powershell), enable: true),
+                    BanOff => ApplyBanLayers(config, log, new PowerShellBanSystemOps(config, powershell), enable: false),
+                    PolicyOn => ApplyPolicy(config, registryPolicy, codexRequirements, enable: true),
+                    PolicyOff => ApplyPolicy(config, registryPolicy, codexRequirements, enable: false),
+                    AllOn => ApplyAll(config, log, new PowerShellBanSystemOps(config, powershell), registryPolicy, codexRequirements, enable: true),
+                    AllOff => ApplyAll(config, log, new PowerShellBanSystemOps(config, powershell), registryPolicy, codexRequirements, enable: false),
+                    _ => $"unknown command: {command}",
+                };
+            });
 
     /// <summary>Overrides the config's PowerShell and hosts file with the system ones (logged when they differed).</summary>
     internal static void PinSystemLocations(AppConfig config, FileLog log)

@@ -16,6 +16,11 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       # the actions are pinned by commit (checkout v4.2.2, setup-dotnet v4.3.1,
       # upload-artifact v4.6.2); the token is not left in .git/config
@@ -40,10 +45,10 @@ jobs:
           }
 
       - name: Test
-        run: dotnet test
+        run: dotnet test -c Release
 
-      - name: Install Inno Setup
-        run: choco install innosetup --version=6.7.1 -y --no-progress
+      - name: Install Inno Setup (pinned version, package checksums verified)
+        run: choco install innosetup --version=6.7.1 -y --no-progress --require-checksums
 
       - name: Build the artifacts (zip + setup)
         shell: pwsh
@@ -57,6 +62,13 @@ jobs:
             "$hash  $($_.Name)"
           } | Set-Content artifacts/SHA256SUMS -Encoding ascii
 
+      # build provenance attestation for the distributed artifacts (attest-build-provenance v4.2.2)
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: |
+            artifacts/*.zip
+            artifacts/*-setup-win-x64.exe
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: release
@@ -68,6 +80,7 @@ jobs:
   publish:
     needs: build
     runs-on: windows-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
@@ -85,7 +98,18 @@ jobs:
         run: |
           $tag = $env:GITHUB_REF_NAME
           $n = $tag.Substring(1)
-          gh release create $tag --title $tag --generate-notes `
-            "artifacts/PrivateNetRouting-$n-win-x64.zip" `
-            "artifacts/PrivateNetRouting-$n-setup-win-x64.exe" `
+          $files = @(
+            "artifacts/PrivateNetRouting-$n-win-x64.zip",
+            "artifacts/PrivateNetRouting-$n-setup-win-x64.exe",
             "artifacts/SHA256SUMS"
+          )
+          gh release view $tag --repo $env:GH_REPO *> $null
+          if ($LASTEXITCODE -eq 0)
+          {
+            # a rerun of the same tag re-uploads the rebuilt artifacts
+            gh release upload $tag @files --clobber --repo $env:GH_REPO
+          }
+          else
+          {
+            gh release create $tag --title $tag --generate-notes --repo $env:GH_REPO @files
+          }

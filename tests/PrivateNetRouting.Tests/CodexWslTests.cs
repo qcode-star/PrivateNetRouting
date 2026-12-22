@@ -395,16 +395,6 @@ public class CodexWslTests : IDisposable
         }
     }
 
-    private sealed class FakeAppxSource : IAppxPackageSource
-    {
-        public InstalledPackage? Installed { get; set; }
-
-        public Task<InstalledPackage?> GetInstalledAsync(string packageName, CancellationToken ct) =>
-            Task.FromResult(Installed);
-
-        public Task AddPackageAsync(string packageFile, bool forceApplicationShutdown, CancellationToken ct) =>
-            Task.CompletedTask;
-    }
 
     /// <summary>The distro side: the distro list, the version probes, uname and the install script.
     /// The probe answers with the target version once the install script has run.</summary>
@@ -456,16 +446,6 @@ public class CodexWslTests : IDisposable
         }
     }
 
-    private sealed class FakeChain : IChainSupervisor
-    {
-        public Task<ChainState> GetStateAsync(CancellationToken ct) => Task.FromResult(new ChainState(
-            DaemonHttpListening: true, DaemonProcessAlive: true, KeeperRunning: true,
-            BackendState: "Running", ProxyRunning: true, ProxyHealthy: true));
-
-        public Task EnsureRunningAsync(IProgress<ChainStep>? progress, CancellationToken ct) => Task.CompletedTask;
-
-        public Task StopAsync(IProgress<ChainStep>? progress, CancellationToken ct) => Task.CompletedTask;
-    }
 
     private sealed class ReleaseHandler(byte[] package, string version, string target) : HttpMessageHandler
     {

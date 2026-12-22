@@ -40,7 +40,7 @@ public sealed partial class TailscaleVersionProbe(string tailscaledPath) : ITail
             }
             finally
             {
-                KillIfRunning(process);
+                ProcessRunner.KillIfRunning(process);
             }
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException or AggregateException)
@@ -50,21 +50,6 @@ public sealed partial class TailscaleVersionProbe(string tailscaledPath) : ITail
     }
 
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(5);
-
-    private static void KillIfRunning(Process process)
-    {
-        try
-        {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-            }
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            // it exited on its own in the meantime
-        }
-    }
 
     /// <summary>"1.104.1 tailscale commit: ..." → 1.104.1; unparsable — null.</summary>
     internal static Version? ParseVersion(string? line)

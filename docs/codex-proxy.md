@@ -282,5 +282,5 @@ the Codex dot when the runtime lags.
 start with the flags and the env, restart offer for a running copy); the guard's settings sync
 writes the config.toml flags **off**, the privacy switches, the network-proxy block and the `.env`
 (including `NODE_USE_ENV_PROXY`); `pnr guard policy on` writes the machine-wide requirements file
-(in-app updates off, feedback off, startup update check off); `pnr guard wsl sync` installs the
+(in-app updates off, daemon updates off, feedback off, startup update check off); `pnr guard wsl sync` installs the
 profile.d layer and the same flags, privacy switches and block into the distro's `config.toml`.

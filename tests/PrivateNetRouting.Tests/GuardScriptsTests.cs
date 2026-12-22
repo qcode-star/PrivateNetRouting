@@ -1,0 +1,108 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json.Nodes;
+using Microsoft.Win32;
+using PrivateNetRouting.Core.Chain;
+using PrivateNetRouting.Core.Configuration;
+using PrivateNetRouting.Core.Guard;
+using PrivateNetRouting.Core.Logging;
+using PrivateNetRouting.Core.SystemOps;
+using PrivateNetRouting.Core.Watchdog;
+
+namespace PrivateNetRouting.Tests;
+
+public partial class GuardTests
+{
+    // ----- NRPT/firewall PowerShell scripts -----
+
+    [Fact]
+    public void NrptScriptCoversBothFormsAndEscapesQuotes()
+    {
+        var config = new AppConfig();
+        config.Guard.NrptRuleName = "ai'direct";
+        config.Claude.BanTrees = ["claude.ai"];
+        config.Codex.BanTrees = ["openai.com"];
+        var ops = new PowerShellBanSystemOps(config, new StubPowerShell());
+
+        var script = ops.BuildNrptScript(apply: true);
+        Assert.StartsWith("$ErrorActionPreference = 'Stop'", script); // a failing statement must not be masked by a succeeding last one
+        Assert.Contains("Remove-DnsClientNrptRule", script); // idempotence: remove first
+        Assert.Contains("-Namespace @('claude.ai','.claude.ai','openai.com','.openai.com')", script);
+        Assert.Contains("-NameServers @('127.0.0.1')", script);
+        Assert.Contains("-DisplayName 'ai''direct'", script);
+        var remove = ops.BuildNrptScript(apply: false);
+        Assert.StartsWith("$ErrorActionPreference = 'Stop'", remove);
+        Assert.DoesNotContain("Add-DnsClientNrptRule", remove);
+    }
+
+    [Fact]
+    public void FirewallScriptSplitsFamiliesAndUsesGroup()
+    {
+        var config = new AppConfig();
+        config.Claude.FirewallSubnets = ["160.79.104.0/21", "2607:6bc0::/48", "2607:6bc0:11::/48"];
+        var ops = new PowerShellBanSystemOps(config, new StubPowerShell());
+
+        var script = ops.BuildFirewallScript(apply: true);
+        Assert.StartsWith("$ErrorActionPreference = 'Stop'", script); // a failing IPv4 rule must not be masked by a succeeding IPv6 one
+        Assert.Contains("Remove-NetFirewallRule", script);
+        Assert.Contains("-DisplayName 'ai-direct-ban: IPv4' -Group 'ai-direct-ban'", script);
+        Assert.Contains("-RemoteAddress @('160.79.104.0/21')", script);
+        Assert.Contains("-DisplayName 'ai-direct-ban: IPv6'", script);
+        Assert.Contains("-RemoteAddress @('2607:6bc0::/48','2607:6bc0:11::/48')", script);
+        Assert.StartsWith("$ErrorActionPreference = 'Stop'", ops.BuildFirewallScript(apply: false));
+    }
+
+    [Fact]
+    public void LayersStateParsesSingleAndArrayJson()
+    {
+        var single = PowerShellBanSystemOps.ParseLayersState("""{"nrptCount":1,"ns":"claude.ai","fwCount":0,"subnets":null}""");
+        Assert.Equal(1, single.NrptRules);
+        Assert.Equal(["claude.ai"], single.NrptNamespaces);
+        Assert.Empty(single.FirewallSubnets);
+
+        var array = PowerShellBanSystemOps.ParseLayersState("""{"nrptCount":1,"ns":[".claude.ai","claude.ai"],"fwCount":2,"subnets":["160.79.104.0/21","2607:6bc0::/48"]}""");
+        Assert.Equal(2, array.NrptNamespaces.Count);
+        Assert.Equal(2, array.FirewallRules);
+    }
+
+    [Theory]
+    [InlineData("""{"ns":[],"fwCount":0}""")] // a field missing
+    [InlineData("""{"nrptCount":"one","ns":[],"fwCount":0}""")] // a field of the wrong kind
+    public void AnUnexpectedLayersAnswerIsInvalidData(string json) =>
+        Assert.Throws<InvalidDataException>(() => PowerShellBanSystemOps.ParseLayersState(json));
+
+    [Fact]
+    public async Task AnyFailureOfTheBanReadLeavesOnlyTheBanUnknown()
+    {
+        Exception[] failures =
+        [
+            new System.ComponentModel.Win32Exception("powershell did not start"),
+            new UnauthorizedAccessException("hosts is not readable"),
+            new KeyNotFoundException("nrptCount"),
+        ];
+        foreach (var failure in failures)
+        {
+            var config = new AppConfig();
+            config.Guard.HostsFile = Path.Combine(_tempDir, "hosts-ban-read-failure");
+            var service = MakeService(
+                config,
+                new FakeEgressPolicyStore(),
+                new FakeBanSystemOps { StatusError = failure },
+                new FakeSystemProxyStore(),
+                new FakeElevatedRunner(),
+                out _);
+
+            var snapshot = await service.GetStatusAsync(CancellationToken.None);
+
+            Assert.Equal(GuardState.Unknown, snapshot.Ban.State);
+            Assert.Contains(failure.Message, snapshot[GuardKind.LocalBan].Detail);
+            Assert.Equal(GuardState.Off, snapshot.Policy.State); // the other layers are still read
+        }
+    }
+
+    private sealed class StubPowerShell : IPowerShellExecutor
+    {
+        public Task<(int Code, string Output)> RunScriptAsync(string script, CancellationToken ct) => Task.FromResult((0, ""));
+    }
+}

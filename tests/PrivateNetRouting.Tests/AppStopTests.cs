@@ -203,33 +203,8 @@ public class AppStopTests : IDisposable
         }
     }
 
-    private sealed class FakeChain : IChainSupervisor
-    {
-        public Task<ChainState> GetStateAsync(CancellationToken ct) => Task.FromResult(new ChainState(
-            DaemonHttpListening: true, DaemonProcessAlive: true, KeeperRunning: true,
-            BackendState: "Running", ProxyRunning: true, ProxyHealthy: true));
 
-        public Task EnsureRunningAsync(IProgress<ChainStep>? progress, CancellationToken ct) => Task.CompletedTask;
 
-        public Task StopAsync(IProgress<ChainStep>? progress, CancellationToken ct) => Task.CompletedTask;
-    }
-
-    private sealed class FakeProcessFinder : IProcessFinder
-    {
-        public List<FoundProcess> Processes { get; } = [];
-
-        public IReadOnlyList<FoundProcess> Find(string processName, string commandLineContains) => Processes;
-
-        public IReadOnlyList<FoundProcess> FindByNameContains(string namePart) => Processes;
-
-        public FoundProcess? FindById(int processId) => null;
-    }
-
-    private sealed class FakePowerShell : IPowerShellExecutor
-    {
-        public Task<(int Code, string Output)> RunScriptAsync(string script, CancellationToken ct) =>
-            Task.FromResult((0, "PNR=ok"));
-    }
 
     /// <summary>The WSL runner: records the bash script so the test sees which pass flags were sent.</summary>
     private sealed class FakeWsl : IWslProcessRunner

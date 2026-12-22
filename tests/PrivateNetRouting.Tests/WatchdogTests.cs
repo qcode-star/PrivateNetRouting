@@ -596,31 +596,6 @@ public class WatchdogTests : IDisposable
         }
     }
 
-    private sealed class FakeChain(List<string> events) : IChainSupervisor
-    {
-        public ChainException? StopThrows { get; set; }
-
-        /// <summary>How many stops throw before they start succeeding; 0 — every stop throws.</summary>
-        public int StopFailures { get; set; }
-
-        private int _stopCalls;
-
-        public Task<ChainState> GetStateAsync(CancellationToken ct) => Task.FromResult(new ChainState(false, false, false, null, false, false));
-
-        public Task EnsureRunningAsync(IProgress<ChainStep>? progress, CancellationToken ct) => Task.CompletedTask;
-
-        public Task StopAsync(IProgress<ChainStep>? progress, CancellationToken ct)
-        {
-            events.Add("chain.stop");
-            _stopCalls++;
-            if (StopThrows is not null && (StopFailures == 0 || _stopCalls <= StopFailures))
-            {
-                throw StopThrows;
-            }
-
-            return Task.CompletedTask;
-        }
-    }
 
     private sealed class FakeFinder(int count) : IProcessFinder
     {

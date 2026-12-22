@@ -5,7 +5,10 @@
 
 param(
     # Explicit path to ISCC.exe; the standard Inno Setup 6 locations are probed by default.
-    [string]$IsccPath = ""
+    [string]$IsccPath = "",
+
+    # Allow packaging from a dirty working tree (a local smoke build); release builds require a clean tree.
+    [switch]$AllowDirty
 )
 
 $ErrorActionPreference = "Stop"
@@ -21,21 +24,67 @@ if (-not $version)
     throw "Version not found in Directory.Build.props"
 }
 
+if ($env:GITHUB_REF_NAME -and $env:GITHUB_REF_NAME -ne "v$version")
+{
+    throw "release tag $env:GITHUB_REF_NAME does not match Directory.Build.props version $version"
+}
+
+if (-not $AllowDirty -and (Test-Path (Join-Path $repoRoot ".git")))
+{
+    $dirty = & git -C $repoRoot status --porcelain
+    if ($LASTEXITCODE -ne 0)
+    {
+        throw "cannot check the working tree with git"
+    }
+
+    if ($dirty)
+    {
+        throw "the working tree is not clean — commit or stash the changes first (or pass -AllowDirty for a local smoke build)"
+    }
+}
+
 Remove-Item $artifacts -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path $staging -Force | Out-Null
 
 # Both exes live in one directory: the GUI and pnr.exe share the bundled runtime.
 foreach ($project in @("PrivateNetRouting.App", "PrivateNetRouting.Cli"))
 {
-    dotnet publish (Join-Path $repoRoot "src/$project") -c Release -r win-x64 --self-contained true -o $staging
+    dotnet publish (Join-Path $repoRoot "src/$project") -c Release -r win-x64 --self-contained true `
+        -p:ContinuousIntegrationBuild=true -o $staging
     if ($LASTEXITCODE -ne 0)
     {
         throw "dotnet publish failed for $project"
     }
 }
 
+# Keep the license and third-party notices in every distributed artifact.
+foreach ($notice in @("LICENSE", "THIRD-PARTY-NOTICES.md"))
+{
+    Copy-Item (Join-Path $repoRoot $notice) (Join-Path $staging $notice) -Force
+}
+
 $zip = Join-Path $artifacts "PrivateNetRouting-$version-win-x64.zip"
-Compress-Archive -Path (Join-Path $staging "*") -DestinationPath $zip -Force
+# A deterministic archive: entries sorted by relative path, fixed timestamp, stable compression.
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archive = [System.IO.Compression.ZipFile]::Open($zip, [System.IO.Compression.ZipArchiveMode]::Create)
+try
+{
+    $stagingRoot = [System.IO.Path]::GetFullPath($staging).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+    $fixedTime = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+    $files = Get-ChildItem $staging -Recurse -File | Sort-Object { $_.FullName.Substring($stagingRoot.Length) }
+    foreach ($file in $files)
+    {
+        $entryName = $file.FullName.Substring($stagingRoot.Length).Replace('\', '/')
+        $entry = [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $archive, $file.FullName, $entryName, [System.IO.Compression.CompressionLevel]::Optimal)
+        $entry.LastWriteTime = $fixedTime
+    }
+}
+finally
+{
+    $archive.Dispose()
+}
 
 $iscc = if ($IsccPath -ne "")
 {

@@ -85,8 +85,12 @@ begin
     '($_.CommandLine -like ''*--proxy-worker*'' -or $_.CommandLine -like ''*--watchdog-worker*''))) } ' +
     '| ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }';
   params := '-NoProfile -ExecutionPolicy Bypass -Command "' + psCommand + '"';
-  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), params, '',
-       SW_HIDE, ewWaitUntilTerminated, resultCode);
+  if (not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), params, '',
+        SW_HIDE, ewWaitUntilTerminated, resultCode)) or (resultCode <> 0) then
+    MsgBox('Warning: the background workers could not be checked and stopped (PowerShell exit code ' +
+           IntToStr(resultCode) + '). If the install or uninstall reports files in use, close ' +
+           'PrivateNetRouting.App.exe and pnr.exe from Task Manager and retry.',
+           mbError, MB_OK);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

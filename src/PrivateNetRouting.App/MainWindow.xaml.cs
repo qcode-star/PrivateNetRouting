@@ -80,6 +80,7 @@ public partial class MainWindow : Window
     private bool _chainBusyCancellable; // the running chain operation is a bring-up — Stop cancels it
     private bool _chainBusyBringingUp; // the busy operation raises the chain — the rail speaks "starting", a stop speaks "stopping"
     private string? _openedAuthUrl; // the browser opens the login page once per URL
+    private string? _chainHintKey; // the current hint's localization key, re-applied on a language change
     private bool _launchBusy;
     private bool _stopBusy; // the owner's manual app stop runs — a launch must not race it
     private CancellationTokenSource? _operationCts; // cancels the running chain/launch operation
@@ -333,10 +334,31 @@ public partial class MainWindow : Window
         ApplyCardLayout(); // the toggle tooltips and the guard-all word follow the language
         UpstreamListenersLabel.Text = Loc.S(_externalUpstream ? "Main.EgressListeners" : "Main.TailscaleListeners");
         _rail.Relabel();
+        if (_chainHintKey is not null)
+        {
+            ChainHint.Text = Loc.S(_chainHintKey);
+        }
+
         if (_lastChainState is not null && !_chainBusy && !_launchBusy) // a live operation owns the rail
         {
             RenderRail(_lastChainState);
         }
+    }
+
+    private static RailStage LocalizedStage(string key, Brush brush, RailMark mark = RailMark.None) =>
+        new(Loc.S(key), brush, mark, key);
+
+    private void ShowChainHint(string key)
+    {
+        _chainHintKey = key;
+        ChainHint.Text = Loc.S(key);
+        ChainHint.Visibility = Visibility.Visible;
+    }
+
+    private void HideChainHint()
+    {
+        _chainHintKey = null;
+        ChainHint.Visibility = Visibility.Collapsed;
     }
 
     // ------------------------------------------------------------------ card collapse
@@ -533,19 +555,19 @@ public partial class MainWindow : Window
         {
             _rail.SetStage(0, state.UpstreamReachable switch
             {
-                true => new RailStage(Loc.S("Main.Chain.Egress.Reachable"), Theme.Ok),
-                false => new RailStage(Loc.S("Main.Chain.Egress.NoRoute"), Theme.Bad),
-                _ => new RailStage(Loc.S("Main.State.Unknown"), Theme.Idle),
+                true => LocalizedStage("Main.Chain.Egress.Reachable", Theme.Ok),
+                false => LocalizedStage("Main.Chain.Egress.NoRoute", Theme.Bad),
+                _ => LocalizedStage("Main.State.Unknown", Theme.Idle),
             });
 
             if (_skipProxy)
             {
                 // the skipped shape: the health stage follows the egress — no local proxy stage exists
                 _rail.SetStage(1, state.UpstreamReachable == true
-                    ? new RailStage(
-                        state.ProxyHealthy ? Loc.S("Main.Chain.Health.Ok") : Loc.S("Main.Chain.Health.Fail"),
+                    ? LocalizedStage(
+                        state.ProxyHealthy ? "Main.Chain.Health.Ok" : "Main.Chain.Health.Fail",
                         state.ProxyHealthy ? Theme.Ok : Theme.Bad)
-                    : new RailStage(Loc.S("Main.Chain.Health.Idle"), Theme.Idle));
+                    : LocalizedStage("Main.Chain.Health.Idle", Theme.Idle));
                 return;
             }
 
@@ -555,32 +577,34 @@ public partial class MainWindow : Window
         else
         {
             _rail.SetStage(0, state.DaemonProcessAlive
-                ? new RailStage(
-                    state.DaemonHttpListening ? Loc.S("Main.Chain.Daemon.Listening") : Loc.S("Main.Chain.Daemon.NoListener"),
+                ? LocalizedStage(
+                    state.DaemonHttpListening ? "Main.Chain.Daemon.Listening" : "Main.Chain.Daemon.NoListener",
                     state.DaemonHttpListening ? Theme.Ok : Theme.Warn)
-                : new RailStage(Loc.S("Main.Chain.Daemon.Down"), Theme.Idle));
+                : LocalizedStage("Main.Chain.Daemon.Down", Theme.Idle));
 
-            _rail.SetStage(1, new RailStage(
-                state.KeeperRunning ? Loc.S("Main.Chain.Keeper.Running") : Loc.S("Main.Chain.Keeper.Down"),
+            _rail.SetStage(1, LocalizedStage(
+                state.KeeperRunning ? "Main.Chain.Keeper.Running" : "Main.Chain.Keeper.Down",
                 state.KeeperRunning ? Theme.Ok : Theme.Idle));
 
             _rail.SetStage(2, state.BackendState is null
-                ? new RailStage(Loc.S("Main.Chain.Node.NoResponse"), Theme.Idle)
-                : new RailStage(LocalizeBackendState(state.BackendState), state.BackendState == "Running" ? Theme.Ok : Theme.Warn));
+                ? LocalizedStage("Main.Chain.Node.NoResponse", Theme.Idle)
+                : BackendStateKey(state.BackendState) is { } nodeKey
+                    ? LocalizedStage(nodeKey, state.BackendState == "Running" ? Theme.Ok : Theme.Warn)
+                    : new RailStage(state.BackendState, state.BackendState == "Running" ? Theme.Ok : Theme.Warn));
 
             // the two closing stages are the same in both modes, only the indexes differ
             proxyStage = 3;
             healthStage = 4;
         }
 
-        _rail.SetStage(proxyStage, new RailStage(
-            state.ProxyRunning == true ? Loc.S("Main.Chain.Proxy.Running") : Loc.S("Main.Chain.Proxy.Stopped"),
+        _rail.SetStage(proxyStage, LocalizedStage(
+            state.ProxyRunning == true ? "Main.Chain.Proxy.Running" : "Main.Chain.Proxy.Stopped",
             state.ProxyRunning == true ? Theme.Ok : Theme.Idle));
 
         _rail.SetStage(healthStage, state.ProxyRunning != true
-            ? new RailStage(Loc.S("Main.Chain.Health.Idle"), Theme.Idle)
-            : new RailStage(
-                state.ProxyHealthy ? Loc.S("Main.Chain.Health.Ok") : Loc.S("Main.Chain.Health.Fail"),
+            ? LocalizedStage("Main.Chain.Health.Idle", Theme.Idle)
+            : LocalizedStage(
+                state.ProxyHealthy ? "Main.Chain.Health.Ok" : "Main.Chain.Health.Fail",
                 state.ProxyHealthy ? Theme.Ok : Theme.Bad));
     }
 
@@ -596,14 +620,13 @@ public partial class MainWindow : Window
         var bringingUp = !_chainBusy || _chainBusyBringingUp; // a launch draws while the card is idle — it only ever brings up
         var stage = step.Status switch
         {
-            ChainStepStatus.Active => new RailStage(
-                Loc.S(bringingUp ? "Main.Rail.Starting" : "Main.Rail.Stopping"), Theme.Accent),
+            ChainStepStatus.Active => LocalizedStage(bringingUp ? "Main.Rail.Starting" : "Main.Rail.Stopping", Theme.Accent),
             ChainStepStatus.Done => bringingUp
-                ? new RailStage(Loc.S("Main.Rail.Ready"), Theme.Ok, RailMark.Check)
-                : new RailStage(Loc.S("Main.Rail.Stopped"), Theme.Idle, RailMark.Check),
-            ChainStepStatus.Skipped => new RailStage(Loc.S("Main.Chain.Skipped"), Theme.Ok, RailMark.Check),
-            ChainStepStatus.Failed => new RailStage(Loc.S("Main.Rail.Failed"), Theme.Bad, RailMark.Cross),
-            _ => new RailStage(Loc.S("Main.Rail.Waiting"), Theme.Idle),
+                ? LocalizedStage("Main.Rail.Ready", Theme.Ok, RailMark.Check)
+                : LocalizedStage("Main.Rail.Stopped", Theme.Idle, RailMark.Check),
+            ChainStepStatus.Skipped => LocalizedStage("Main.Chain.Skipped", Theme.Ok, RailMark.Check),
+            ChainStepStatus.Failed => LocalizedStage("Main.Rail.Failed", Theme.Bad, RailMark.Cross),
+            _ => LocalizedStage("Main.Rail.Waiting", Theme.Idle),
         };
         _rail.SetStage(Array.IndexOf(_chainComponents, step.Component), stage);
 
@@ -613,12 +636,11 @@ public partial class MainWindow : Window
         {
             if (step.Status == ChainStepStatus.Active)
             {
-                ChainHint.Text = Loc.S("Main.Chain.Hint.Lock");
-                ChainHint.Visibility = Visibility.Visible;
+                ShowChainHint("Main.Chain.Hint.Lock");
             }
             else
             {
-                ChainHint.Visibility = Visibility.Collapsed;
+                HideChainHint();
             }
         }
 
@@ -626,12 +648,11 @@ public partial class MainWindow : Window
         {
             if (step.Status == ChainStepStatus.Active && step.NeedsUac)
             {
-                ChainHint.Text = Loc.S("Main.Chain.Hint.Uac");
-                ChainHint.Visibility = Visibility.Visible;
+                ShowChainHint("Main.Chain.Hint.Uac");
             }
             else if (step.Status is ChainStepStatus.Done or ChainStepStatus.Skipped)
             {
-                ChainHint.Visibility = Visibility.Collapsed;
+                HideChainHint();
             }
         }
 
@@ -640,8 +661,7 @@ public partial class MainWindow : Window
             if (!string.IsNullOrEmpty(step.AuthUrl) && step.AuthUrl != _openedAuthUrl)
             {
                 _openedAuthUrl = step.AuthUrl;
-                ChainHint.Text = Loc.S("Main.Chain.Hint.Login");
-                ChainHint.Visibility = Visibility.Visible;
+                ShowChainHint("Main.Chain.Hint.Login");
                 try
                 {
                     Process.Start(new ProcessStartInfo(step.AuthUrl) { UseShellExecute = true });
@@ -654,7 +674,7 @@ public partial class MainWindow : Window
             }
             else if (step.Status is ChainStepStatus.Done or ChainStepStatus.Skipped)
             {
-                ChainHint.Visibility = Visibility.Collapsed;
+                HideChainHint();
             }
         }
 
@@ -675,8 +695,8 @@ public partial class MainWindow : Window
         BusyElapsed.Visibility = Visibility.Visible;
         ChainDetail.Text = "";
         ChainDetail.Visibility = Visibility.Visible;
-        ChainHint.Visibility = Visibility.Collapsed;
-        _rail.Reset(new RailStage(Loc.S("Main.Rail.Waiting"), Theme.Idle));
+        HideChainHint();
+        _rail.Reset(LocalizedStage("Main.Rail.Waiting", Theme.Idle));
         SpinnerArc.RenderTransform.BeginAnimation(
             RotateTransform.AngleProperty,
             new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.05)) { RepeatBehavior = RepeatBehavior.Forever });
@@ -690,7 +710,7 @@ public partial class MainWindow : Window
         BusySpinner.Visibility = Visibility.Collapsed;
         BusyElapsed.Visibility = Visibility.Collapsed;
         ChainDetail.Visibility = Visibility.Collapsed;
-        ChainHint.Visibility = Visibility.Collapsed;
+        HideChainHint();
         SpinnerArc.RenderTransform.BeginAnimation(RotateTransform.AngleProperty, null);
     }
 
@@ -978,11 +998,11 @@ public partial class MainWindow : Window
         : Loc.S("Main.Guard.Wsl.CodexEnvMissing");
 
     /// <summary>The node's tailscale backend state as a word of the UI language; an unknown state stays verbatim.</summary>
-    private static string LocalizeBackendState(string backendState) => backendState switch
+    private static string? BackendStateKey(string backendState) => backendState switch
     {
         "Running" or "Stopped" or "Starting" or "NeedsLogin" or "NeedsMachineAuth" or "NoState" =>
-            Loc.S($"Main.Chain.Node.{backendState}"),
-        _ => backendState,
+            $"Main.Chain.Node.{backendState}",
+        _ => null,
     };
 
     private static string LocalizeWslReason(string reason)
@@ -1703,7 +1723,21 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task RunLaunchAsync()
+    private sealed record AppLaunchOutcome(bool RestartedExisting, TimeSpan Elapsed);
+
+    /// <summary>
+    /// The shared launch flow of Claude and Codex: the single-operation interlock, the running-copy
+    /// consent, the cancellable health pre-check, the live chain card, the rollback of only what the
+    /// launch raised, and the bounded wait for the auto-started stopper.
+    /// </summary>
+    private async Task RunAppLaunchAsync(
+        string appNameKey,
+        string doneKey,
+        string restartedKey,
+        string cancelledKey,
+        Func<RunningAppInfo> inspectRunning,
+        Action noteRestartDeclined,
+        Func<RunningAppInfo, ChainRaisedLinks, IProgress<ChainStep>?, CancellationToken, Task<AppLaunchOutcome>> launch)
     {
         // one chain/launch operation at a time: the launch writes the same _operationCts slot the
         // card's operations use, so a concurrent start would leave Stop cancelling the wrong one
@@ -1720,10 +1754,10 @@ public partial class MainWindow : Window
         var cts = StartOperationSlot();
         try
         {
-            var running = await Task.Run(() => _runtime.Launcher.InspectRunning());
-            if (running.State == RunningAppState.WithoutProxy && !ConfirmRestartOfRunningApp(running, "App.Name.Claude"))
+            var running = await Task.Run(inspectRunning);
+            if (running.State == RunningAppState.WithoutProxy && !ConfirmRestartOfRunningApp(running, appNameKey))
             {
-                _runtime.Launcher.NoteRestartDeclined();
+                noteRestartDeclined();
                 _viewModel.SetCheckResult("Main.Launch.RestartDeclined");
                 return;
             }
@@ -1738,17 +1772,16 @@ public partial class MainWindow : Window
             }
 
             var progress = healthy ? null : new Progress<ChainStep>(OnChainStep);
-            var result = await _runtime.Launcher.LaunchAsync(
-                LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised }, progress, cts.Token);
+            var outcome = await launch(running, raised, progress, cts.Token);
             _viewModel.SetCheckResult(
-                result.RestartedExisting ? "Main.Launch.RestartedFmt" : "Main.Launch.DoneFmt",
-                Math.Round(result.Elapsed.TotalSeconds, 1));
+                outcome.RestartedExisting ? restartedKey : doneKey,
+                Math.Round(outcome.Elapsed.TotalSeconds, 1));
             success = true;
         }
         catch (OperationCanceledException)
         {
-            // Stop during the launch: the launch aborts (Claude is not started); a chain the
-            // launch raised itself is brought down, one that was already up keeps working.
+            // Stop during the launch: the launch aborts; a chain the launch raised itself is
+            // brought down, one that was already up keeps working.
             try
             {
                 await RollBackRaisedChainAsync(raised);
@@ -1758,7 +1791,7 @@ public partial class MainWindow : Window
                 _viewModel.SetCheckResult("Main.ErrorFmt", stopEx.Message);
             }
 
-            _viewModel.SetCheckResult("Main.Launch.Cancelled");
+            _viewModel.SetCheckResult(cancelledKey);
         }
         catch (Exception ex)
         {
@@ -1777,6 +1810,21 @@ public partial class MainWindow : Window
             await RefreshIdleStopAsync();
         }
     }
+
+    private Task RunLaunchAsync() =>
+        RunAppLaunchAsync(
+            "App.Name.Claude",
+            "Main.Launch.DoneFmt",
+            "Main.Launch.RestartedFmt",
+            "Main.Launch.Cancelled",
+            () => _runtime.Launcher.InspectRunning(),
+            () => _runtime.Launcher.NoteRestartDeclined(),
+            async (running, raised, progress, ct) =>
+            {
+                var result = await _runtime.Launcher.LaunchAsync(
+                    LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised }, progress, ct);
+                return new AppLaunchOutcome(result.RestartedExisting, result.Elapsed);
+            });
 
     /// <summary>
     /// Browser launch: the profile created once by the "?" menu goes straight to the chain's own
@@ -1998,83 +2046,20 @@ public partial class MainWindow : Window
     /// </summary>
     private async void OnLaunchCodex(object sender, RoutedEventArgs e) => await RunCodexLaunchAsync();
 
-    private async Task RunCodexLaunchAsync()
-    {
-        // the same single-operation rule as the Claude launch (one _operationCts slot)
-        if (_chainBusy || _launchBusy || _stopBusy)
-        {
-            if (_stopBusy)
+    private Task RunCodexLaunchAsync() =>
+        RunAppLaunchAsync(
+            "App.Name.Codex",
+            "Main.Codex.DoneFmt",
+            "Main.Codex.RestartedFmt",
+            "Main.Codex.Cancelled",
+            () => _runtime.CodexLauncher.InspectRunning(),
+            () => _runtime.CodexLauncher.NoteRestartDeclined(),
+            async (running, raised, progress, ct) =>
             {
-                _viewModel.SetCheckResult("Main.Launch.BusyRetry");
-            }
-
-            return;
-        }
-
-        _launchBusy = true;
-        _viewModel.SetLaunchBusy(true);
-        var success = false;
-        var raised = new ChainRaisedLinks(); // what the launch's bring-up starts itself: a cancel stops only that
-        var cts = StartOperationSlot();
-        try
-        {
-            var running = await Task.Run(() => _runtime.CodexLauncher.InspectRunning());
-            if (running.State == RunningAppState.WithoutProxy && !ConfirmRestartOfRunningApp(running, "App.Name.Codex"))
-            {
-                _runtime.CodexLauncher.NoteRestartDeclined();
-                _viewModel.SetCheckResult("Main.Launch.RestartDeclined");
-                return;
-            }
-
-            // the pre-check is cancellable too (Stop acts during it); the probe swallows a cancel as a
-            // failed check, so the token is re-checked: a cancel here raised nothing to roll back
-            var healthy = await _runtime.CheckHealthAsync(TimeSpan.FromSeconds(15), cts.Token);
-            cts.Token.ThrowIfCancellationRequested();
-            if (!healthy)
-            {
-                BeginOperation();
-            }
-
-            var progress = healthy ? null : new Progress<ChainStep>(OnChainStep);
-            var result = await _runtime.CodexLauncher.LaunchAsync(
-                LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised }, progress, cts.Token);
-            _viewModel.SetCheckResult(
-                result.RestartedExisting ? "Main.Codex.RestartedFmt" : "Main.Codex.DoneFmt",
-                Math.Round(result.Elapsed.TotalSeconds, 1));
-            success = true;
-        }
-        catch (OperationCanceledException)
-        {
-            // Same contract as the Claude launch: abort, extinguish only a chain the launch
-            // raised itself.
-            try
-            {
-                await RollBackRaisedChainAsync(raised);
-            }
-            catch (Exception stopEx)
-            {
-                _viewModel.SetCheckResult("Main.ErrorFmt", stopEx.Message);
-            }
-
-            _viewModel.SetCheckResult("Main.Codex.Cancelled");
-        }
-        catch (Exception ex)
-        {
-            _viewModel.SetCheckResult("Main.ErrorFmt", ex.Message);
-        }
-        finally
-        {
-            EndOperationSlot();
-            cts.Dispose();
-            _launchBusy = false;
-            _viewModel.SetLaunchBusy(false);
-            EndOperation();
-            SettleChainCardAfterOperation(success);
-            await WaitForIdleStopAutoStartAsync(); // the raise re-arms the stopper — show it right away
-            await RefreshChainAsync();
-            await RefreshIdleStopAsync();
-        }
-    }
+                var result = await _runtime.CodexLauncher.LaunchAsync(
+                    LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised }, progress, ct);
+                return new AppLaunchOutcome(result.RestartedExisting, result.Elapsed);
+            });
 
     /// <summary>
     /// Signal about a Claude update found at startup: the badge dot on the update button.

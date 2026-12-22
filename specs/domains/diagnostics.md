@@ -55,6 +55,8 @@ at …" and the CONNECT roundtrip runs against the applications endpoint.
 
 - The summary never starts or stops anything — every section degrades to a line with the
   reason instead of failing the snapshot.
+- Diagnostic line names and values are technical machine text from Core (English by contract);
+  the GUI localizes section headers and its own chrome around them.
 - A whole-summary deadline overrun throws `TimeoutException` (the window reports it).
 - A foreign owner of the proxy port is reported as "another process", not as a stopped chain.
 

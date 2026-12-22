@@ -38,12 +38,12 @@ public partial class UpdateWindow : Window
     private readonly ChainStepStatus[] _states;
     private string? _openedAuthUrl; // the browser opens the login page once per URL
     private readonly DispatcherTimer _clock;
-    private readonly DispatcherTimer _autoClose;
+    private readonly DetailHintState _text;
+    private readonly AutoCloseCountdown _countdown;
     private readonly Stopwatch _watch = new();
     private readonly Queue<(DateTimeOffset At, long Bytes)> _samples = new();
     private readonly object _sampleGate = new();
 
-    private int _autoCloseLeft;
     private CancellationTokenSource? _cts;
     private TaskCompletionSource<bool>? _pauseDecision;
     private UpdatePhase _phase = UpdatePhase.Check;
@@ -55,12 +55,6 @@ public partial class UpdateWindow : Window
     private DateTimeOffset _lastProgressAt = DateTimeOffset.Now;
     private DateTimeOffset _detailRefreshAt;
     private bool _stallWarned;
-    private string? _detailKey;
-    private object?[] _detailArgs = [];
-    private string _detailDirect = "";
-    private string? _hintKey;
-    private object?[] _hintArgs = [];
-    private string _hintDirect = "";
 
     public UpdateWindow(ProxyRuntime runtime)
     {
@@ -72,6 +66,8 @@ public partial class UpdateWindow : Window
         MaxHeight = SystemParameters.WorkArea.Height;
         _runtime = runtime;
         _logPath = runtime.Updater.Log.FilePath;
+        _text = new DetailHintState(DetailText, HintText);
+        _countdown = new AutoCloseCountdown(CountdownText, AutoCloseSeconds, () => Close());
 
         _rows = new StepRailRow[StepOrder.Length];
         _states = new ChainStepStatus[StepOrder.Length];
@@ -93,8 +89,6 @@ public partial class UpdateWindow : Window
         // here would shrink the window (SizeToContent=Height) and the button would slip away from
         // under the cursor before the release — the click would miss. Buttons cancel the
         // countdown through their bubbling Click instead, after the click has already landed.
-        _autoClose = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _autoClose.Tick += (_, _) => OnAutoCloseTick();
         PreviewMouseDown += (_, e) =>
         {
             if (!IsWithinButton(e.OriginalSource))
@@ -109,7 +103,7 @@ public partial class UpdateWindow : Window
         {
             Loc.LanguageChanged -= OnLanguageChanged;
             _clock.Stop();
-            _autoClose.Stop();
+            _countdown.Stop();
         };
         Loc.LanguageChanged += OnLanguageChanged;
         ApplyStrings();
@@ -482,23 +476,11 @@ public partial class UpdateWindow : Window
     }
 
     /// <summary>Progress area: the bar together with the percentage that goes with it.</summary>
-    private void ShowProgress(bool visible) =>
-        ProgressArea.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+    private void ShowProgress(bool visible) => UpdateProgressUi.Show(Progress, ProgressText, ProgressArea, visible);
 
-    /// <summary>Known length: a determinate bar and the number the user actually reads.</summary>
-    private void SetProgress(double percent)
-    {
-        Progress.IsIndeterminate = false;
-        Progress.Value = percent;
-        ProgressText.Text = $"{percent:0} %";
-    }
+    private void SetProgress(double percent) => UpdateProgressUi.Set(Progress, ProgressText, percent);
 
-    /// <summary>Unknown length: the bar breathes and the number stays empty instead of inventing one.</summary>
-    private void SetProgressUnknown()
-    {
-        Progress.IsIndeterminate = true;
-        ProgressText.Text = "";
-    }
+    private void SetProgressUnknown() => UpdateProgressUi.SetUnknown(Progress, ProgressText);
 
     private void SetStep(int index, ChainStepStatus status, string detail = "")
     {
@@ -555,23 +537,9 @@ public partial class UpdateWindow : Window
     /// After a real installation the window leaves on its own: the countdown is visible from the
     /// first second, and any interaction means the user still wants it — see CancelAutoClose.
     /// </summary>
-    private void StartAutoClose()
-    {
-        _autoCloseLeft = AutoCloseSeconds;
-        _autoClose.Start();
-        RefreshCountdown();
-    }
+    private void StartAutoClose() => _countdown.Start();
 
-    private void CancelAutoClose()
-    {
-        if (!_autoClose.IsEnabled)
-        {
-            return;
-        }
-
-        _autoClose.Stop();
-        RefreshCountdown();
-    }
+    private void CancelAutoClose() => _countdown.Cancel();
 
     /// <summary>Whether the hit-tested element sits on a button — the press belongs to it, not to the window.</summary>
     private static bool IsWithinButton(object? source)
@@ -585,29 +553,6 @@ public partial class UpdateWindow : Window
         }
 
         return false;
-    }
-
-    private void OnAutoCloseTick()
-    {
-        _autoCloseLeft--;
-        if (_autoCloseLeft <= 0)
-        {
-            _autoClose.Stop();
-            Close();
-            return;
-        }
-
-        RefreshCountdown();
-    }
-
-    private void RefreshCountdown()
-    {
-        CountdownText.Visibility = _autoClose.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
-        if (_autoClose.IsEnabled)
-        {
-            CountdownText.Inlines.Clear();
-            CountdownText.Inlines.AddRange(FormattedRuns.Build("Update.AutoCloseFmt", FormattedRuns.Pad(_autoCloseLeft, 2)));
-        }
     }
 
     private void OnStop(object sender, RoutedEventArgs e)
@@ -721,50 +666,13 @@ public partial class UpdateWindow : Window
         base.OnClosing(e);
     }
 
-    private void SetDetailKey(string key, params object?[] args)
-    {
-        _detailKey = key;
-        _detailArgs = args;
-        _detailDirect = "";
-        RefreshDetail();
-    }
+    private void SetDetailKey(string key, params object?[] args) => _text.SetDetailKey(key, args);
 
-    private void SetDetailDirect(string text)
-    {
-        _detailKey = null;
-        _detailDirect = text;
-        RefreshDetail();
-    }
+    private void SetDetailDirect(string text) => _text.SetDetailDirect(text);
 
-    private void RefreshDetail()
-    {
-        DetailText.Inlines.Clear();
-        if (_detailKey is not null)
-        {
-            DetailText.Inlines.AddRange(FormattedRuns.Build(_detailKey, _detailArgs));
-        }
-        else
-        {
-            DetailText.Inlines.Add(new Run(_detailDirect));
-        }
-    }
+    private void SetHintKey(string key, params object?[] args) => _text.SetHintKey(key, args);
 
-    private void SetHintKey(string key, params object?[] args)
-    {
-        _hintKey = key;
-        _hintArgs = args;
-        _hintDirect = "";
-        RefreshHint();
-    }
-
-    private void SetHintDirect(string text)
-    {
-        _hintKey = null;
-        _hintDirect = text;
-        RefreshHint();
-    }
-
-    private void RefreshHint() => HintText.Text = _hintKey is not null ? Loc.F(_hintKey, _hintArgs) : _hintDirect;
+    private void SetHintDirect(string text) => _text.SetHintDirect(text);
 
     private static string FormatEta(TimeSpan eta) => eta <= TimeSpan.Zero
         ? "—"
@@ -789,9 +697,8 @@ public partial class UpdateWindow : Window
         BtnClose.Content = Loc.S("Update.Button.Close");
         UrlLabel.Text = Loc.S("Update.Url.Label");
         BtnContinueUrl.Content = Loc.S("Update.Button.ContinueWithUrl");
-        RefreshDetail();
-        RefreshHint();
-        RefreshCountdown();
+        _text.Refresh();
+        _countdown.Refresh();
     }
 
     private void OnLanguageChanged() => ApplyStrings();

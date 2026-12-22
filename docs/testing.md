@@ -81,8 +81,9 @@ Machine-specific real values live in `.secret.agents.md`; nothing here needs the
   window, from `pnr chain up`, and from the update flow alike.
 - Bring-up and cancel: the rail lights the active stage, the card's Start grays out, Stop
   stays enabled as the cancel; a cancelled bring-up extinguishes what got raised
-  (the "bring-up cancelled — chain is stopped" line). The idle-stop Start button is enabled only
-  over a fully up chain — the gate itself is a test case.
+  (the "bring-up cancelled — chain is stopped" line). The idle-stop toggle starts the stopper
+  only over a fully up chain; with the chain down it stays armed ("waiting for the chain") and the
+  next raise starts it.
 - Launches: `claude.exe` must carry `--proxy-server=http://127.0.0.1:18081` and the full
   `--proxy-bypass-list` (fixed local entries + both spellings of every configured zone);
   the connection evidence is the proxy counters and `forward-proxy.log`, not Claude's own

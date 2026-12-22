@@ -417,7 +417,7 @@ public class CodexTests : IDisposable
     {
         var config = DefaultConfig();
         config.Codex.Update.UpdateTimeoutSeconds = 1;
-        var appx = new FakeAppxSource();
+        var appx = new FakeAppxSource { AdvanceOnSecondRead = true };
         var store = new FakeStoreSource();
         var updater = new CodexUpdater(config, appx, store, new FakeProcessSource(), new FakeManifest(), _log);
         appx.Installed = Package("26.1007.2314.0", "OpenAI.Codex_2p2nqsd0c76g0");
@@ -459,7 +459,7 @@ public class CodexTests : IDisposable
     {
         var config = DefaultConfig();
         config.Codex.Update.UpdateTimeoutSeconds = 1;
-        var appx = new FakeAppxSource();
+        var appx = new FakeAppxSource { AdvanceOnSecondRead = true };
         appx.Installed = Package("26.1007.2314.0", "OpenAI.Codex_2p2nqsd0c76g0");
         appx.AfterInstall = Package("26.1101.0.0", "OpenAI.Codex_2p2nqsd0c76g0");
         var store = new FakeStoreSource();
@@ -480,7 +480,7 @@ public class CodexTests : IDisposable
     {
         var config = DefaultConfig();
         config.Codex.Update.UpdateTimeoutSeconds = 1;
-        var appx = new FakeAppxSource();
+        var appx = new FakeAppxSource { AdvanceOnSecondRead = true };
         appx.Installed = Package("26.1007.2314.0", "OpenAI.Codex_2p2nqsd0c76g0");
         var store = new FakeStoreSource();
         store.Handle.Blocks = true;
@@ -615,7 +615,7 @@ public class CodexTests : IDisposable
         TimeSpan? statusReadTimeout = null)
     {
         var config = DefaultConfig();
-        var appx = new FakeAppxSource();
+        var appx = new FakeAppxSource { AdvanceOnSecondRead = true };
         var store = new FakeStoreSource();
         var processes = new FakeProcessSource();
         var manifest = new FakeManifest();
@@ -627,68 +627,9 @@ public class CodexTests : IDisposable
     private static InstalledPackage Package(string version, string familyName) =>
         new("OpenAI.Codex", version, "CN=OpenAI", @"C:\Program Files\WindowsApps\OpenAI.Codex", familyName);
 
-    private sealed class FakePowerShell : IPowerShellExecutor
-    {
-        public int Calls { get; private set; }
 
-        public string LastScript { get; private set; } = "";
 
-        public int Code { get; set; }
 
-        public string Output { get; set; } = "PNR=ok";
-
-        public Task<(int Code, string Output)> RunScriptAsync(string script, CancellationToken ct)
-        {
-            Calls++;
-            LastScript = script;
-            return Task.FromResult((Code, Output));
-        }
-    }
-
-    private sealed class FakeChain : IChainSupervisor
-    {
-        public int EnsureCalls { get; private set; }
-
-        public Task<ChainState> GetStateAsync(CancellationToken ct) => Task.FromResult(new ChainState(
-            DaemonHttpListening: true, DaemonProcessAlive: true, KeeperRunning: true,
-            BackendState: "Running", ProxyRunning: true, ProxyHealthy: true));
-
-        public Task EnsureRunningAsync(IProgress<ChainStep>? progress, CancellationToken ct)
-        {
-            EnsureCalls++;
-            return Task.CompletedTask;
-        }
-
-        public Task StopAsync(IProgress<ChainStep>? progress, CancellationToken ct) => Task.CompletedTask;
-    }
-
-    private sealed class FakeProcessFinder : IProcessFinder
-    {
-        public IReadOnlyList<FoundProcess> Processes { get; set; } = [];
-
-        public IReadOnlyList<FoundProcess> Find(string processName, string commandLineContains) => Processes;
-
-        public IReadOnlyList<FoundProcess> FindByNameContains(string namePart) => Processes;
-
-        public FoundProcess? FindById(int processId) => null;
-    }
-
-    private sealed class FakeAppxSource : IAppxPackageSource
-    {
-        public InstalledPackage? Installed { get; set; }
-
-        public InstalledPackage? AfterInstall { get; set; }
-
-        private int _reads;
-
-        public Task<InstalledPackage?> GetInstalledAsync(string packageName, CancellationToken ct)
-        {
-            var read = _reads++;
-            return Task.FromResult(read == 0 ? Installed : AfterInstall ?? Installed);
-        }
-
-        public Task AddPackageAsync(string packageFile, bool forceApplicationShutdown, CancellationToken ct) => Task.CompletedTask;
-    }
 
     private sealed class FakeStoreSource : IStoreUpdateSource
     {

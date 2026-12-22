@@ -27,6 +27,9 @@ the dictionaries.
   option; `auto` is shown as the language it resolves to. A manual pick writes the concrete
   code to `ui.language`.
 - The CLI is always English (no `Loc` usage there).
+- Machine text from Core — diagnostic line names/values, chain step details, log lines — stays
+  English by contract; the GUI localizes its own headings, state words, hints and controls.
+  Rail stages keep their localization key so a language change relabels live state words too.
 
 ## Error Handling
 

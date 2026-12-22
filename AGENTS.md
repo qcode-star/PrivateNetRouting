@@ -1,8 +1,8 @@
 # AGENTS.md
 
 Private personal project: a WPF application on .NET 10 LTS (Windows Desktop) that brings under a
-single window the functionality for maintaining Claude Desktop on this machine: a local proxy with
-DoH resolution, a proxy chain supervisor, a launcher, idle auto-stop,
+single window the functionality for maintaining Claude Desktop and the Codex desktop app on this
+machine: a local proxy with DoH resolution, a proxy chain supervisor, launchers, idle auto-stop,
 an MSIX updater, direct-access blocking, and diagnostics. Below are the rules that must not be
 broken and the shape of the application; the detailed architecture, behavior and interfaces live
 in `specs/` — start at `specs/INDEX.md`.
@@ -142,9 +142,10 @@ own forward-proxy port (and its own tailscale state/socket in the tailscale mode
 
 Architecture essentials (the specs hold the details):
 
-- Threads: the WPF host never blocks the UI thread on Core async work (`Task.Run` where a
-  synchronous wait is unavoidable) and Core start/stop paths use `ConfigureAwait(false)` — a
-  blocking wait + a dispatcher continuation is a deadlock (regression test
+- Threads: the WPF host never blocks the UI thread on Core async work (long Core operations are
+  awaited; synchronous waits, file I/O and COM work run through `Task.Run`), polling is suspended
+  while the window is hidden in the tray, and Core start/stop paths use `ConfigureAwait(false)` —
+  a blocking wait + a dispatcher continuation is a deadlock (regression test
   `StopCompletesUnderBlockedSynchronizationContext`). See [layers](specs/architecture/layers.md).
 - Lifetimes: chain links outlive the application as detached processes; the forward proxy and the
   idle stopper can run in detached workers (`--proxy-worker`, `--watchdog-worker`); nothing is ever

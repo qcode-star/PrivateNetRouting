@@ -21,56 +21,31 @@ public static class ElevatedChainCommands
     /// exactly its own launch, guarded against a stale one). <paramref name="profileEnvironment"/> —
     /// the raw `--env` entries of the asking user's profile variables (see ElevatedHelperArguments).
     /// </summary>
-    public static int Execute(string command, string resultFile, string? configPath = null, IReadOnlyList<string>? profileEnvironment = null)
-    {
-        // an administrator must not write wherever the caller points: only our own result file shape
-        if (!ElevatedHelperTrust.IsValidResultFile(resultFile))
-        {
-            return 1;
-        }
-
-        FileLog? log = null;
-        try
-        {
-            if (configPath is not null && !ElevatedHelperTrust.IsValidConfigPath(configPath))
+    public static int Execute(string command, string resultFile, string? configPath = null, IReadOnlyList<string>? profileEnvironment = null) =>
+        ElevatedHelperHost.Execute(
+            command,
+            resultFile,
+            configPath,
+            profileEnvironment,
+            "chain-elevated.log",
+            pin: null,
+            (config, log) =>
             {
-                throw new InvalidOperationException("the config path of the elevated helper is not an absolute .json path");
-            }
+                var stateDir = config.Chain.Tailscale.StateDir;
+                if (!ElevatedHelperTrust.IsValidStateDir(stateDir))
+                {
+                    throw new InvalidOperationException(
+                        $"chain.tailscale.stateDir '{stateDir}' is not an absolute local path free of cmd.exe metacharacters — refusing to create it as administrator");
+                }
 
-            var config = AppConfigStore.Load(configPath, ElevatedHelperArguments.ToProfileEnvironment(profileEnvironment));
-            log = ElevatedHelperTrust.OpenPinnedLog(config, "chain-elevated.log");
-            var stateDir = config.Chain.Tailscale.StateDir;
-            if (!ElevatedHelperTrust.IsValidStateDir(stateDir))
-            {
-                throw new InvalidOperationException(
-                    $"chain.tailscale.stateDir '{stateDir}' is not an absolute local path free of cmd.exe metacharacters — refusing to create it as administrator");
-            }
-
-            Directory.CreateDirectory(stateDir);
-
-            var detail = command switch
-            {
-                StartDaemon => StartDaemonCore(config, log, resultFile),
-                StopChain => StopChainCore(config, log, resultFile),
-                _ => $"unknown command: {command}",
-            };
-            ElevatedHelperTrust.WriteResultFile(resultFile, $"ok {detail}");
-            return 0;
-        }
-        catch (Exception ex)
-        {
-            log?.Error($"elevated {command}: failed: {ex.Message}");
-            try
-            {
-                ElevatedHelperTrust.WriteResultFile(resultFile, $"fail {ex.Message}");
-            }
-            catch (IOException)
-            {
-            }
-
-            return 1;
-        }
-    }
+                Directory.CreateDirectory(stateDir);
+                return command switch
+                {
+                    StartDaemon => StartDaemonCore(config, log, resultFile),
+                    StopChain => StopChainCore(config, log, resultFile),
+                    _ => $"unknown command: {command}",
+                };
+            });
 
     /// <summary>
     /// The daemon start executes the chain binaries as administrator, so the user-writable config

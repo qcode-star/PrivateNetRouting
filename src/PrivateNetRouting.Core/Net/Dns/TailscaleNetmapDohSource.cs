@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.RegularExpressions;
+using PrivateNetRouting.Core.Chain;
 using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.Logging;
 
@@ -42,60 +43,27 @@ public sealed partial class TailscaleNetmapDohSource(ChainTailscaleConfig tailsc
             CreateNoWindow = true,
         };
 
-        using var process = Process.Start(info)
-            ?? throw new IOException($"failed to start {tailscale.CliPath}");
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(NetmapTimeout);
-
-        string stdout;
-        try
+        var watch = Stopwatch.StartNew();
+        var (exitCode, stdout, stderr) = await ProcessRunner
+            .CaptureAsync(info, NetmapTimeout, ct, $"{tailscale.CliPath} debug netmap")
+            .ConfigureAwait(false);
+        if (exitCode != 0)
         {
-            // both pipes are drained at once: a chatty stderr that fills its pipe would stall the child
-            var stdoutTask = process.StandardOutput.ReadToEndAsync(cts.Token);
-            var stderrTask = process.StandardError.ReadToEndAsync(cts.Token);
-            await Task.WhenAll(stdoutTask, stderrTask);
-            await process.WaitForExitAsync(cts.Token);
-            stdout = await stdoutTask;
-            if (process.ExitCode != 0)
-            {
-                // a dead sidecar pipe: the pool keeps what it has instead of reading "no resolvers"
-                var detail = (await stderrTask).Trim();
-                throw new IOException($"{tailscale.CliPath} debug netmap exited with code {process.ExitCode}"
-                    + (detail.Length == 0 ? string.Empty : $": {Truncate(detail)}"));
-            }
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            throw new TimeoutException($"{tailscale.CliPath} debug netmap did not finish within {NetmapTimeout.TotalSeconds:F0}s");
-        }
-        finally
-        {
-            KillIfRunning(process);
+            // a dead sidecar pipe: the pool keeps what it has instead of reading "no resolvers"
+            var detail = stderr.Trim();
+            throw new IOException($"{tailscale.CliPath} debug netmap exited with code {exitCode}"
+                + (detail.Length == 0 ? string.Empty : $": {Truncate(detail)}"));
         }
 
+        var remaining = NetmapTimeout - watch.Elapsed;
+        using var parseCts = ProcessRunner.LinkedTimeout(ct, remaining > TimeSpan.Zero ? remaining : TimeSpan.FromMilliseconds(1));
         try
         {
-            return await ParseEndpointsAsync(stdout, ResolveHostAsync, cts.Token, log, _reported).ConfigureAwait(false);
+            return await ParseEndpointsAsync(stdout, ResolveHostAsync, parseCts.Token, log, _reported).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             throw new TimeoutException($"{tailscale.CliPath} debug netmap resolution did not finish within {NetmapTimeout.TotalSeconds:F0}s");
-        }
-    }
-
-    /// <summary>A hung or abandoned child must not outlive the call (timeout, cancellation).</summary>
-    private static void KillIfRunning(Process process)
-    {
-        try
-        {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-            }
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            // it exited on its own in the meantime
         }
     }
 

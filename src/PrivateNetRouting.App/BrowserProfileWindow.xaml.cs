@@ -25,6 +25,8 @@ public partial class BrowserProfileWindow : Window
     private bool _shortcutTouched;
     private bool _loading = true;
     private bool _refreshing;
+    private bool _creating;
+    private int _folderInspectSeq;
 
     /// <summary>What was created; null while the dialog was not finished with "Create".</summary>
     public BrowserProfileResult? Result { get; private set; }
@@ -193,18 +195,32 @@ public partial class BrowserProfileWindow : Window
             SetText(ExeWarning, exe is null ? Loc.S("BrowserProfile.ExeMissing") : null);
 
             ShortcutPathRow.Visibility = shortcutOn ? Visibility.Visible : Visibility.Collapsed;
-            var (folderBlocking, advisory) = InspectFolder();
             var shortcutBlocking = shortcutOn ? InspectShortcut() : null;
-            var blocking = folderBlocking ?? shortcutBlocking;
-            SetText(StatusText, blocking ?? advisory);
-            StatusText.Foreground = (System.Windows.Media.Brush)FindResource(
-                blocking is not null ? "Brush.Bad" : "Brush.Warn");
-            CreateButton.IsEnabled = blocking is null && exe is not null;
+            var folderText = FolderBox.Text.Trim();
+            var seq = ++_folderInspectSeq;
+            CreateButton.IsEnabled = false;
+            _ = ApplyFolderStateAsync(folderText, exe, shortcutBlocking, seq);
         }
         finally
         {
             _refreshing = false;
         }
+    }
+
+    /// <summary>The folder classification walks a directory: it runs off the UI thread and only the latest answer paints.</summary>
+    private async Task ApplyFolderStateAsync(string folderText, string? exe, string? shortcutBlocking, int seq)
+    {
+        var (folderBlocking, advisory) = await InspectFolderAsync(folderText);
+        if (seq != _folderInspectSeq || _creating)
+        {
+            return;
+        }
+
+        var blocking = folderBlocking ?? shortcutBlocking;
+        SetText(StatusText, blocking ?? advisory);
+        StatusText.Foreground = (System.Windows.Media.Brush)FindResource(
+            blocking is not null ? "Brush.Bad" : "Brush.Warn");
+        CreateButton.IsEnabled = blocking is null && exe is not null;
     }
 
     private static void SetText(TextBlock target, string? text)
@@ -239,9 +255,8 @@ public partial class BrowserProfileWindow : Window
     /// (worth a confirmation: the profile files would land next to someone else's). A browser's own
     /// data directory is blocking — the everyday profile is never written into.
     /// </summary>
-    private (string? Blocking, string? Advisory) InspectFolder()
+    private async Task<(string? Blocking, string? Advisory)> InspectFolderAsync(string text)
     {
-        var text = FolderBox.Text.Trim();
         if (text.Length == 0)
         {
             return (Loc.S("BrowserProfile.FolderRequired"), null);
@@ -257,14 +272,16 @@ public partial class BrowserProfileWindow : Window
             return (ex.Message, null);
         }
 
-        if (File.Exists(full))
-        {
-            return (Loc.F("BrowserProfile.FolderIsFileFmt", full), null);
-        }
-
         try
         {
-            return BrowserProfileFiles.ClassifyFolder(full, _config.Browser.ProfileDir) switch
+            var isFile = await Task.Run(() => File.Exists(full));
+            if (isFile)
+            {
+                return (Loc.F("BrowserProfile.FolderIsFileFmt", full), null);
+            }
+
+            var kind = await Task.Run(() => BrowserProfileFiles.ClassifyFolder(full, _config.Browser.ProfileDir));
+            return kind switch
             {
                 BrowserProfileFolderKind.Ours or BrowserProfileFolderKind.Fresh => (null, null),
                 BrowserProfileFolderKind.BrowserUserData => (Loc.F("BrowserProfile.FolderIsBrowserDataFmt", full), null),
@@ -378,34 +395,42 @@ public partial class BrowserProfileWindow : Window
 
     private void OnCancel(object sender, RoutedEventArgs e) => Close();
 
-    private void OnCreate(object sender, RoutedEventArgs e)
+    private async void OnCreate(object sender, RoutedEventArgs e)
     {
-        var kind = SelectedKind;
-        var exe = ExecutableFor(kind);
-        var (blocking, advisory) = InspectFolder();
-        if (exe is null || blocking is not null)
-        {
-            return; // the button is disabled in these states; a race is simply ignored
-        }
-
-        if (advisory is not null && MessageBox.Show(
-                this,
-                advisory,
-                Loc.S("BrowserProfile.ConfirmTitle"),
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question) != MessageBoxResult.Yes)
+        if (_creating)
         {
             return;
         }
 
+        _creating = true;
+        CreateButton.IsEnabled = false;
+        CancelButton.IsEnabled = false;
         try
         {
-            Result = _profiles.Create(new BrowserProfileRequest(
-                kind,
-                FolderBox.Text.Trim(),
-                exe,
-                ShortcutCheck.IsChecked == true,
-                ShortcutCheck.IsChecked == true ? ShortcutBox.Text.Trim() : ""));
+            var kind = SelectedKind;
+            var exe = ExecutableFor(kind);
+            var folderText = FolderBox.Text.Trim();
+            var shortcutOn = ShortcutCheck.IsChecked == true;
+            var shortcutText = shortcutOn ? ShortcutBox.Text.Trim() : "";
+            var (blocking, advisory) = await InspectFolderAsync(folderText);
+            if (exe is null || blocking is not null)
+            {
+                return; // the button is disabled in these states; a race is simply ignored
+            }
+
+            if (advisory is not null && MessageBox.Show(
+                    this,
+                    advisory,
+                    Loc.S("BrowserProfile.ConfirmTitle"),
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question) != MessageBoxResult.Yes)
+            {
+                return;
+            }
+
+            // the profile files, the shortcut and the config write stay off the UI thread
+            var request = new BrowserProfileRequest(kind, folderText, exe, shortcutOn, shortcutText);
+            Result = await Task.Run(() => _profiles.Create(request));
             DialogResult = true;
         }
         catch (Exception ex)
@@ -417,6 +442,15 @@ public partial class BrowserProfileWindow : Window
                 Loc.S("BrowserProfile.ErrorTitle"),
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _creating = false;
+            if (IsLoaded)
+            {
+                CancelButton.IsEnabled = true;
+                RefreshState(kindChanged: false);
+            }
         }
     }
 
