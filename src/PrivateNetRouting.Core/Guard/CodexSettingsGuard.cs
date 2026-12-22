@@ -465,7 +465,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
 
         var newline = existing is not null && existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         var lines = SplitLines(existing ?? "");
-        RefuseUnsupportedPrivacyShapes(lines);
+        RefuseUnsupportedPrivacyShapes(lines, "config.toml", PrivacySections.Select(s => s.Section));
 
         foreach (var (section, keys) in PrivacySections)
         {
@@ -562,7 +562,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
         var newline = existing is not null && existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         var lines = SplitLines(existing ?? "");
         RefuseNonTableFeature(lines);
-        RefuseUnsupportedPrivacyShapes(lines);
+        RefuseUnsupportedPrivacyShapes(lines, "requirements.toml", ["feedback"]); // no analytics here
         // reversed so a fresh [features] lists in_app_updates first, then daemon_updates
         ApplyFeature(lines, DaemonUpdatesKey);
         ApplyFeature(lines, InAppUpdatesKey);
@@ -644,7 +644,8 @@ public sealed class CodexSettingsGuard(AppConfig config)
         var hasContent = kept.Any(line =>
         {
             var trimmed = line.Trim();
-            return trimmed.Length > 0 && !trimmed.StartsWith('#') && !(trimmed.StartsWith('[') && trimmed.IndexOf(']') > 1);
+            // a comment (a header's trailing one too) is the owner's content; a bare header is not
+            return trimmed.Length > 0 && !(trimmed.StartsWith('[') && trimmed.EndsWith(']'));
         });
         if (!hasContent)
         {
@@ -945,7 +946,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
     /// `feedback.*` keys define the same table in a shape the line editor cannot extend without
     /// rewriting it: refuse instead of guessing.
     /// </summary>
-    private static void RefuseUnsupportedPrivacyShapes(IReadOnlyList<string> lines)
+    private static void RefuseUnsupportedPrivacyShapes(IReadOnlyList<string> lines, string file, IEnumerable<string> sections)
     {
         var structural = StructuralLines(lines);
         var current = "";
@@ -974,18 +975,18 @@ public sealed class CodexSettingsGuard(AppConfig config)
                 continue;
             }
 
-            foreach (var (section, _) in PrivacySections)
+            foreach (var section in sections)
             {
                 if (key == section)
                 {
                     throw new InvalidDataException(
-                        $"{section} is not a section table in config.toml; the privacy switch cannot be added without rewriting it");
+                        $"{section} is not a section table in {file}; the privacy switch cannot be added without rewriting it");
                 }
 
                 if (key.StartsWith(section + ".", StringComparison.Ordinal))
                 {
                     throw new InvalidDataException(
-                        $"{section} is defined by dotted keys in config.toml; the privacy switch cannot be added without rewriting it");
+                        $"{section} is defined by dotted keys in {file}; the privacy switch cannot be added without rewriting it");
                 }
             }
         }

@@ -217,6 +217,21 @@ public partial class GuardTests
 
         // a file of only the maintained shape is deleted on removal
         Assert.Null(CodexSettingsGuard.RemoveRequirements(fresh));
+
+        // a comment of the owner is content: the machine-wide file has no backup copy
+        foreach (var commented in new[] { "# managed by the owner\n" + fresh, fresh.Replace("[feedback]", "[feedback] # why", StringComparison.Ordinal) })
+        {
+            var left = CodexSettingsGuard.RemoveRequirements(commented);
+            Assert.NotNull(left);
+            Assert.Contains("#", left);
+            Assert.DoesNotContain("enabled = false", left);
+        }
+
+        // the analytics table is not maintained in requirements.toml: any shape of it is fine
+        foreach (var analytics in new[] { "analytics = { enabled = true }\n", "analytics.enabled = true\n" })
+        {
+            Assert.Contains(analytics, CodexSettingsGuard.ApplyRequirements(analytics));
+        }
         Assert.Throws<InvalidDataException>(() => CodexSettingsGuard.ApplyRequirements("feedback = { enabled = true }\n[features]\nin_app_updates = true\n"));
     }
 
