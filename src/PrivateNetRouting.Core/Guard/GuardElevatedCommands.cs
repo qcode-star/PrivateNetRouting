@@ -220,20 +220,38 @@ public static class GuardElevatedCommands
             throw new InvalidOperationException(GuardText.PolicyNotManagedError);
         }
 
+        // the halves are independent: a failure of one application's policy does not skip the other's
         var parts = new List<string>();
+        var failed = false;
+        void Half(string app, Action half)
+        {
+            try
+            {
+                half();
+            }
+            catch (Exception ex)
+            {
+                failed = true;
+                parts.Add($"{app} FAILED: {ex.Message}");
+            }
+        }
+
         if (config.Claude.Enabled)
         {
-            if (enable)
+            Half("claude policy", () =>
             {
-                var url = ClaudeEnvValues.WindowsProxyUrl(config);
-                policy.Apply(url);
-                parts.Add($"egressProxyUrl={url}, disableWslSessions=0, disableAutoUpdates=1");
-            }
-            else
-            {
-                policy.Remove();
-                parts.Add("egressProxyUrl, disableWslSessions and disableAutoUpdates removed");
-            }
+                if (enable)
+                {
+                    var url = ClaudeEnvValues.WindowsProxyUrl(config);
+                    policy.Apply(url);
+                    parts.Add($"egressProxyUrl={url}, disableWslSessions=0, disableAutoUpdates=1");
+                }
+                else
+                {
+                    policy.Remove();
+                    parts.Add("egressProxyUrl, disableWslSessions and disableAutoUpdates removed");
+                }
+            });
         }
         else
         {
@@ -242,23 +260,27 @@ public static class GuardElevatedCommands
 
         if (config.Codex.Enabled)
         {
-            if (enable)
+            Half("codex requirements", () =>
             {
-                codexRequirements.Apply();
-                parts.Add("codex requirements: in_app_updates=false, daemon_updates=false, feedback.enabled=false, check_for_update_on_startup=false");
-            }
-            else
-            {
-                codexRequirements.Remove();
-                parts.Add("codex requirements keys removed");
-            }
+                if (enable)
+                {
+                    codexRequirements.Apply();
+                    parts.Add("codex requirements: in_app_updates=false, daemon_updates=false, feedback.enabled=false, check_for_update_on_startup=false");
+                }
+                else
+                {
+                    codexRequirements.Remove();
+                    parts.Add("codex requirements keys removed");
+                }
+            });
         }
         else
         {
             parts.Add("codex requirements skipped (codex.enabled=false)");
         }
 
-        return string.Join("; ", parts);
+        var line = string.Join("; ", parts);
+        return failed ? throw new IOException(line) : line;
     }
 
     private static string ProbeVerdict(bool? blocked) => blocked switch

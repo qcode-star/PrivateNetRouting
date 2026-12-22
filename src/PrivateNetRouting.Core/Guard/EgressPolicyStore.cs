@@ -26,7 +26,7 @@ public interface IEgressPolicyStore
 
     /// <summary>Requires administrator rights: removes egressProxyUrl and disableAutoUpdates, and
     /// disableWslSessions unless a foreign value keeps the key in managed mode; deletes the whole
-    /// key if empty.</summary>
+    /// key if it holds no value and no subkey.</summary>
     void Remove();
 }
 
@@ -80,7 +80,8 @@ public sealed class RegistryEgressPolicyStore : IEgressPolicyStore
             key.DeleteValue(WslValue, throwOnMissingValue: false);
         }
 
-        if (key.GetValueNames().Length == 0)
+        // subkeys are foreign content as well (and DeleteSubKey refuses a key that has them)
+        if (key.ValueCount == 0 && key.SubKeyCount == 0)
         {
             key.Close();
             Registry.LocalMachine.DeleteSubKey(KeyPath, throwOnMissingSubKey: false);

@@ -26,7 +26,17 @@ internal sealed class FakeEgressPolicyStore : IEgressPolicyStore
 
     public void Apply(string proxyUrl) => AppliedUrl = proxyUrl;
 
-    public void Remove() => Removed = true;
+    public Exception? RemoveError { get; set; }
+
+    public void Remove()
+    {
+        if (RemoveError is not null)
+        {
+            throw RemoveError;
+        }
+
+        Removed = true;
+    }
 }
 
 internal sealed class FakeCodexRequirementsStore : ICodexRequirementsStore

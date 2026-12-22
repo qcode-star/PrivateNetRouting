@@ -255,4 +255,17 @@ public partial class GuardTests
         store.Remove();
         Assert.False(File.Exists(path)); // only the maintained shape was there: the file goes away
     }
+
+    [Fact]
+    public void PolicyOffRemovesTheCodexRequirementsWhenTheClaudeHalfFails()
+    {
+        var policy = new FakeEgressPolicyStore { RemoveError = new InvalidOperationException("the key has subkeys") };
+        var requirements = new FakeCodexRequirementsStore();
+
+        var error = Assert.ThrowsAny<IOException>(() => GuardElevatedCommands.ApplyPolicy(new AppConfig(), policy, requirements, enable: false));
+
+        Assert.True(requirements.Removed);
+        Assert.Contains("the key has subkeys", error.Message);
+        Assert.Contains("codex requirements keys removed", error.Message);
+    }
 }
