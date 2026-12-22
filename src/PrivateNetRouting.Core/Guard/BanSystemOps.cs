@@ -110,7 +110,9 @@ public sealed class PowerShellBanSystemOps(AppConfig config, IPowerShellExecutor
     internal string BuildFirewallScript(bool apply)
     {
         var group = ShellQuoting.PowerShellSingleQuote(config.Guard.FirewallGroup);
-        var remove = $"Get-NetFirewallRule -Group {group} -ErrorAction SilentlyContinue | Remove-NetFirewallRule";
+        // "no rules in the group" is an error of the rule lookup, hence its SilentlyContinue — which
+        // would hide an unreachable firewall as well, so that is asked for first
+        var remove = $"Get-NetFirewallProfile | Out-Null\nGet-NetFirewallRule -Group {group} -ErrorAction SilentlyContinue | Remove-NetFirewallRule";
         if (!apply)
         {
             return $"$ErrorActionPreference = 'Stop'\n{remove}";

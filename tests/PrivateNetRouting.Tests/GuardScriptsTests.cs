@@ -71,7 +71,11 @@ public partial class GuardTests
         Assert.Contains("-RemoteAddress @('160.79.104.0/21')", script);
         Assert.Contains("-DisplayName 'ai-direct-ban: IPv6'", script);
         Assert.Contains("-RemoteAddress @('2607:6bc0::/48','2607:6bc0:11::/48')", script);
-        Assert.StartsWith("$ErrorActionPreference = 'Stop'", ops.BuildFirewallScript(apply: false));
+        var remove = ops.BuildFirewallScript(apply: false);
+        Assert.StartsWith("$ErrorActionPreference = 'Stop'", remove);
+        // the rule lookup is silent about its own failure: an unreachable firewall must fail first
+        var probe = remove.IndexOf("Get-NetFirewallProfile | Out-Null", StringComparison.Ordinal);
+        Assert.InRange(probe, 0, remove.IndexOf("Get-NetFirewallRule", StringComparison.Ordinal) - 1);
     }
 
     [Fact]
