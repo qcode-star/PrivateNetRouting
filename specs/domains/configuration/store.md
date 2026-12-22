@@ -17,8 +17,9 @@ layout survive (`JsonTextPatch`), and reload into a running composition with an 
 **Load** (`LoadOrCreate`): read with shared access and sharing-violation retries; a missing
 file is created from the coded defaults **before** expansion (the file keeps `%VAR%` as
 written); the in-memory copy has exactly the documented path keys expanded (`logging.directory`,
-`powerShellPath`, `forwardProxy.activityMarkerPath`, `chain.tailscale.stateDir`, `claude.aliasPath`,
-`claude.settingsPath`, `claude.update.cacheDir`, `codex.settingsPath`, `codex.requirementsPath`, `codex.envPath`,
+`powerShellPath`, `forwardProxy.activityMarkerPath`, `chain.tailscale.stateDir`/`tailscaledPath`/
+`cliPath` in the tailscale mode only, `claude.aliasPath`, `claude.settingsPath`,
+`claude.update.cacheDir`, `codex.settingsPath`, `codex.requirementsPath`, `codex.envPath`,
 `browser.*` paths, `guard.hostsFile`). With an explicit override map (the elevated helper passes
 the asking user's profile variables that way) the map is the only environment source: an unknown
 `%VAR%` in a path is an error, never a fallback to the process environment, and the validator

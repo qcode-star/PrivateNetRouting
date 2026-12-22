@@ -429,7 +429,13 @@ file static class AppConfigExtensions
         config.PowerShellPath = Expand(config.PowerShellPath);
         config.ForwardProxy.ActivityMarkerPath =
             Expand(config.ForwardProxy.ActivityMarkerPath);
-        config.Chain.Tailscale.StateDir = Expand(config.Chain.Tailscale.StateDir);
+        if (config.Chain.EffectiveMode == ChainMode.Tailscale)
+        {
+            config.Chain.Tailscale.StateDir = Expand(config.Chain.Tailscale.StateDir);
+            config.Chain.Tailscale.TailscaledPath = Expand(config.Chain.Tailscale.TailscaledPath);
+            config.Chain.Tailscale.CliPath = Expand(config.Chain.Tailscale.CliPath);
+        }
+
         config.Claude.AliasPath = Expand(config.Claude.AliasPath);
         config.Claude.SettingsPath = Expand(config.Claude.SettingsPath);
         config.Claude.Update.CacheDir = Expand(config.Claude.Update.CacheDir);

@@ -831,6 +831,13 @@ public class AppConfigTests : IDisposable
               "forwardProxy": {
                 "listen": "127.0.0.1:18082",
                 "activityMarkerPath": "%TEMP%\\marker-file"
+              },
+              "chain": {
+                "tailscale": {
+                  "stateDir": "%TEMP%\\sidecar",
+                  "tailscaledPath": "%TEMP%\\tailscaled.exe",
+                  "cliPath": "%TEMP%\\tailscale.exe"
+                }
               }
             }
             """);
@@ -841,9 +848,36 @@ public class AppConfigTests : IDisposable
         // %TEMP% is the 8.3 short form (CI runners) and Path.GetTempPath() returns the long one.
         var temp = Environment.ExpandEnvironmentVariables("%TEMP%");
         Assert.Equal(Path.Combine(temp, "marker-file"), config.ForwardProxy.ActivityMarkerPath);
+        Assert.Equal(Path.Combine(temp, "sidecar"), config.Chain.Tailscale.StateDir);
+        Assert.Equal(Path.Combine(temp, "tailscaled.exe"), config.Chain.Tailscale.TailscaledPath);
+        Assert.Equal(Path.Combine(temp, "tailscale.exe"), config.Chain.Tailscale.CliPath);
         var expectedLogDir = Path.Combine(
             Environment.ExpandEnvironmentVariables("%LOCALAPPDATA%"), "PrivateNetRouting", "logs");
         Assert.Equal(expectedLogDir, config.Logging.Directory);
+    }
+
+    [Fact]
+    public void TailscalePathsAreNotExpandedInAnExternalMode()
+    {
+        File.WriteAllText(_path, """
+            {
+              "chain": {
+                "mode": "socks5",
+                "socks5": { "upstream": "127.0.0.1:11055" },
+                "tailscale": {
+                  "stateDir": "%TEMP%\\sidecar",
+                  "tailscaledPath": "%TEMP%\\tailscaled.exe",
+                  "cliPath": "%TEMP%\\tailscale.exe"
+                }
+              }
+            }
+            """);
+
+        var config = AppConfigStore.LoadOrCreate(_path);
+
+        Assert.Equal(@"%TEMP%\sidecar", config.Chain.Tailscale.StateDir);
+        Assert.Equal(@"%TEMP%\tailscaled.exe", config.Chain.Tailscale.TailscaledPath);
+        Assert.Equal(@"%TEMP%\tailscale.exe", config.Chain.Tailscale.CliPath);
     }
 
     [Fact]
