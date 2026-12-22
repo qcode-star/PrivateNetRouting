@@ -25,8 +25,8 @@ is not reported as progress).
    `{currentRelease, releases:[{version, updateTo:{url}}]}`; any failure -> Warn + fall through.
 3. `PowerShellJournalUrlFinder` — the Windows AppXDeploymentServer operational journal
    (`Get-WinEvent`, `journalMaxEvents`), the first event matching the configured package host;
-   the URL is extracted and gated (`PackageUrl.IsTrustedPackageUrl`: absolute https `.msix`, no
-   userinfo, exact host match).
+   the URL is extracted by a host-anchored match and, like every source, gated at download
+   (`PackageUrl.IsTrustedPackageUrl`: absolute https `.msix`, no userinfo, exact host match).
 
 **Download** (`FragmentDownloader`): `chunkBytes`-sized ranges (`part{n:0000}` under
 `<target>.parts`), up to `parallelChunks` workers, per-chunk retry (`chunkRetries` with
@@ -75,7 +75,9 @@ mode would ignore is an error (`UpdateOptions.ConflictWith`).
 
 ## Invariants
 
-- The check phase runs before any chain bring-up (no UAC for "nothing to install").
+- The check phase runs before any chain bring-up (no UAC for "nothing to install"). The one
+  exception: a run for which neither the feed nor the journal gives an address raises the chain,
+  asks again, and may then end `UpToDate`.
 - Every download URL passes the https + host + `.msix` gate, manual URLs included; redirects
   are not followed (`AllowAutoRedirect=false`).
 - An older package is refused before Claude is closed.

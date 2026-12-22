@@ -22,7 +22,8 @@ dot sync, and the 30 s auto-close after a real installation.
 cross, Skipped drawn as Done. The link left of a stage takes the upstream stage's color.
 
 **Progress**: a determinate bar + percentage when byte totals are known (download detail via
-`FormattedRuns`: padded done/total/rate/ETA, ~1 s repaint, a 3-minute stall hint), a breathing
+`FormattedRuns`: padded done/total/rate/ETA, ~1 s repaint; the ETA and a 3-minute stall hint
+are UpdateWindow's), a breathing
 indeterminate bar otherwise.
 
 **Stop/close rules**: "Stop" is enabled only before the installation — the Chain, Download and
@@ -54,9 +55,11 @@ the run finishes "failed"; the update dot **stays**.
 **Update dot sync** (in the main window): the dot clears when the installed version is up to
 date and lights when a concrete offered version exists (Claude) / an update is available or
 the Codex WSL runtime lags the app's CLI (Codex); the startup checks and the update windows'
-finished runs both keep it in sync, the tooltip naming the half (both, joined by a line break,
-when they coincide). An update is announced only with a concrete offered version ("no address
-known" is not "an update exists"); the startup announce is an accent dot + a tray balloon.
+finished runs both keep it in sync (an unreachable Store found by the Codex window clears the
+Store half), the tooltip naming the half (both, joined by a line break,
+when they coincide). A Claude update is announced only with a concrete offered version ("no
+address known" is not "an update exists"); a Codex update is announced whether or not the
+offered version is known. The startup announce is an accent dot + a tray balloon.
 
 **Auto-close**: after a real installation the window closes itself in 30 s with a visible
 countdown (padded seconds via `FormattedRuns`); any interaction — a click outside a button, a
@@ -75,7 +78,9 @@ button press, a key — cancels the countdown and keeps the window open.
 
 ## Invariants
 
-- A step never repaints from a stale run (epoch/seq guard like the chain card).
+- Chain progress never repaints a step of another phase: UpdateWindow applies chain steps only
+  in its Chain phase; CodexUpdateWindow's chain steps touch the user hints and the detail line,
+  never the rail.
 - The dot state always matches the last resolved version verdict.
 - The countdown never closes the window under an interacting user.
 - Install-phase errors keep the window open with the step marked failed and the retry offered.

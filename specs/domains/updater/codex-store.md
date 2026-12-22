@@ -9,7 +9,7 @@ of our own, no UAC, no chain.
 ## Key Files
 
 - `src/PrivateNetRouting.Core/Updater/CodexUpdater.cs` — `CodexUpdater`, `CodexUpdateCheck`
-- `src/PrivateNetRouting.Core/Updater/StoreUpdateSource.cs` — `StoreUpdateSource`, `IStoreUpdateSource`, `IStoreInstallHandle`, `StoreInstallStatus`
+- `src/PrivateNetRouting.Core/Updater/StoreUpdateSource.cs` — `StoreUpdateSource`, `IStoreUpdateSource`, `IStoreInstallHandle`, `StoreInstallStatus`, `StoreInstallPhase`
 - `src/PrivateNetRouting.Core/Updater/CodexVersionManifest.cs` — `CodexVersionManifest` (OpenAI's offered-version manifest)
 
 ## Behavior
@@ -43,7 +43,7 @@ the update having happened (Done, Info), because the Store installs and register
 itself and its item can keep reporting a stale percentage long after the registration. Both
 bounds are constructor options with those defaults (the tests shrink them).
 
-`StoreInstallStatus` maps the WinRT install state: `Waiting`, `Downloading`, `Installing`
+`StoreInstallPhase` (carried by `StoreInstallStatus`) maps the WinRT install state: `Waiting`, `Downloading`, `Installing`
 (Installing/RestoringData), `Completed`, `Canceled`, `Error`.
 
 ## Error Handling
@@ -66,8 +66,8 @@ bounds are constructor options with those defaults (the tests shrink them).
 - The registered package version is the source of truth: an advance seen at any point ends the
   run as `Installed`, whatever the Store item reports.
 - The update runs under one hard deadline (`updateTimeoutSeconds`), even when queueing, a Store
-  status query or a package query blocks; only the last re-read after the deadline and the cancel
-  come on top, each bounded.
+  status query or a package query blocks; only the re-read after `Completed`, the last re-read
+  after the deadline and the cancel come on top, each bounded.
 - Every `Get-AppxPackage` query of the Store update and its check is bounded (60 s).
 - A cancellation the caller did not ask for is never reported as one: in the check the Store
   counts as unavailable.

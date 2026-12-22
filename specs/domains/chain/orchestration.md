@@ -54,7 +54,7 @@ waiting for the locks.
 the lock. A bring-up cancelled while still waiting for the lock marks nothing and rolls back
 nothing.
 
-**Locking**: one operation at a time per process (`SemaphoreSlim(1,1)`) and per machine (lock
+**Locking**: one operation at a time per process (`SemaphoreSlim(1,1)`) and per log directory (lock
 file `chain-operation.lock` in the chain log's directory; `FileMode.OpenOrCreate` +
 `FileShare.None` + `DeleteOnClose` — a dead holder's handle dies with the process). The lock
 wait has **no deadline** and honors the caller's token (progress `Lock`); a bring-up legitimately
@@ -91,7 +91,8 @@ over without the lock with a warning. Caller cancellation propagates.
 ## Invariants
 
 - A concurrent second bring-up finds links up and attributes nothing to the waiting caller.
-- A fully alive chain performs zero side effects on `EnsureRunningAsync`.
+- A fully alive chain starts no link on `EnsureRunningAsync`; the Health check still runs and its
+  success fires `chainRaised`.
 - The `Lock` step is the only progress component that can appear before any link.
 - The health phase ends at its deadline even with hanging probes.
 - `ChainState.IsFullyUp` requires `ProxyRunning != false` (null is "not applicable", not down).

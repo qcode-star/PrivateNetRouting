@@ -114,14 +114,15 @@ falls back to disabled. Turning it off is an account/workspace action, not a loc
 `NO_PROXY` = `BuildNoProxy`; `NODE_USE_ENV_PROXY` = `1` — Node's built-in HTTP clients ignore the
 proxy env without it, and Codex's browser/computer-use helpers are Node programs). Any spelling of
 a maintained key (lowercase, `export ` prefix) is rewritten to canonical uppercase `KEY=value`;
-foreign lines survive byte for byte; the file always ends with a newline. The `.env` check takes
+foreign lines keep their content; line endings are unified to the file's style (CRLF when the file
+has any) and the file always ends with a newline. The `.env` check takes
 the last occurrence of a key (like the dotenv loaders): a stale duplicate after a good line is
 not up to date. `UpToDate` accepts the Windows form **or** the WSL-gateway resting form (same
 scheme `http`, same port, host a private
 IPv4) for the proxy values; `NO_PROXY` and `NODE_USE_ENV_PROXY` must match exactly. The launcher
 refreshes the Windows form back before every launch.
 
-**Backup machinery** (shared): before a rewrite the file is copied to `<name>.pnr-bak-<n>` —
+**Backup machinery** (shared): before a sync pass rewrites a file, the file is copied to `<name>.pnr-bak-<n>` —
 three numbered slots; a free slot first, else the oldest-mtime slot is reused. A state already
 present among the backups is not copied again — that copy is mtime-touched instead (so mtime
 order mirrors preserved states). After every sync `PruneBackups` keeps the 3 newest and deletes
@@ -129,8 +130,9 @@ legacy `<name>.bak-<timestamp>` copies. The slot contract (`BackupSlots`) is sha
 writers and the bash `pnr_bak`/`pnr_prune` helpers embedded in the WSL sync scripts, so both
 sides keep the same slot count, naming, deduplication and pruning rules.
 
-**App gating**: `claude.enabled=false` / `codex.enabled=false` — the app's files are never
-written or created, its status reads `Off` with "not synced", and its half has no vote.
+**App gating**: `claude.enabled=false` / `codex.enabled=false` — the app's Windows-side files
+are never written or created, its status reads `Off` with "not synced", and its half has no
+vote. The distro files are gated by `wsl.syncClaude` / `wsl.syncCodex` instead.
 
 ## Error Handling
 
@@ -156,9 +158,11 @@ written or created, its status reads `Off` with "not synced", and its half has n
 
 ## Invariants
 
-- Only the maintained keys are touched; every foreign line/byte of `config.toml` and `.env`
-  survives.
-- A backup exists before every content-changing rewrite (and dedupes by content).
+- Only the maintained keys are touched; every foreign line of `config.toml` and `.env`
+  survives, with line endings unified and a final newline added.
+- A backup (deduped by content) precedes every content-changing rewrite made by the sync passes,
+  on Windows and in the distros. The Codex requirements file, the boot script's refresh of the
+  distro `settings.json` and the snippet's rewrite of the distro `.env` make no backup.
 - Both apps' proxy values always name the AppProxyEndpoint — never a hardcoded port.
 - The guard never edits `[permissions]` or `default_permissions`: whether the Codex sandbox has
   network is the app's decision; the network block only chains traffic that the profile allows.
@@ -177,9 +181,9 @@ written or created, its status reads `Off` with "not synced", and its half has n
 - The sync is the same shape on Windows and in the WSL layer (shared manifest): the WSL layer
   writes the Codex `.env` and the same `[features.network_proxy]` block into the distro's
   `~/.codex/config.toml` (see [WSL layer](wsl-layer.md)).
-- One writer per file: the profiles split the apps (`claude.enabled`/`codex.enabled`), so the
-  Claude profile writes only Claude's files and the Codex profile only Codex's; one file never
-  receives two profiles' proxy endpoints ([Profiles](../configuration/profiles.md)).
+- One writer per file: the profiles split the apps (`claude.enabled`/`codex.enabled` on Windows,
+  `wsl.syncClaude`/`wsl.syncCodex` in the distros), so the Claude profile writes only Claude's
+  files and the Codex profile only Codex's; one file never receives two profiles' proxy endpoints ([Profiles](../configuration/profiles.md)).
 
 ## Related Specs
 

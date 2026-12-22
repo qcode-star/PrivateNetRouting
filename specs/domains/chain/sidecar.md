@@ -44,7 +44,7 @@ configured `--socket` path (an elevated daemon hides its CommandLine from non-el
 Windows 11 24H2+, but only our daemon holds our pipe). Direct kill: match `tailscaled.exe`
 processes by the statedir whole-argument value, re-check under a pinned handle before killing
 (PID-reuse safe), wait 3 s for the pipe to die; a surviving daemon suggests a previous elevated
-run (the stop then goes elevated).
+run and fails the stop (see Error Handling).
 
 **Keeper**: one permanent `tailscale.exe --socket=<pipe> debug watch-ipn` subscriber (the
 Windows userspace engine shuts down when the last local ipn client leaves). Started through

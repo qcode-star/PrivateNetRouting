@@ -27,7 +27,7 @@ Pipeline order per accepted connection (`HandleClientAsync`):
    bracketed IPv6 literal, `host:port`, or bare host (default port 443); port 1..65535. Accepted
    host forms: bracketed IPv6 literal without zone, canonical dotted-quad IPv4 only (platform
    shorthands like `1` or `0x7f.1` are rejected), or an LDH DNS name (ASCII letters/digits/`-`/`_`,
-   1..63 bytes per label, <= 253 total). Host is normalized (trim trailing dot, lowercase).
+   1..63 bytes per label, <= 253 total, the last label neither all digits nor starting with `0x`). Host is normalized (trim trailing dot, lowercase).
    The header block is scanned for `X-Pnr-Probe` -> `IsProbe`. Parse errors never echo URL
    paths/queries (token hygiene).
 3. **Target policy** (`ConnectTargetPolicy`) — forbidden before any dial (matched

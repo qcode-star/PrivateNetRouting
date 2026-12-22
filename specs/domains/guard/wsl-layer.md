@@ -18,7 +18,7 @@ Codex `config.toml`, and the Claude settings/env sync into every configured dist
 at least one configured distro is installed.
 
 **Boot wiring**: the startup script must live in a dedicated directory
-(`…/<parent>/startup/<script>`, absolute, >= 4 segments) — otherwise sync refuses. The
+(`…/<parent>/startup/<script>`, absolute, with at least one directory above `startup`) — otherwise sync refuses. The
 `[boot] command` of `/etc/wsl.conf` is pointed at a marked runner
 (`BootRunnerPath` = the startup dir's parent + `/startup.sh`). Planning
 (`PlanBootLayer`) recognizes four cases:
@@ -58,9 +58,10 @@ only when owned by uid 0, never through a symlink, never for `root`).
 (marker: `CODEX_HOME` in the environment, or `BASH_EXECUTION_STRING` matching
 `*codex*|*Codex*`); ordinary shells, apt, pip and git stay direct. The host is recomputed every
 shell start (fixed address or `ip route show default`); the port is baked as
-`PNR_CODEX_PROXY_PORT` (read back by the status). It also rewrites `$CODEX_HOME/.env` to the
-gateway form atomically when the file holds the Windows loopback form (the launcher restores it
-before every launch).
+`PNR_CODEX_PROXY_PORT` (read back by the status). It also rewrites an existing `$CODEX_HOME/.env`
+to the current gateway form whenever its `HTTP_PROXY` line differs, through a temp file and a
+rename (an in-place write when the filesystem refuses the rename), without a backup (the launcher
+restores the Windows form before every launch).
 
 **Codex config.toml** (the distro user, `~/.codex/config.toml`): the flags
 `[features] respect_system_proxy = false` and `system_proxy_fallback = false`, the same
@@ -127,7 +128,8 @@ not-installed/not-running distros with a reason and isolates per-distro failures
   env exported by the snippet is the transport, and the distro has no system proxy to fall back
   to.
 - The two halves are independent switches: `wsl.syncClaude` owns the boot runner/startup
-  script/settings.json, `wsl.syncCodex` owns the profile.d snippet/config.toml/.env. In a
+  script/settings.json, `wsl.syncCodex` owns the profile.d snippet/config.toml/.env. They alone
+  gate the distro files; `claude.enabled`/`codex.enabled` do not. In a
   two-profile setup each profile enables only its app's half, so the profiles never write the
   same files; the status row's "sync off" means both halves are off
   ([Profiles](../configuration/profiles.md)).

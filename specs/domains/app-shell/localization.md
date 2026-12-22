@@ -16,7 +16,7 @@ the dictionaries.
 ## Behavior
 
 - XAML references strings as `{DynamicResource Key}`; code uses `Loc.S(key)` / `Loc.F(key,
-  args)` (invariant `string.Format`). A missing key renders as `[key]`.
+  args)` (invariant `string.Format`). A key missing from `Loc.S`/`Loc.F` renders as `[key]`.
 - `Loc.Apply(language)` swaps the merged `Strings.<code>.xaml` dictionary (cached, identified
   by its source URI) and fires `LanguageChanged`; unsupported codes fall back to `en`.
 - `AppLanguage.Resolve(preference, systemUiCulture)`: `"auto"`/empty -> the system culture's
@@ -34,13 +34,14 @@ the dictionaries.
 ## Error Handling
 
 - An unsupported/unknown code resolves to English — never a broken window.
-- A swapped dictionary that lacks a key degrades to the `[key]` placeholder.
+- A swapped dictionary that lacks a key degrades to the `[key]` placeholder in code lookups.
 
 ## Invariants
 
-- A new language = one `Strings.<code>.xaml` + one code in `AppLanguage.Supported` — nothing
-  else changes.
-- The dictionaries are the only non-English content in the repository (rule #1).
+- A new language = one `Strings.<code>.xaml` + one code in `AppLanguage.Supported` + its mark
+  in `LanguageFlag` (a code without one is drawn with the Union Jack).
+- The dictionaries are the only localized text in the repository (rule #1); test fixtures hold
+  non-ASCII samples as Unicode data.
 - `LocalizationDictionariesTests` keeps every dictionary's key set and placeholder set equal to
   the `en` baseline, and `Supported` equal to the files on disk.
 

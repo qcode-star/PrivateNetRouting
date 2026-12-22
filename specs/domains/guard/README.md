@@ -4,8 +4,8 @@
 
 Direct-access control for Claude and Codex: the managed egress policy, a three-layer local ban
 (hosts + NRPT + firewall), the maintained settings/env shape of both apps (Windows and WSL),
-and the WinINET system proxy. The guard status is read-only truth about all of it; every apply
-or removal ends in live probes, never "it should work".
+and the WinINET system proxy. The guard status is read-only truth about all of it; every
+successful ban apply or removal ends in live probes, never "it should work".
 
 ## Key Files
 
@@ -14,12 +14,14 @@ or removal ends in live probes, never "it should work".
 - `src/PrivateNetRouting.Core/Guard/GuardAggregate.cs` — folds layer states into the collapsed-card summary
 - `src/PrivateNetRouting.Core/Guard/GuardElevatedCommands.cs` - the elevated commands (see [Elevated helper](../elevated-helper.md))
 - `src/PrivateNetRouting.Core/Guard/CodexRequirementsStore.cs` - the machine-wide Codex requirements file (policy layer)
+- `src/PrivateNetRouting.Core/Guard/EgressPolicyStore.cs` - the Claude HKLM managed policy (policy layer); removal keeps
+  `disableWslSessions` while foreign values remain under the key
 - plus one file per layer: [ban-layers](ban-layers.md), [settings-sync](settings-sync.md), [wsl-layer](wsl-layer.md), [system-proxy](system-proxy.md)
 
 ## Core Types
 
 ```csharp
-public enum GuardState { On, Partial, Off, Unknown }
+public enum GuardState { On, Off, Partial, Unknown }
 
 public sealed record GuardSnapshot(/* six layer statuses */);
 // LocalBanStatus, EgressPolicyStatus, ClaudeSettingsStatus, CodexSettingsStatus,
@@ -39,8 +41,8 @@ operations:
   PolicyAsync(on/off)  -> one elevation (--elevated-guard-policy-on/off): Claude HKLM policy +
                           Codex requirements.toml
   AllAsync(on/off)     -> one elevation (--elevated-guard-all-on/off) = ban + policy -> LiveChecks
-  EnableAllAsync()     -> AllAsync(true) then settings sync then WSL sync (best-effort,
-                          each failure isolated) then LiveChecks
+  EnableAllAsync()     -> one elevation (all-on) then settings sync then WSL sync (best-effort,
+                          each failure isolated) then LiveChecks, whatever failed
   SyncSettingsAsync()  -> Claude settings.json + Codex config.toml/.env   (no elevation)
   SyncWslAsync()       -> the distro layer                              (no elevation)
   SetSystemProxyAsync(on/off)                                          (no elevation)
@@ -53,11 +55,14 @@ Layer verdicts:
 | Local ban | hosts block present+current AND NRPT > 0 AND firewall > 0, all current with config | any layer present but missing/stale | nothing present |
 | Egress policy | each enabled app's half is in place: Claude — `egressProxyUrl` = expected AND `disableWslSessions=0` AND `disableAutoUpdates=1`; Codex — the requirements file up to date | one half in place / a value wrong / requirements present but lagging or unreadable | no enabled app carries any policy (no Claude url and no Codex requirements) |
 | Claude settings | full proxy env in sync AND zero privacy/attribution drift | any drift | file absent; app disabled in config |
-| Codex settings | `respect_system_proxy=false`, `system_proxy_fallback=false`, the network_proxy block and `.env` up to date | any of the four missing/wrong | both files absent; app disabled in config |
-| WSL | every enabled check of every active distro matches | mixed / unknown gateway | layer off / nothing active |
+| Codex settings | `respect_system_proxy=false`, `system_proxy_fallback=false`, the network_proxy block, the privacy switches and `.env` up to date | any of them missing/wrong | both files absent; app disabled in config |
+| WSL | every enabled check of every configured distro matches | mixed / unknown gateway | layer off / every distro off |
 | SystemProxy | enabled AND ours AND no PAC/AutoDetect override | enabled otherwise | disabled |
 
-**Live probes** (`LiveChecksAsync`, after every ban change): DNS resolution of each
+The WSL layer status is `Unknown` when any configured distro cannot be judged (stopped, not
+installed, probe failed). The collapsed-card aggregate counts active distros only.
+
+**Live probes** (`LiveChecksAsync`, after every successful ban change): DNS resolution of each
 `guard.banProbes` name (`HostNotFound`/`NoData` = blocked), a direct HTTPS GET with proxies
 off (connection error/timeout = blocked; TLS errors and responses = open), and the proxied
 CONNECT roundtrip through the chain (down = "skipped", not a verdict). Combined: any open =
@@ -69,9 +74,10 @@ open; all blocked = blocked; otherwise null ("not checked").
   a lagging layer makes it `Partial`, and the card re-offers the apply.
 - A malformed maintained file (unparseable `settings.json`, unterminated hosts block) is never
   rewritten: status `Unknown`/refusal instead.
-- An app disabled in the config (`claude.enabled`/`codex.enabled=false`) is skipped entirely:
-  no file of it is written or created, policy on/off neither applies nor removes its managed
-  policy, and its half has no vote in the status.
+- An app disabled in the config (`claude.enabled`/`codex.enabled=false`) is skipped on the
+  Windows side: no file of it there is written or created, policy on/off neither applies nor
+  removes its managed policy, and its half has no vote in the policy and settings status. The
+  WSL layer is switched by `wsl.syncClaude`/`wsl.syncCodex` alone ([WSL layer](wsl-layer.md)).
 - The elevated helper pins system locations (PowerShell, hosts file) regardless of config.
 - `GuardAggregate` treats SystemProxy as non-voting; a layer with no verdict has no vote;
   Unknown dominates; all voting layers on = all-on.

@@ -19,7 +19,12 @@ the window — [App stop](../launchers/app-stop.md)).
 2. Per running distro: one `bash -s` script as root (default 120 s timeout; a stuck distro is
    reported `Stuck` and the next one is still visited). The passes are the caller's choice:
    the idle auto-stop passes the apps enabled in the config, the manual stop exactly one app.
-3. **Claude pass**: daemons identified by the ps-args suffix pattern of the Claude RPC server
+3. **Codex pass**: roots are processes whose `/proc/<pid>/environ` carries `CODEX_HOME` AND
+   whose command line has an argument with basename `codex|codex.js|codex-*` plus an argument
+   exactly `app-server` (`CODEX_HOME` alone is not a signature — a user may export it in every
+   shell). Targets = roots + descendants (parent-map closure), fixed by the first scan;
+   the script and its ancestors are excluded. SIGTERM -> 10 s -> SIGKILL.
+4. **Claude pass**: daemons identified by the ps-args suffix pattern of the Claude RPC server
    (`…/.claude/remote/srv/<hash>/server`), sessions by the `ccd-cli` path pattern. Each daemon
    is stopped by **its own binary via RPC**, run as the distro's configured user
    (`runuser -u <user> -- timeout 20 <exe-from-/proc/pid/exe> --stop --socket
@@ -28,11 +33,6 @@ the window — [App stop](../launchers/app-stop.md)).
    configured user or no `runuser` included) the RPC is skipped. Then SIGTERM (daemon + sessions)
    after a 15 s wait, SIGKILL after 10 s more. Orphan sessions (no daemon) get
    SIGTERM -> SIGKILL directly.
-4. **Codex pass**: roots are processes whose `/proc/<pid>/environ` carries `CODEX_HOME` AND
-   whose command line has an argument with basename `codex|codex.js|codex-*` plus an argument
-   exactly `app-server` (`CODEX_HOME` alone is not a signature — a user may export it in every
-   shell). Targets = roots + descendants (parent-map closure), fixed by the first scan;
-   the script and its ancestors are excluded. SIGTERM -> 10 s -> SIGKILL.
 5. Aggregate state is the worst: `Stuck` > `Stopped` > `None`. The final count covers only the
    passes that ran — a Codex-only stop is `Stopped` while Claude hosts keep running. Output is
    `REMAIN=n` + `STATE=none|stopped|stuck` (a missing STATE parses as `Stuck`).

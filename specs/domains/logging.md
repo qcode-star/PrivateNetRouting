@@ -16,7 +16,8 @@ crashes and concurrent writers.
 
 ```csharp
 public sealed class FileLog {
-    public FileLog(string filePath, LogLevel level, long maxBytes, int keep);
+    public FileLog(string path, LogLevel level = LogLevel.Info, int maxBytes = 1_000_000,
+                   int keep = 2, TimeSpan? rotationRetryInterval = null);
     public void Debug(string message); public void Info(string message);
     public void Warn(string message);  public void Error(string message);
     public bool RotateNow();   // shifts the chain of the caller's own log in place
@@ -94,8 +95,8 @@ current log (`*.log`): its copies shift with it.
 | `logging.keep` | 2 | age files kept (>= 1) |
 
 Log names in use: `forward-proxy`, `chain`, `launcher`, `codex-launcher`, `browser`,
-`watchdog`, `updater`, `codex-updater`, `codex-wsl`, `guard`, `appupdate` (+ `chain-elevated.log` in the
-pinned helper directory, `app-crash.log`, `forward-proxy.err.log`, `watchdog.err.log`,
+`watchdog`, `watchdog-worker` (the detached stopper), `updater`, `codex-updater`, `codex-wsl`, `guard`, `appupdate` (+ `chain-elevated.log` and
+`guard-elevated.log` in the pinned helper directory, `app-crash.log`, `forward-proxy.err.log`, `watchdog.err.log`,
 `daemon.out/err.log`, `watch.err.log` as side logs).
 
 ## Extension Points

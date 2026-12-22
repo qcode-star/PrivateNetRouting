@@ -12,6 +12,7 @@ on trust from the user-writable environment is validated and pinned.
 - `src/PrivateNetRouting.Core/Chain/ElevatedChain.cs` — `ElevatedRunner`, `ElevatedChainCommands` (`--elevated-start-daemon`, `--elevated-stop-chain`), `ElevatedResult`, `IElevatedCommandRunner`
 - `src/PrivateNetRouting.Core/Guard/GuardElevatedCommands.cs` — `--elevated-guard-ban-on/off`, `-policy-on/off`, `-all-on/off`
 - `src/PrivateNetRouting.Core/SystemOps/ElevatedHelperArguments.cs` — command-line build/parse, `--config`/`--env` profile variables
+- `src/PrivateNetRouting.Core/SystemOps/ElevatedHelperHost.cs` — the shared shell of every helper command: validation, profile environment, pinned log, pinning hook, result file
 - `src/PrivateNetRouting.Core/SystemOps/ElevatedHelperTrust.cs` — pinned locations, result-file shape, atomic result writes
 
 ## Core Types
@@ -56,7 +57,7 @@ becomes `ElevatedResult(false, "UAC declined: …")`.
 "NAME=value"]…`. `--env` carries the asking user's profile variables (`APPDATA`,
 `LOCALAPPDATA`, `USERPROFILE`, `TEMP`, `TMP`) and the standard Windows location variables
 (`WINDIR`, `SystemRoot`, `ProgramFiles`, `ProgramFiles(x86)`, `ProgramData`) — validated:
-absolute, no cmd metacharacters/`%`, no trailing backslash, exact names; anything else is
+absolute, no double quote, `%` or line break, no trailing backslash, exact names; anything else is
 dropped/refused. The helper expands config paths from that map only, so paths resolve as the
 asking user, not as the administrator; a `%VAR%` outside the map is a validation error (never a
 fallback to the process environment). `--config` is the running profile's config path (the
@@ -76,8 +77,8 @@ swept.
 config path, a stateDir that is not an absolute inert local path ("refusing to create it as
 administrator"). It also refuses to write through a reparse point: a junction or symlink in
 place of the pinned directory or its parent, the result file or the helper log. The chain helper
-pins the system Tailscale install and the system PowerShell
-(a differing `powerShellPath`/`logging.directory` is warned and ignored); the guard helper
+pins the system Tailscale install for the daemon start
+(differing `tailscaledPath`/`cliPath` values are warned and ignored); the guard helper
 pins the system hosts file, PowerShell and Codex requirements file (`PinSystemLocations`).
 
 **Command bodies**:
@@ -122,7 +123,7 @@ pins the system hosts file, PowerShell and Codex requirements file (`PinSystemLo
 |---|---|---|
 | `chain.tailscale.uacWaitSeconds` | 90 | how long the parent polls the result file |
 | `logging.directory` | — | ignored in the helper (its log is pinned) |
-| `powerShellPath` | system PowerShell | overridden to the system one in the helper |
+| `powerShellPath` | system PowerShell | overridden to the system one in the guard helper |
 
 The pinned helper directory (`%ProgramData%\PrivateNetRouting\elevated`) and the result-file name
 shape are code constants (`ElevatedHelperTrust`), not config.

@@ -2,9 +2,10 @@
 
 ## Purpose
 
-The RFC 1928 SOCKS5 client that dials every upstream of the tailscale mode: target addresses
-for the forward proxy, DoH endpoints, and the chain egress checks. Optionally authenticates
-with RFC 1929 user/pass (the socks5 mode's trusted upstream).
+The RFC 1928 SOCKS5 client behind every SOCKS5 dial: target addresses for the forward proxy
+(tailscale and socks5 modes), DoH endpoints (tailscale mode) and the chain egress check (socks5
+mode; the http mode checks egress with `ProxyHealthCheck`). Optionally authenticates with
+RFC 1929 user/pass (the socks5 mode's trusted upstream).
 
 ## Key Files
 

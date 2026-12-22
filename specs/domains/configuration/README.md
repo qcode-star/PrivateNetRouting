@@ -57,7 +57,8 @@ public static class AppProxyEndpoint {
 ```
 profile = AppProfile.Resolve(AppProfile.ParseName(args))       (--profile <name>; default otherwise)
 LoadOrCreate (profile.ConfigPath; created from code defaults only for the default profile,
-               saved unexpanded) -> env-var expansion (path keys only) -> validate
+               saved unexpanded) -> validate an existing file -> env-var expansion (path keys
+               only; a freshly created default is not validated)
 -> ProxyRuntime.FromConfig(config, profile: profile)   (composition captures a listed subset)
 -> reads at runtime; UI writes via AppConfigStore.Update(mutate, profile.ConfigPath) (see store.md)
 ```

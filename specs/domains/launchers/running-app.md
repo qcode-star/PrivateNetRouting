@@ -11,7 +11,8 @@ graceful-then-forced close behind the restart-consent flow and the owner's manua
 
 ## Behavior
 
-**Scan** (`Inspect()`): find processes whose name contains the app's `processName`, keep those
+**Scan** (`Inspect()`): find processes whose name contains the app's name part (Claude: fixed
+`claude`; Codex: `codex.processName`), keep those
 whose command line matches any configured marker (case-insensitive substring; Claude: the MSIX
 install-folder marker or the alias path; Codex: the MSIX install-path marker
 `\WindowsApps\<packageName>_`), parse `--proxy-server=` from the command line (up to
@@ -20,8 +21,10 @@ space/quote) and compare with our URL (case-insensitive):
 | Condition | `RunningAppState` |
 |---|---|
 | no matching processes | `NotRunning` |
-| every copy has our proxy URL | `Proxied` |
-| any copy has a different/absent URL | `WithoutProxy` (+ first foreign URL) |
+| some copy carries our proxy URL and none carries another | `Proxied` |
+| any copy carries another URL, or no copy carries the flag | `WithoutProxy` (+ first foreign URL) |
+
+A copy without the flag (a helper child of a flagged parent) does not count either way.
 
 A scan failure logs Warn and reports `NotRunning`.
 
@@ -33,7 +36,7 @@ restart.
 Killed, Survived, Scanned)`): pin the scanned PIDs through real process handles first (PID-reuse safe;
 an unpinnable PID is reported but never touched), send `WM_CLOSE` to every top-level window
 except `IME`/`MSCTFIME UI` classes, wait `graceful` (`restartGraceSeconds`, 250 ms polls),
-tree-kill the survivors, wait `killSettleSeconds` (3 s), report what survived. The `purpose`
+tree-kill the survivors, wait a fixed 3 s, report what survived. The `purpose`
 ("to restart through the proxy" / "on the owner's request") is what the log line says — the
 same close serves both callers. `Scanned` is the whole family the scan found; children that go
 down with a closed parent are counted there only, so `Closed = Scanned - Survived.Count` is the

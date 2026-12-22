@@ -14,8 +14,8 @@ single-valued and have exactly one owning profile.
 
 - `--profile <name>` — anywhere among the arguments of the GUI exe, `pnr` and the detached
   workers. No option — the default profile.
-- Name: `[a-z0-9][a-z0-9._-]{0,31}`, case-insensitive and canonicalized to lower case (the file
-  system is); `default` is reserved.
+- Name: `[a-z0-9][a-z0-9._-]{0,31}` without a trailing dot, case-insensitive and canonicalized
+  to lower case (the file system is); `default` is reserved.
 - Path: default — `%APPDATA%\PrivateNetRouting\appsettings.json`; named —
   `%APPDATA%\PrivateNetRouting\profiles\<name>.json`.
 - A named profile must exist: `pnr --profile <name> config init` creates it and prints a warning

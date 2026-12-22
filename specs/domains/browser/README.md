@@ -21,7 +21,9 @@ public enum BrowserProfileFolderKind { Fresh, Ours, Foreign, BrowserUserData }
 
 public static class BrowserEgress {
     // "forward-proxy" (default) -> AppProxyEndpoint; "chain" -> the chain's final egress
-    public static string ResolveEndpoint(AppConfig config);   // scheme://address
+    public static string Resolve(AppConfig config);               // host:port
+    public static string ProxyUrl(AppConfig config);              // scheme://host:port
+    public static IPEndPoint ResolveEndpoint(AppConfig config);   // parsed, for the probe
 }
 
 public sealed record BrowserProfileRequest(BrowserKind Kind, string ProfileDir,
@@ -79,7 +81,7 @@ Egress modes (`browser.egress`):
 - A new browser family: implement its file set in `BrowserProfileFiles`, its command line in
   `BrowserProfileCommandLine`, add a `BrowserKind` value and locator candidates; keep the
   classification and probe contracts unchanged.
-- A new egress shape: teach `BrowserEgress.ResolveEndpoint` and the dead-egress ownership rule
+- A new egress shape: teach `BrowserEgress.Resolve` and the dead-egress ownership rule
   (`ChainOwnsEgress`) about it.
 
 ## Related Specs

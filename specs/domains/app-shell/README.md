@@ -41,7 +41,8 @@ Program.Main
                         wire tray, run 3 startup update checks (fire-and-forget)
        second instance: signal the matching (profile-scoped) event, Shutdown()
   -> Close/minimize hides to the tray (ShutdownMode=OnExplicitShutdown)
-  -> real exit: tray menu only (or Windows session end)
+  -> real exit: tray menu only (or Windows session end); if the tray icon cannot be created,
+     closing the main window exits instead
 ```
 
 Tray menu: show window | chain up / chain down / launch Claude (enablement mirrors the chain

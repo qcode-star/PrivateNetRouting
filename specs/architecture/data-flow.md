@@ -46,7 +46,7 @@ Detail: [Chain orchestration](../domains/chain/orchestration.md).
 ```
 caller -> ChainSupervisor.EnsureRunningAsync(progress, ct)
   1. in-process semaphore (1,1)          — one operation per process
-  2. cross-process lock file             — one operation per machine
+  2. cross-process lock file             — one operation per log directory
      ("Lock" step, no deadline, honours ct)
   3. per-mode steps (each marks ChainRaisedLinks before starting):
        tailscale: Daemon -> Keeper -> [login] -> up -> Proxy -> Health

@@ -27,10 +27,17 @@ still reaches the intranet through it.
 ## Core Types
 
 ```csharp
-public interface IProxyControl { bool IsRunning; Task StartAsync(CancellationToken); Task StopAsync(); }
+public interface IProxyControl {
+    bool IsRunning;
+    bool IsOwned;              // the listener belongs to this profile
+    void EnsureOwnedOrFree();  // refuses a named profile's port held by another process
+    Task StartAsync(CancellationToken);
+    Task StopAsync();
+}
 
 public interface IProxyStatistics {
     bool IsRunning;
+    bool IsRunningInThisProcess => IsRunning;
     IReadOnlyList<string> ListenerEndpoints;
     int ActiveConnections;
     long TotalConnections;

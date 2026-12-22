@@ -11,7 +11,7 @@ either app on Windows and in WSL ([App stop](app-stop.md)).
 ## Key Files
 
 - `src/PrivateNetRouting.Core/Launcher/ClaudeLauncher.cs` — `ClaudeLauncher`, `ClaudeBypassList`, `LauncherOptions`, `LaunchOutcome`, `LaunchResult`
-- `src/PrivateNetRouting.Core/Launcher/CodexLauncher.cs` — `CodexLauncher`, `CodexLaunchOutcome` (package-context launch; detail in [Codex](codex.md))
+- `src/PrivateNetRouting.Core/Launcher/CodexLauncher.cs` — `CodexLauncher`, `CodexLaunchOutcome`, `CodexLaunchResult` (package-context launch; detail in [Codex](codex.md))
 - `src/PrivateNetRouting.Core/Launcher/RunningApp.cs` — `RunningApp`, `RunningAppState`, `IRunningAppCloser`, `WindowsRunningAppCloser` (detail in [Running app](running-app.md))
 - `src/PrivateNetRouting.Core/Launcher/AppStopper.cs` — `AppStopper`, `AppStopTarget`, `AppStopResult` (detail in [App stop](app-stop.md))
 
@@ -25,6 +25,11 @@ public enum LaunchOutcome { Launched, CheckOnly }
 
 public sealed record LaunchResult(LaunchOutcome Outcome, bool ChainRaised,
                                   TimeSpan Elapsed, bool RestartedExisting = false);
+
+public enum CodexLaunchOutcome { Launched, CheckOnly }
+
+public sealed record CodexLaunchResult(CodexLaunchOutcome Outcome, bool ChainRaised,
+                                       TimeSpan Elapsed, bool RestartedExisting = false);
 
 public enum AppStopTarget { Claude, Codex }
 
@@ -64,7 +69,8 @@ route is what lets the zones out
 ([ADR-009](../../decisions/009-direct-route-for-bypass-zones.md)). The flags keep their value
 for a launch without the policy and for the other Chromium shells.
 
-The Codex launcher runs the same skeleton (steps 1-4 with "Codex" naming) and then a
+The Codex launcher runs the same skeleton (steps 1, 2 and 4 with "Codex" naming; the policy
+warning of step 3 is Claude's alone) and then a
 package-context start — see [Codex](codex.md).
 
 Manual stop (the window's "Stop Claude" / "Stop Codex", no launch involved):
@@ -87,8 +93,9 @@ AppStopper.StopAsync(target)
 - The health check never raises the chain by itself; the bring-up happens exactly once, inside
   `LaunchAsync`, and is reported in `LaunchResult.ChainRaised`.
 - The launch address always comes from `AppProxyEndpoint` — never from `forwardProxy.listen`.
-- A launch cancelled mid-bring-up rolls back only the links it raised itself
-  (`ChainRaisedLinks`), not a pre-existing chain.
+- A GUI launch cancelled mid-bring-up rolls back only the links it raised itself
+  (`ChainRaisedLinks`), not a pre-existing chain. A cancelled CLI launch leaves the chain up
+  and hands the proxy over ([CLI](../cli.md)).
 
 ## Configuration
 
@@ -96,10 +103,10 @@ AppStopper.StopAsync(target)
 |---|---|---|
 | `claude.enabled` / `codex.enabled` | `true` | false: the app's commands refuse with a note |
 | `claude.aliasPath` | WindowsApps execution alias | env vars expanded |
-| `claude.processName` / `codex.processName` | `Claude` / `ChatGPT` | running-copy detection |
+| `claude.processName` | `Claude` | the updater's close step only; running-copy detection and the manual stop match the fixed `claude` name part |
+| `codex.processName` | `ChatGPT` | running-copy detection, manual stop, update close |
 | `bypassDomains` | `[]` | zones; two spellings per zone everywhere |
 | `restartGraceSeconds` | 15 | WM_CLOSE wait before the forced tree kill: the launch restart and the manual stop |
-| `closeWaitSeconds` / `killSettleSeconds` | 25 / 3 | shared with the updaters' app close |
 
 ## Extension Points
 

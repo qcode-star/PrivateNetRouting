@@ -38,7 +38,7 @@ same port is not this profile's chain; the default profile keeps the port-livene
    listening for stop requests.
 
 **Worker spawn** (`StartWorkerAsync`): command line `{currentExe} --proxy-worker --listen
-{config.Listen}` (`WorkerMarker`, `ProxyWorker.ListenOption`), spawned through `cmd` with
+{config.Listen}` (`WorkerMarker`, `ProxyWorker.ListenOption`; a named profile appends `--profile <name>`), spawned through `cmd` with
 stdout to NUL and stderr to `forward-proxy.err.log` beside the log directory. The `--listen`
 value overrides the worker's own disk config. The supervisor polls the port every 250 ms up to
 `workerStartWaitSeconds`; the cmd pid dying first is an immediate `IOException` pointing at
@@ -47,7 +47,7 @@ the error log; timeout/cancellation kills the spawned tree and throws.
 **Stop** (`StopLockedAsync`):
 1. In-process service running -> stop it.
 2. Else enumerate the port's owners (`ITcpConnectionTable`): PIDs whose command line contains
-   `--proxy-worker` are "our worker" -> kill whole tree, wait up to `workerStopWaitSeconds`
+   `--proxy-worker` and whose profile matches are "our worker" -> kill whole tree, wait up to `workerStopWaitSeconds`
    for the port to release (250 ms polling; a still-busy port warns).
 3. No worker identified -> `RequestOwnerStop()` on the stop channel: an in-process owner of
    ours (the GUI or a foreground `pnr proxy`) is asked to stop and waited for. A foreign or
@@ -97,8 +97,8 @@ without a listener. The chain-level wrapper
   to this profile's own listener for a named profile.
 - `CountersAreLocal` is false when another process holds the port (the counters would describe
   only this process's idle instance).
-- The handover never happens mid-stop of another process's chain operation: it waits for the
-  chain lock first (bounded).
+- The handover waits for the chain lock first, so it follows another process's chain operation;
+  the wait is bounded, and past the bound it proceeds without the lock (with a warning).
 - A failed handover leaves the in-process listener running (restored), unless the restore itself
   fails (logged).
 

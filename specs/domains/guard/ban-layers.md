@@ -12,6 +12,7 @@ probes that verify a change on real traffic.
 - `src/PrivateNetRouting.Core/Guard/BanSystemOps.cs` — `IBanSystemOps`, `PowerShellBanSystemOps` (NRPT + firewall)
 - `src/PrivateNetRouting.Core/Guard/BanLayersMatch.cs` — applied-vs-configured comparison
 - `src/PrivateNetRouting.Core/Guard/GuardService.cs` — `LiveChecksAsync`, `BanAsync`, `AllAsync`
+- `src/PrivateNetRouting.Core/Guard/GuardElevatedCommands.cs` — the elevated apply/remove of the layers
 
 ## Behavior
 
@@ -48,16 +49,16 @@ any other rule of the group -> `Partial` (`FirewallInactiveRules`; re-applying t
 them). A switched-off Windows Firewall profile (read from `ActiveStore`) is a warning in the
 status, window and diagnostics details and does not change the state.
 
-**Live probes** (after apply/remove, always): DNS probe (`Dns.GetHostAddressesAsync` —
+**Live probes** (after every successful apply/remove; `EnableAllAsync` probes whatever failed): DNS probe (`Dns.GetHostAddressesAsync` —
 `HostNotFound`/`NoData` = blocked), direct probe (HTTPS GET with `UseProxy=false`, 6 s connect
 / 8 s total — connection error or timeout = blocked; TLS errors and responses = open; only
 reached when DNS resolves), proxied probe (the chain's CONNECT roundtrip — chain down =
 skipped). Combined verdict: any open -> open; all blocked -> blocked; else null.
 
 **Elevation**: apply/remove run in the elevated helper (`--elevated-guard-ban-*`) — including
-the DNS cache flush (tolerant) and the post-apply DNS probes (warn-only). `BanAsync(false)`
+the DNS cache flush (tolerant) and the post-apply DNS probes (warn-only). The elevated removal
 removes each layer independently and raises `BanPartiallyRemovedException` after all attempts
-if any layer stayed.
+if any layer stayed; `BanAsync` surfaces that detail as an `IOException`.
 
 ## Error Handling
 
@@ -71,7 +72,8 @@ if any layer stayed.
 
 - The block content is exactly the configured name list in hosts form — no ad-hoc additions.
 - Apply/remove of every layer is idempotent (remove-then-add / add-if-different).
-- Every ban change ends with the full live probe triple — including a removal.
+- Every successful ban change ends with the full live probe triple — including a removal. A
+  failed or partial change reports its error without probing (`EnableAllAsync` excepted).
 - The application maintains one ban per `guard.*` identifiers; a foreign rule with another
   name is never touched.
 - Profiles do not create parallel bans: both carry the same identifiers and lists, the last

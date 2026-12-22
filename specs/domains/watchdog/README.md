@@ -41,7 +41,8 @@ RunAsync(loop):
       still idle -> Chain.TryStopIdleAsync through the orchestrator:
                      one non-waiting attempt at both operation locks,
                      activity re-checked under them (a chain raise touches the
-                     activity marker, so a chain raised meanwhile is in use)
+                     activity marker where a local proxy runs, so a chain
+                     raised meanwhile reads as in use there)
         skipped (false: another operation in flight or activity resumed)
               -> tick ends without stopping, not counted as a failure
         stopped -> stopper exits
@@ -52,7 +53,7 @@ RunAsync(loop):
 Logging: every tick is Debug; Info carries only a busy-reason change and the auto-stop itself.
 
 **Stopper forms**:
-- GUI "Start" -> detached worker (`--watchdog-worker` spawned through `cmd`, stderr to
+- GUI idle-stop checkbox and auto-start -> detached worker (`--watchdog-worker` spawned through `cmd`, stderr to
   `watchdog.err.log`) that outlives the application and switches itself off after the idle
   stop. Never written to autostart.
 - `pnr watchdog` -> foreground stopper in the terminal.
@@ -82,7 +83,8 @@ lifecycle.
 
 - The stopper cannot run over a down chain: the GUI checkbox keeps the choice but starts
   nothing (the next raise arms it), and `pnr watchdog` refuses.
-- Exactly one stopper survives any race; the survivor is deterministic (the pid tie-break).
+- Racing workers leave exactly one, chosen by the pid tie-break. Foreground stoppers take no
+  tie-break: two started at the same instant can both refuse.
 - The WSL pass never boots a distro — only already running ones are visited.
 - A completed chain stop takes the stopper down through the chain-stopped hook.
 - Nothing here is ever registered in autostart (AGENTS.md rule #4).
@@ -94,7 +96,7 @@ lifecycle.
 | `watchdog.checkSeconds` | 600 | poll interval and activity window |
 | `watchdog.autoStart` | `true` | re-arm after every successful raise |
 | `watchdog.workerStartWaitSeconds` / `workerStopWaitSeconds` | 15 / 10 | worker spawn/stop bounds |
-| `wsl.distros`, `wsl.mode`/`syncClaude`/`syncCodex` | — | which distros/hosts the WSL step stops |
+| `wsl.distros`, `claude.enabled`, `codex.enabled` | — | which distros and app hosts the WSL step stops; `wsl.mode` and the sync flags govern only the config sync |
 
 ## Extension Points
 

@@ -23,8 +23,8 @@ Layers, from policy to packet (each is independently observable in the guard sta
 | WinINET | system proxy on/off with save/restore | other Windows apps (opt-in) |
 
 A ban is **on** only when all three local layers are present and current with the config
-(mismatch = `Partial`, never silently "on"); after every apply/remove the guard runs live
-probes (DNS, direct, proxied) — see [Guard](../domains/guard/README.md).
+(mismatch = `Partial`, never silently "on"); after every successful apply/remove the guard runs
+live probes (DNS, direct, proxied) — see [Guard](../domains/guard/README.md).
 
 Profiles ([Profiles](../domains/configuration/profiles.md)) do not multiply this surface: the
 hosts block, NRPT rule and firewall group stay one shared ban with one set of identifiers and
@@ -45,7 +45,7 @@ The forward proxy refuses before any dial, answering `403 Forbidden`
 - in the shapes where the proxy resolves names itself: any resolved address that falls in the
   above (DNS-rebinding defense) — mixed answers dial only the allowed addresses.
 
-A CONNECT that is not an absolute-form `CONNECT` request is answered `400`; plain HTTP is
+A request that is not a `CONNECT` with an authority-form target is answered `400`; plain HTTP is
 never proxied. The refusal is defense-in-depth, not the primary guard: the socks5 mode's
 contract is that the trusted upstream resolves names.
 
@@ -76,7 +76,8 @@ path where a dial leaves this machine itself, so the same refusals carry more we
   the standard per-machine Tailscale install) are pinned regardless of what the user-writable
   config names.
 - The privileged surface is exactly: hosts file block, NRPT rule, firewall group, HKLM policy
-  values, DNS cache flush, and (chain helper) start/stop of the sidecar daemon.
+  values, the machine-wide Codex requirements file, DNS cache flush, and (chain helper)
+  start/stop of the sidecar daemon.
 
 ## Secrets and Identifiers
 
@@ -106,8 +107,9 @@ path where a dial leaves this machine itself, so the same refusals carry more we
   directory; a result file outside the expected shape is refused.
 - The forward proxy has no client authentication and says so in the log when `listen` is not a
   loopback address.
-- Bypass lists and `NO_PROXY` always contain the loopback/private base entries from code; the
-  config contributes zone names only.
+- Bypass lists and `NO_PROXY` always contain the loopback base entries from code (the system
+  proxy bypass adds the private ranges); the config contributes zone names (and `directTlds` for
+  consumers that know TLD wildcards).
 - The repository stays anonymous: before every commit the diff is reviewed for addresses,
   names, and secrets (AGENTS.md rule #2 is the operative policy).
 

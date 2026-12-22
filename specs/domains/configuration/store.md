@@ -20,7 +20,7 @@ written); the in-memory copy has exactly the documented path keys expanded (`log
 `powerShellPath`, `forwardProxy.activityMarkerPath`, `chain.tailscale.stateDir`/`tailscaledPath`/
 `cliPath` in the tailscale mode only, `claude.aliasPath`, `claude.settingsPath`,
 `claude.update.cacheDir`, `codex.settingsPath`, `codex.requirementsPath`, `codex.envPath`,
-`browser.*` paths, `guard.hostsFile`). With an explicit override map (the elevated helper passes
+`codex.wsl.cacheDir`, `browser.*` paths, `guard.hostsFile`). With an explicit override map (the elevated helper passes
 the asking user's profile variables that way) the map is the only environment source: an unknown
 `%VAR%` in a path is an error, never a fallback to the process environment, and the validator
 expands the tailscale paths with the same map.

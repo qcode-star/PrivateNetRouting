@@ -27,8 +27,8 @@ ours. The status judges ownership by the same rule. Outcomes (`SystemProxyDisabl
 
 | Ours? | Save present? | Action |
 |---|---|---|
-| no | no | `NothingOurs` — values untouched |
-| no | yes | stale save dropped (with the record); foreign switch untouched (`LeftForeign`) |
+| no | no | values untouched: `LeftForeign` when a proxy is enabled with a server, else `NothingOurs` |
+| no | yes | stale save dropped (with the record); values untouched, same two outcomes |
 | yes | no | values deleted, `ProxyEnable=0` (`Cleared`) |
 | yes | yes | owner's values + enabled-state restored; save + record consumed (`Restored`) |
 
@@ -52,8 +52,8 @@ both forms.
 - The owner's own `ProxyServer`/`ProxyOverride`/enabled-state are restored exactly, once —
   the save is consumed by the restore.
 - The record is written before the values (crash-safe ordering).
-- A foreign manual proxy (not the address this installation writes) is never disabled or
-  overwritten.
+- A foreign manual proxy (not the address this installation writes) is never disabled by
+  switching off; switching on saves it before replacing it, and switching off restores it.
 - PAC and auto-detection stay untouched in every operation.
 - The switch is per user and single-valued: a profile with `guard.manageSystemProxy=false`
   reports it as not managed and `pnr guard sysproxy on|off` refuses — one profile owns it

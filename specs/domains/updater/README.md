@@ -71,6 +71,8 @@ close entirely (Claude: no `-ForceApplicationShutdown`, an in-use install fails 
 | `claude.update.cacheDir` | `%LOCALAPPDATA%\PrivateNetRouting\update-cache` | chunks + packages |
 | `claude.update.chunkBytes` / `parallelChunks` / `chunkRetries` / `retryDelaySeconds` | 8 MiB / 6 / 3 / 5 | download tuning |
 | `claude.update.chunkTimeoutSeconds` / `headTimeoutSeconds` | 1800 / 30 | per-chunk / HEAD bound |
+| `claude.update.feedTimeoutSeconds` | 15 | one update-feed request |
+| `claude.update.journalMaxEvents` | 400 | AppX journal events scanned for the URL |
 | `codex.update.storeProductId` | public Store id | catalog key |
 | `codex.update.updateVersionUrl` | OpenAI's version manifest | empty = no offered version |
 | `codex.update.updateTimeoutSeconds` | 1800 | hard limit of one Store update |

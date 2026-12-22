@@ -46,9 +46,10 @@ path` prints its path ([Profiles](configuration/profiles.md)).
 | `check` | CONNECT roundtrip | 0 alive / 2 dead |
 | `status` | diagnostics summary (short notice on a stopped chain) | 0 |
 | `logs list\|show <name> [--tail N]\|rotate [<name>...]` | log store | 0 / 1 (rotate with a locked file) |
-| `launch [--check-only] [--no-splash] [--restart]` | Claude through the chain; `--restart` = yes to the consent question; redirected stdin = no | 0 / 1 |
+| `launch [--check-only] [--no-splash] [--restart]` | Claude through the chain; `--restart` = yes to the consent question; redirected stdin = no restart, the launch goes ahead | 0 / 1 |
 | `browser [--check-only] [--private] [--yes] [--url <url>]` | probe + start the profile | 0 / 1 |
 | `codex launch [--check-only] [--restart]` / `codex update [--check]` | Codex launch / Store update | 0 / 1 |
+| `codex wsl status` / `codex wsl update [--distro <name>]` | the distro Codex runtime: versions / update ([Codex WSL runtime](updater/codex-wsl-runtime.md)) | 0 / 1 (`status` of an unconfigured feature is 0, `update` is 1) |
 | `update [--check] [--download-only] [--force] [--keep-file] [--keep-running] [--url <url>] [--install-from <path>]` | Claude MSIX update | 0 / 1 (`NoChange` = 1 except a `--force` reinstall) |
 | `watchdog` | foreground idle stopper | 0 (idle stop complete or cancelled) / 1 (chain not fully up or a stopper is already running) |
 | `guard status [--live] \| ban on\|off \| policy on\|off (Claude registry policy + Codex requirements) \| settings sync \| wsl sync \| sysproxy on\|off` | guard surface | 0 / 1 (ban not holding) |
@@ -61,7 +62,7 @@ prompt too). An invalid `--profile` is a failure (1). A `[y/N]` prompt whose inp
 an answer is not a "no": nothing is started and the exit code is 1.
 
 **Host-side exit orchestration** (commands that leave a client behind: `chain up`, `launch`,
-`codex launch`, `browser`, `update`, and their failure paths): await the watchdog auto-start
+`codex launch`, `browser`, `update`, `codex update`, `codex wsl update`, and their failure paths): await the watchdog auto-start
 re-arm first, then hand the in-process proxy listener over to a detached worker
 (`runtime.HandOverProxyAsync`), returning non-zero when the handover failed. `pnr` output is
 English always (rule #1).
@@ -72,7 +73,8 @@ English always (rule #1).
   (`UpdateOptions.ConflictWith`).
 - The hidden markers are exactly the ones both hosts recognize (`--proxy-worker`,
   `--watchdog-worker`, `--elevated-*`) — see [Host <-> Core](../contracts/host-core.md).
-- A verb never mutates state in `--check-only` mode.
+- `--check-only` starts no application. `launch` and `codex launch` still bring a dead chain up
+  (UAC in the tailscale mode); `browser --check-only` is read-only.
 - A malformed verb, action or option is rejected before the config is loaded, so a typo never
   creates the default config file.
 - Both watchdog refusals — "chain not fully up" and "beside a running stopper" — are exit 1.
