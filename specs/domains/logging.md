@@ -14,90 +14,50 @@ crashes and concurrent writers.
 
 ## Core Types
 
-```csharp
-public sealed class FileLog {
-    public FileLog(string path, LogLevel level = LogLevel.Info, int maxBytes = 1_000_000,
-                   int keep = 2, TimeSpan? rotationRetryInterval = null);
-    public void Debug(string message); public void Info(string message);
-    public void Warn(string message);  public void Error(string message);
-    public bool RotateNow();   // shifts the chain of the caller's own log in place
-}
-```
-
-Line format: `yyyy-MM-dd HH:mm:ss TAG message` (local time, `DEBUG|INFO|WARN|ERROR`).
-`logging.level` is the threshold (unknown value -> `info`). Log records are always English;
-Debug carries periodic/per-request noise (watchdog ticks, DoH timers, proxy connects, chain
-steps, download fragments), Info carries one-off events.
+`FileLog` holds no handle between records, so several processes write one file and any of them may
+rotate it.
 
 ## Flow
 
 ```
-write:   level < threshold? drop -> open <name>.log (AppendData, FileShare.ReadWrite|Delete)
-         -> file >= maxBytes? RotateBySize (lock -> re-check -> stage -> shift chain -> fold orphans)
-         -> append the line (kernel atomic append)
-
-manual:  pnr logs rotate -> LogStore.Rotate(name)
-           current log (*.log)     -> shift the chain
-           a rotated copy (.N)     -> refused
-           kept open by a process  -> "locked" (honest answer)
+record -> below the level? dropped -> file too big? rotate -> append
 ```
+
+What belongs to which level is in AGENTS.md ("Code conventions").
 
 ## Behavior
 
-**Shared file, no PID fallback**: every writer appends the same `<name>.log`; no handle is
-held between records — each record opens with kernel-level append (`AppendData`) and
-`FileShare.ReadWrite | Delete`. A log IO failure is swallowed (it never fails the reported
-operation).
+**Rotation between processes** runs under a lock file, and the size is checked again under it: a log
+another process has just rotated is left alone. A held file or lock postpones the rotation, writing
+goes on and a later record tries again.
 
-**Size rotation**: at construction (an overgrown file shifts, an undergrown one only folds
-orphans) and before a record into an overgrown file (`>= maxBytes`). A held or failed shift
-postpones to a retry interval (30 s) and writing continues; a later record retries — the
-rotation is not lost until the next start.
+**Crash in the middle of a rotation**: the current file is first staged under a name with the pid. A
+staging file whose process is gone is appended to the newest age file *before* the ages shift; one of a
+live process is a rotation in flight and is not touched.
 
-**Rotation lock**: `<log>.rotation-lock` (`FileShare.None`, `DeleteOnClose`); contention
-postpones like a held file. Under the lock the size is re-checked, so a log another process
-just rotated is left alone.
-
-**Staging and crash recovery**: a shift stages the current file as `<log>.rotating-<pid>-<random>`
-(alive-foreign-pid staging = a live rotation, never touched). Orphan staging files (legacy
-name, own/dead pid) are claimed by rename and appended to the end of `.1` **before** the age
-chain shifts — no record is lost. A mid-shift failure moves the staged file back when nobody
-re-created the current one.
-
-**Age chain**: `.keep-1 -> .keep -> … -> .1`; the staged file becomes `.1`; beyond `keep` the
-oldest is deleted. `RotateNow()` shifts the chain of the caller's own log in place (returns
-false — "locked" — on a held file/chain). The manual rotation of `pnr logs rotate` takes only a
-current log (`*.log`): its copies shift with it.
+**Manual rotation** (`pnr logs rotate`) takes a current log only; its aged copies move with it.
 
 ## Error Handling
 
-- Any log write failure is swallowed at the call site.
-- A log file that cannot be opened when `FileLog` is constructed (held without sharing,
-  access denied) does not fail the constructor: the object is created and later records retry.
-  A log directory that cannot be created still fails the construction.
-- A failed shift restores the staged records and postpones (retry interval).
-- An unclaimable orphan staging file is skipped (kept for the next try).
+- A log failure never fails the operation being logged — `ALogIoFailureDoesNotThrowOutOfWrite`,
+  `ALogFileHeldWithoutSharingDoesNotFailTheConstructor`. Only a log directory that cannot be created
+  fails the start.
+- A failed shift puts the current log back — `AFailedShiftPutsTheCurrentLogBackWithoutLoss`.
 
 ## Invariants
 
-- One file per log name for the whole system — no per-PID fallback, ever.
-- Rotation loses no record: staging first, orphan fold before the shift.
-- A size rotation of an already-rotated log shifts nothing (minBytes re-check under the lock).
-- The threshold filter drops below-level records before any IO.
+- One file per log name for the whole system, never a file per process —
+  `FileLogWritersShareTheSingleFile`.
+- A rotation loses no record — `RotateFoldsTheStagingFilesOfACrashedRotationIntoTheAgeChain`,
+  `RotateLeavesTheStagingFileOfALiveRotationAlone`.
+- A log is not rotated twice by two processes — `ASizeRotationOfAnAlreadyRotatedLogShiftsNothing`.
+- Records are English.
 
 ## Configuration
 
-| Key | Default | Notes |
-|---|---|---|
-| `logging.directory` | `%LOCALAPPDATA%\PrivateNetRouting\logs` | env vars expanded |
-| `logging.level` | `info` | `debug`\|`info`\|`warn`\|`error`, unknown -> `info` |
-| `logging.maxBytes` | 1000000 | size rotation threshold (>= 1) |
-| `logging.keep` | 2 | age files kept (>= 1) |
-
-Log names in use: `forward-proxy`, `chain`, `launcher`, `codex-launcher`, `browser`,
-`watchdog`, `watchdog-worker` (the detached stopper), `updater`, `codex-updater`, `codex-wsl`, `guard`, `appupdate` (+ `chain-elevated.log` and
-`guard-elevated.log` in the pinned helper directory, `app-crash.log`, `forward-proxy.err.log`, `watchdog.err.log`,
-`daemon.out/err.log`, `watch.err.log` as side logs).
+`logging.*`; keys, defaults and comments are in `config/appsettings.example.json`. Two profiles need
+two directories ([Profiles](configuration/profiles.md)). The elevated helper logs into its pinned
+directory whatever the config says.
 
 ## Extension Points
 

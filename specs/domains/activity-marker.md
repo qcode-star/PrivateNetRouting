@@ -13,55 +13,38 @@ under a running download.
 
 ## Core Types
 
-```csharp
-public sealed class ActivityMarker {
-    public string Path { get; }
-    public void Touch();   // creates the file on first use, then stamps mtime
-}
-```
+`ActivityMarker.Touch()` — the only operation; the modification time of the file is the whole payload.
 
 ## Flow
 
 ```
-writers                                    readers
-  ForwardProxyService   after the 200      ClaudeUsageProbe   freshness = activity
-    (skips IsProbe)      of every CONNECT  DiagnosticsService age / absence line
-  ClaudeUpdater         before + during
-                        each download tick
-  ProxyRuntime          after a successful
-                        chain raise
+CONNECT that got its 200 (not a probe), a download tick, a successful chain raise -> Touch
+idle probe, diagnostics -> read the age
 ```
 
-`Touch()` creates the parent directory and an empty file on first use, then only stamps the
-mtime (UTC). Writes are throttled to one per `minInterval` on the **monotonic** clock (a
-wall-clock step neither suppresses touches nor lets a burst through). Filesystem errors are
-swallowed — the marker is auxiliary.
-
-Reading side (`ClaudeUsageProbe`): a marker counts as activity when `age < idleWindow` and
-`age > -5 min` (a far-future stamp is no proof of activity). A missing/unreadable marker is
-simply no signal.
+A raise touches it, so that a chain just brought up does not look idle.
 
 ## Error Handling
 
-- `Touch()` never throws (`IOException`/`UnauthorizedAccessException` swallowed).
-- A read failure is no signal (the watchdog falls through to "idle" on this source only when
-  every source answered — see [Usage probe](watchdog/usage-probe.md)).
+- A failed touch is swallowed: the marker is auxiliary and must not break a tunnel —
+  `AnActivityMarkerFailureDoesNotBreakAnEstablishedTunnel`; it does not use up the interval either —
+  `AFailedActivityMarkerWriteDoesNotConsumeTheInterval`.
+- A missing or unreadable marker is no signal, not "idle"
+  ([Usage probe](watchdog/usage-probe.md)).
 
 ## Invariants
 
-- The file's mtime equals the time of the last proxied (non-probe) request, download tick or
-  chain raise.
-- Probe traffic (`X-Pnr-Probe`) never touches the marker.
-- The marker signal is skipped entirely (null path) in skipped shapes where no local proxy runs.
-- Throttling uses the monotonic clock only.
+- Our own probes never touch it, otherwise the application would keep its chain alive by checking it —
+  `HealthProbeDoesNotTouchActivityMarker`.
+- Throttling uses the monotonic clock: a step of the wall clock neither suppresses touches nor lets a
+  burst through.
+- A stamp far in the future is not activity — `MarkerStampedFarInTheFutureIsNotActivity`.
+- Without a local proxy there is no marker and no signal.
 
 ## Configuration
 
-| Key | Default | Notes |
-|---|---|---|
-| `forwardProxy.activityMarkerPath` | `%APPDATA%\PrivateNetRouting\proxy-activity` | env vars expanded |
-| `forwardProxy.activityTouchIntervalSeconds` | 60 | throttle floor |
-| `watchdog.checkSeconds` | 600 | also the freshness window on the read side |
+`forwardProxy.activityMarkerPath` and `activityTouchIntervalSeconds`; the freshness window on the
+reading side is `watchdog.checkSeconds`, so the touch interval has to stay well below it.
 
 ## Extension Points
 

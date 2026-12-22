@@ -14,69 +14,44 @@ layout survive (`JsonTextPatch`), and reload into a running composition with an 
 
 ## Behavior
 
-**Load** (`LoadOrCreate`): read with shared access and sharing-violation retries; a missing
-file is created from the coded defaults **before** expansion (the file keeps `%VAR%` as
-written); the in-memory copy has exactly the documented path keys expanded (`logging.directory`,
-`powerShellPath`, `forwardProxy.activityMarkerPath`, `chain.tailscale.stateDir`/`tailscaledPath`/
-`cliPath` in the tailscale mode only, `claude.aliasPath`, `claude.settingsPath`,
-`claude.update.cacheDir`, `codex.settingsPath`, `codex.requirementsPath`, `codex.envPath`,
-`codex.wsl.cacheDir`, `browser.*` paths, `guard.hostsFile`). With an explicit override map (the elevated helper passes
-the asking user's profile variables that way) the map is the only environment source: an unknown
-`%VAR%` in a path is an error, never a fallback to the process environment, and the validator
-expands the tailscale paths with the same map.
+**Load**: only the path keys are expanded, and only in memory. The elevated helper passes the asking
+user's variables as an explicit map; then the map is the only source, and an unknown `%VAR%` is an
+error, because falling back to the administrator's environment would point at another user's folders.
 
-**Update** (`Update(mutate)`): with `createMissing: false` (every writer of a named profile) a
-missing file is an error instead of being created from the defaults. The write is a read-modify-write serialized per process (`WriteGate`); the
-mutated model is diffed against the read one and only changed values are spliced via
-`JsonTextPatch` — every other byte (comments, formatting, key order, unknown keys, trailing
-commas) survives; a no-op mutation does not touch the file. Keys match case-insensitively; of
-duplicates the last one is edited (the one the loader keeps). A missing key is inserted into
-its nearest existing parent object. On patch failure or read-back mismatch the raw tree is
-rewritten (comments lost) with a log message. `UpdateAsync` queues writes in ask-order through
-a task chain; a failed write does not cancel later ones. A symlinked config is written through
-to its final target (the link stays a link); the replace is atomic and preserves the file's
-ACL/attributes and BOM.
+**Update**: the file belongs to the user, who comments and arranges it. A write therefore changes only
+the bytes of the changed values; comments, order, unknown keys and formatting stay. When that is
+impossible, the file is rewritten whole, with a log line that the comments are lost. A symlinked config
+is written through the link.
 
-**Reload** (`ReloadInto(target, path, capturedAtComposition)`; `ProxyRuntime.ReloadConfig`
-first requires a named profile's file to exist): copies the fresh values into
-the running composition and returns whether a restart is required — `true` when the
-`forwardProxy` or `chain` sections differ (they are deliberately NOT replaced: the running
-proxy/chain stay one snapshot) or when a composition-captured value differs from the fresh
-one: the whole `Logging` section, `PowerShellPath`, `Claude.Enabled`, `Claude.AliasPath`,
-`Claude.Update.PackageName`, `Codex.Enabled`, `Codex.PackageName`, `Codex.ProcessName`,
-`Codex.RequirementsPath`, the
-whole `Profile` section, and the WSL distro **names**. `ProxyRuntime` takes that snapshot once
-at composition (`CapturedAtComposition`) and passes it to every reload, so consecutive reloads
-keep reporting the restart until the file matches the running values again (a reload without
-the argument compares against the target as it is now). The watchdog and the `claude`/`codex`
-sections (incl. nested `Update` and `Codex.Wsl`) are copied in place so composition-time references keep
-working; `Wsl`/`Browser`/`Guard`/`Profile`/`Ui` and top-level scalars are replaced
-wholesale.
+**Reload**: the values are copied into the running composition, except `forwardProxy` and `chain`: the
+running proxy and chain must stay one snapshot. Values captured at composition
+(`AppConfigStore.CapturedAtComposition`) cannot change in place either. When any of these differ, the
+reload reports "restart required", and goes on reporting it until the file matches the running values.
 
 ## Error Handling
 
-- A failed save leaves the previous file intact (atomic replace).
-- A sharing violation on read retries 5× (50 ms steps) before failing.
-- A patch failure degrades to a whole-file rewrite with a log line — never a half-edit.
-- The create race of two starting processes: the loser re-reads the winner's file (there is no
-  cross-process update lock beyond that).
+- A failed save leaves the previous file whole — `AFailedSaveKeepsThePreviousConfigIntact`.
+- A short sharing violation is waited out — `LoadWaitsOutAShortSharingViolation`.
+- When two processes create the file at once, the loser reads the winner's. There is no cross-process
+  lock for updates beyond that.
+- A failed queued write does not stop the next one — `AFailedQueuedUpdateDoesNotStopTheNextOne`.
 
 ## Invariants
 
-- Exactly one writer at a time per process; a UI write never sees another's half state.
-- Every content change goes through the diff + patch path first; comments and layout survive
-  ordinary UI writes.
-- The restart note is derived from what actually differs, not from "the file changed".
-- The config path is the selected profile's: `%APPDATA%\PrivateNetRouting\appsettings.json` for
-  the default profile, `%APPDATA%\PrivateNetRouting\profiles\<name>.json` for `--profile <name>`
-  (the helper receives it as `--config`). A named profile is never created implicitly by a load,
-  a reload or a settings write — only `config init` creates it.
-- Every writer of a profile's config (GUI settings, reload, browser profile persist, helper)
-  uses that profile's path; two profiles write two different files.
-- Load never merges new coded defaults into an existing file: explicit user lists (the ban
-  lists included) are owned by the user, and a new default reaches a fresh config or an omitted
-  key only. New security-list defaults for an existing install are applied by editing the user
-  config explicitly.
+- An ordinary UI write keeps comments and layout —
+  `UpdateEditsOnlyTheValueSpanAndKeepsCommentsAndFormatting`; a change of nothing does not touch the
+  file — `UpdateThatChangesNothingDoesNotTouchTheFile`.
+- Writes of one process are serialised and land in the order they were asked for —
+  `ConcurrentUpdatesNeitherCollideNorLoseAChange`, `UpdateAsyncWritesInTheOrderTheyWereAskedFor`.
+- The restart note comes from what actually differs, not from "the file changed" —
+  `ReloadOfAnUnchangedProxyAndChainNeedsNoRestart`,
+  `ConsecutiveReloadsAgainstTheCompositionSnapshotBothNeedARestartUntilTheValueIsRestored`.
+- A named profile is never created by a load, a reload or a settings write, only by `config init` —
+  `UpdateWithoutCreateMissingFailsOnAMissingFile`, `ReloadOfAMissingNamedProfileFailsWithoutCreatingIt`.
+- Every writer of a profile's config uses that profile's path.
+- New coded defaults are never merged into an existing file: lists the user has, the ban lists included,
+  are the user's. A new default reaches a fresh config or an omitted key only; an existing install
+  gets it by an explicit edit.
 
 ## Related Specs
 

@@ -1,95 +1,13 @@
 # Profiles
 
-## Purpose
+## Role
 
 Two applications need two different chains at the same time: Claude Desktop goes through the
 tailscale sidecar, Codex through an external SOCKS5 upstream. A profile is a named config file
-plus one process tree of its own; the default profile is the long-standing single config. The
-OS process boundary is the isolation: each profile composes its own `ProxyRuntime` (chain,
-forward proxy, DoH pool, watchdog, diagnostics) from its own config, so the core stays
+plus one process tree of its own; the default profile is the config without a name. The process
+boundary is the isolation: each profile composes its own `ProxyRuntime`, so the core stays
 single-chain by construction. The machine-wide guard values are the exception: they are
 single-valued and have exactly one owning profile.
-
-## Selection
-
-- `--profile <name>` — anywhere among the arguments of the GUI exe, `pnr` and the detached
-  workers. No option — the default profile.
-- Name: `[a-z0-9][a-z0-9._-]{0,31}` without a trailing dot, case-insensitive and canonicalized
-  to lower case (the file system is); `default` is reserved.
-- Path: default — `%APPDATA%\PrivateNetRouting\appsettings.json`; named —
-  `%APPDATA%\PrivateNetRouting\profiles\<name>.json`.
-- A named profile must exist: `pnr --profile <name> config init` creates it and prints a warning
-  to give it its own `forwardProxy.listen` port; a command or GUI over a missing named profile
-  is refused (a fresh defaults file would silently collide with the running profile's ports and
-  logs). The default profile is still created on first launch.
-- Display name: `profile.name` (trimmed) when set, otherwise the typed `--profile` argument; a
-  default profile with an empty `profile.name` adds no suffix.
-
-## Identity
-
-`ProfileContext(Name, ConfigPath, Label)` is the resolved selection; every OS-level name is
-derived from it:
-
-- GUI single-instance mutex and the Activate/Launch/LaunchBrowser events: the default profile
-  keeps `Local\PrivateNetRouting.SingleInstance` and friends; a named profile appends
-  `.<name>`. The proxy stop-request event follows the same rule
-  (`Local\PrivateNetRouting.ProxyStop.{name}.{port}`; the default keeps
-  `Local\PrivateNetRouting.ProxyStop.{port}`), so an idle stop never signals another profile's
-  in-process proxy. Every GUI additionally holds `Local\PrivateNetRouting.AnyInstance` — the
-  installer's `AppMutex`, so an upgrade sees any profile's window.
-- Detached workers carry `--profile <name>` in their command line; the watchdog stopper search,
-  the proxy worker ownership check and the diagnostics list compare it. A default-profile
-  worker carries no option.
-- Window title and tray tooltip/balloon: `<product> — <display>`.
-- Icon: the windows and the tray wear the variant the enabled apps resolve to
-  (`claude.enabled`/`codex.enabled` → Claude / Codex / neutral), so two profiles are told apart
-  at a glance. The desktop shortcuts of the profile follow: their target is this exe, their
-  arguments name this profile, and their icon is still the exe's own one — a hand-picked icon is
-  never replaced. The brand icon is written to `%APPDATA%\PrivateNetRouting\icons` (per user,
-  shared by the profiles; the shortcut's icon is a file, the exe carries the neutral one only).
-
-## Config path plumbing
-
-`ProxyRuntime.FromConfig(config, logFileName, profile)` stores the profile. Its config path goes
-to the elevated helper (`--config`, already trusted by `ElevatedHelperTrust`), to
-`ReloadConfig`, to every GUI settings write and to the browser profile persist.
-`ProxyWorker` and `WatchdogWorker` load `profile.ConfigPath` (the proxy worker's `--listen`
-override still wins).
-
-## Isolation rules
-
-- The second profile's config gives it its own `forwardProxy.listen`, `logging.directory` and
-  `forwardProxy.activityMarkerPath`: the chain operation lock and the watchdog spawn lock live
-  next to the log, so distinct log directories mean independent operations. The tailscale
-  section only matters in the tailscale mode — two tailscale profiles would also need distinct
-  `stateDir`, `socket`, `socksListen` and `httpListen`.
-- A named profile never adopts a listener belonging to another profile: a busy
-  `forwardProxy.listen` whose owner is not this profile's worker or in-process owner fails the
-  chain bring-up explicitly rather than silently routing through the wrong chain, the chain state does not
-  report that foreign listener as this profile's running proxy, and a stop only signals the
-  profile's own stop-request event. The default profile keeps the long-standing handover
-  behaviour (a worker of a previous run).
-- `claude.enabled`/`codex.enabled` decide whose settings files are synced;
-  `wsl.syncClaude`/`wsl.syncCodex` split the WSL halves of the layer; the idle probe counts only
-  the enabled apps, so a running Claude does not keep the Codex profile's chain alive (and vice
-  versa).
-- The ban stays shared and single: one set of identifiers, the same lists in both profiles.
-  Either profile may enable or disable it for the machine.
-
-## Guard ownership
-
-`HKLM\SOFTWARE\Policies\Claude`, the machine-wide Codex requirements file and the per-user
-WinINET switch are single-valued, so exactly one profile owns them:
-
-- `guard.managePolicy` (default true) - owns both machine-wide managed configurations, the
-  Claude HKLM policy and the Codex requirements file; false: the layer is read for display,
-  never judged, never voted in the card, and `policy on|off` (GUI, CLI, the elevated helper's
-  combined `all on|off`) skips it.
-- `guard.manageSystemProxy` (default true) - false: the WinINET switch is displayed as not
-  managed and `pnr guard sysproxy on|off` refuses.
-
-The owner is the profile the owner chooses for the machine-wide guards; the system proxy
-belongs to whichever profile the owner wants WinINET applications to use.
 
 ## Key Files
 
@@ -100,6 +18,66 @@ belongs to whichever profile the owner wants WinINET applications to use.
 - `src/PrivateNetRouting.App/App.xaml.cs` — one GUI per profile (mutex/events/AnyInstance)
 - `src/PrivateNetRouting.Cli/Program.cs` — the global option, the profile config everywhere
 - `src/PrivateNetRouting.Core/ProxyRuntime.cs` — the profile carried by the runtime
+
+## Behavior
+
+### Selection
+
+`--profile <name>` anywhere among the arguments of the GUI, `pnr` and the detached workers; without it,
+the default profile. Names are case-insensitive, because the file system is. `profile.name` in the
+config is for display only, the identity comes from the option.
+
+A named profile has to exist: a file created silently from the defaults would collide with the running
+profile's ports and logs. `pnr --profile <name> config init` creates it and reminds about its own port.
+
+### Identity
+
+Every OS-level name is derived from the profile: the single-instance mutex and events, the proxy stop
+event, the `--profile` in the command lines of the workers, the window title, the tray tooltip and the
+icon. The default profile keeps the names without a suffix, so an upgrade recognises what an earlier
+build left running.
+
+### Isolation
+
+What the second profile's config must have of its own:
+
+- `forwardProxy.listen`;
+- `logging.directory` — the chain lock and the watchdog spawn lock live next to the log, so a shared
+  directory makes the profiles wait for each other;
+- `forwardProxy.activityMarkerPath` — otherwise the traffic of one keeps the other's chain alive;
+- for a second *tailscale* profile also `stateDir`, `socket`, `socksListen` and `httpListen`.
+
+Who maintains which file is split by `claude.enabled`/`codex.enabled` on Windows and by
+`wsl.syncClaude`/`wsl.syncCodex` in the distros.
+
+### Guard ownership
+
+The Claude HKLM policy, the machine-wide Codex requirements file and the per-user WinINET switch have
+one value each, so one profile owns them: `guard.managePolicy` for the first two,
+`guard.manageSystemProxy` for the switch. For the others the layer is shown, not judged, has no vote
+in the card, and a change is refused. The ban is not owned: one set of identifiers and the same lists
+in both profiles, and either may toggle it for the machine.
+
+## Error Handling
+
+- A missing named profile, an unusable name or two different names are errors, never a silent fall-back
+  to the default — `ANamedProfileMustExistButTheDefaultOneMayAppear`,
+  `AMissingValueAndTwoDifferentNamesAreErrors`, `AnUnusableNameIsRefused`.
+- A busy port of a foreign listener fails a named profile's bring-up instead of routing through the
+  wrong chain — `NamedProfileForeignListenerFailsBringUpAndRollbackLeavesItAlone`. The default profile
+  keeps reusing a listener it finds: it may be a worker of its own previous run.
+
+## Invariants
+
+- No profile stops, signals or adopts another profile's proxy, worker or idle stopper —
+  `Stop_NamedProfileDoesNotSignalAnotherProfilesInProcessOwner`, `FindFiltersStoppersByProfile`.
+- A foreign listener is never reported as this profile's running proxy —
+  `NamedProfileForeignListenerIsNotReportedAsRunningInState`.
+- One application never keeps the other profile's chain alive —
+  `OnlyTheEnabledAppsProcessesKeepTheChain`.
+- The elevated helper, the reload and every settings write use the path of the profile that asked.
+- The desktop applications themselves are machine-wide: a manual stop from any profile stops the app for
+  all.
 
 ## Related Specs
 

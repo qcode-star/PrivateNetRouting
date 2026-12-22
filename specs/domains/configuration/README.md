@@ -21,96 +21,51 @@ UI language resolution and the named profiles (`--profile <name>`, see
 
 ## Core Types
 
-```csharp
-public sealed class AppConfig {
-    public List<string> BypassDomains;       // zones (bare/dot/wildcard normalize alike) -> two spellings everywhere, and the proxy's direct route
-    public List<string> DirectTlds;          // *.tld never leaves the chain exit
-    public int RestartGraceSeconds = 15, CloseWaitSeconds = 25, KillSettleSeconds = 3;
-    public string PowerShellPath;            // %WINDIR%…powershell.exe
-    public UiConfig Ui; public LoggingConfig Logging;
-    public ClaudeConfig Claude; public CodexConfig Codex;
-    public ForwardProxyConfig ForwardProxy; public ChainConfig Chain;
-    public WslConfig Wsl; public WatchdogConfig Watchdog;
-    public BrowserConfig Browser; public GuardConfig Guard;
-    public ProfileConfig Profile;            // profile.name — display only
-    // computed unions: BanHosts, BanTrees, FirewallSubnets (Claude ∪ Codex)
-}
-
-public static class AppProfile {
-    // --profile <name> anywhere in the arguments; no option — the default config
-    public static string? ParseName(IReadOnlyList<string> args);
-    public static IReadOnlyList<string> WithoutOption(IReadOnlyList<string> args);
-    public static ProfileContext Resolve(string? name);   // identity + profiles\<name>.json
-    public static void EnsureConfigured(ProfileContext profile);
-}
-
-public static class AppProxyEndpoint {
-    // The "applications proxy" address for every consumer (launchers, guard sync,
-    // updater, health checks, browser profile).
-    public static bool IsSkipped(AppConfig c);   // http mode, or socks5 + proxy off
-    public static string Url(AppConfig c);       // scheme://host:port
-}
-```
+- `AppProxyEndpoint` — *the* address the applications point at: the local forward proxy, or the
+  external upstream itself in the skipped shapes. Every consumer takes it from here.
+- `AppConfig.BanHosts` / `BanTrees` / `FirewallSubnets` — computed unions of the Claude and Codex
+  lists; the ban is one for both.
+- `ProfileContext` — which config file, and the identity derived from it.
 
 ## Flow
 
 ```
-profile = AppProfile.Resolve(AppProfile.ParseName(args))       (--profile <name>; default otherwise)
-LoadOrCreate (profile.ConfigPath; created from code defaults only for the default profile,
-               saved unexpanded) -> validate an existing file -> env-var expansion (path keys
-               only; a freshly created default is not validated)
--> ProxyRuntime.FromConfig(config, profile: profile)   (composition captures a listed subset)
--> reads at runtime; UI writes via AppConfigStore.Update(mutate, profile.ConfigPath) (see store.md)
+--profile -> config path -> load (the default profile is created when missing) -> validate
+          -> expand %VAR% in path keys -> ProxyRuntime.FromConfig
 ```
-
-`AppProxyEndpoint`: the local forward proxy's `listen` address in the default shapes; the
-external upstream itself in the skipped shapes (`chain.socks5.upstream` for socks5+off,
-`chain.http.upstream` for http). Every consumer takes its address from here.
 
 ## Invariants
 
-- Nothing environment-specific is hardcoded: addresses, ports, paths, distro names, bypass
-  lists and timeouts all live in the user config (rule #3). The repository ships placeholders
-  only (`config/appsettings.example.json`), apart from the documented public vendor constants
-  allowed by the [security model](../../architecture/security-model.md).
-- The first-run config file keeps `%VAR%` unexpanded (no user name leaks into the file); the
-  in-memory copy is expanded.
-- Endpoints are `IP:port` literals (IPv6 in brackets, `[address]:port`) — a host name is
-  rejected by the validator. A listen address (`forwardProxy.listen`,
-  `chain.tailscale.socksListen`/`httpListen`) may not be the unspecified one (`0.0.0.0`,
-  `[::]`): the proxies take no credentials.
-- In the socks5 mode `chain.socks5.user`/`password` are both empty or both set, each at most
-  255 UTF-8 bytes.
-- An unknown enum string falls back to the documented default (`ChainMode` -> tailscale,
-  elevation -> auto, log level -> info, egress -> forward-proxy).
-- The validator names the offending key in its message and refuses null sections, bad
-  endpoints (of the active mode only), non-inert tailscale paths, non-positive timings, and
-  overlong waits: the waits and intervals listed in the template's timing keys
-  (`forwardProxy.dohTimeoutSeconds`, worker start/stop waits, `handoverLockWaitSeconds`,
-  `activityTouchIntervalSeconds`, `retryDelaySeconds`, the tailscale waits in the tailscale mode
-  only) must be 1..86400 s, the remaining timeouts and periods (`watchdog.checkSeconds`,
-  `healthWaitSeconds`, the DoH refresh/probe/cooldown, the proxy and download timeouts)
-  1..2073600 s, `journalMaxEvents` 1..100000; values the consumer clamps and zeros
-  with meaning (close/settle waits, chunk retries) stay allowed. The tailscale path checks expand
-  with the same environment map the loader uses (an unknown `%VAR%` is a validation error).
-- A named profile is a config file that must exist: only the default profile is created on
-  first launch. `profile.name` is display only — the identity comes from `--profile`.
+- Nothing environment-specific is hardcoded (rule #3). The repository ships placeholders only, apart
+  from the documented public vendor constants the
+  [security model](../../architecture/security-model.md) allows —
+  `RepositoryTemplateParsesIntoTheExpectedDefaults`.
+- The first-run file keeps `%VAR%` unexpanded, so no user name leaks into it —
+  `FirstRunFileKeepsEnvironmentVariablesUnexpanded`.
+- Endpoints are `IP:port` literals and are never resolved; a host name is a config error —
+  `ValidationNamesTheKeyOfAHostNameWherePortAndIpAreParsed`.
+- A listen address is never the unspecified one (`0.0.0.0`, `[::]`): the proxies ask for no
+  credentials.
+- Only the endpoints and paths of the mode in use are checked —
+  `ValidationChecksOnlyTheEndpointsOfTheModeInUse`; an unused section may stay blank.
+- A validation error names the key. Waits have an upper bound too, because an overlong value would
+  overflow the timers — `ValidationRejectsPeriodsBeyondTheTimerRange`.
+- An unknown enum value falls back to its documented default instead of failing the start.
+- A value that ends in a command line is refused when it could break out of it —
+  `ValidationRejectsAChainSocketThatWouldChangeTheCommandLine`,
+  `ValidationRejectsChainPathsThatAreRelativeOrCarryCmdMetacharacters`.
 
 ## Configuration
 
-The authoritative schema with comments is `config/appsettings.example.json`; the full key
-inventory with defaults is documented per module:
-[forward proxy](../forward-proxy/README.md), [chain](../chain/README.md),
-[guard](../guard/README.md), [watchdog](../watchdog/README.md),
-[updater](../updater/README.md), [browser](../browser/README.md),
-[logging](../logging.md), plus top-level keys above.
+The authoritative schema, with defaults and comments, is `config/appsettings.example.json`; the specs
+of the modules name only what is easy to get wrong.
 
 ## Extension Points
 
 - A new setting: add it to `AppConfig` with a coded default, to
   `config/appsettings.example.json` with a comment, and only then read it (rule #3). If the
-  composition captures it at build time, add it to the restart-note list in
-  [store.md](store.md).
+  composition captures it at build time, add it to `AppConfigStore.CapturedAtComposition`, or a
+  reload will claim to have applied it ([store.md](store.md)).
 - A new mode value: extend the enum **and** its parser's fallback, and teach
   `AppProxyEndpoint`, the chain rail and the validator about it.
 

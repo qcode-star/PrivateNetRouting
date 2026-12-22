@@ -17,116 +17,65 @@ on trust from the user-writable environment is validated and pinned.
 
 ## Core Types
 
-```csharp
-public interface IElevatedCommandRunner {
-    Task<ElevatedResult> RunAsync(string command, CancellationToken ct);
-}
-public sealed record ElevatedResult(bool Ok, string Detail);
-
-public static class ElevatedHelperArguments {
-    // <command-marker> --result-file "<path>" [--config "<path>"] [--env "NAME=value"]…
-    public static string Build(string command, string resultFile, string? configPath,
-                               IReadOnlyDictionary<string, string>? profileEnvironment);
-    public static bool IsHelperCommand(string? arg);   // --elevated-* markers
-}
-```
+`ElevatedResult(Ok, Detail)` — the only thing that comes back; a declined UAC is a normal negative
+result.
 
 ## Flow
 
 ```
-parent (unelevated)                     elevated copy of the same exe
-  |  build command line (--result-file, --config, --env)     |
-  |-- Process.Start(Verb="runas") -------------------------->|
-  |                                  validate: result file shape, config path, stateDir
-  |                                  pin system binaries/paths
-  |                                  execute the command body (chain / guard)
-  |                                  write result file (ok <detail> | fail <message>), atomic
-  |<-- poll result file every 500 ms (uacWaitSeconds bound) --|
-  cancel while waiting -> drop "<result>.cancel" marker -> helper aborts/kills what it started
+parent                                             elevated copy of the same exe
+  | command marker, --result-file, --config, --env    |
+  |-- runas ----------------------------------------->| validate -> pin -> run one command
+  |<-- polls the result file, bounded ----------------| write the result atomically
+  | gives up or is cancelled -> drops a .cancel file ->| aborts, undoes what it started
 ```
 
 ## Behavior
 
-**Invocation** (`ElevatedRunner.RunAsync`): both paths hand their blocking work off the caller's
-thread. Already elevated (or bypassed) -> run in-process on the thread pool (no UAC); else
-result-path preparation and self-exe `Process.Start` with `UseShellExecute=true,
-Verb="runas"`, hidden window, run off the caller's thread. A declined UAC (`Win32Exception`)
-becomes `ElevatedResult(false, "UAC declined: …")`.
+**Whose environment**: a UAC prompt may be answered by another account. The parent passes the asking
+user's folders as `--env`, and config paths are expanded from that map only. `--config` names the
+profile that asked.
 
-**Command line**: `<command-marker> --result-file "<path>" [--config "<path>"] [--env
-"NAME=value"]…`. `--env` carries the asking user's profile variables (`APPDATA`,
-`LOCALAPPDATA`, `USERPROFILE`, `TEMP`, `TMP`) and the standard Windows location variables
-(`WINDIR`, `SystemRoot`, `ProgramFiles`, `ProgramFiles(x86)`, `ProgramData`) — validated:
-absolute, no double quote, `%` or line break, no trailing backslash, exact names; anything else is
-dropped/refused. The helper expands config paths from that map only, so paths resolve as the
-asking user, not as the administrator; a `%VAR%` outside the map is a validation error (never a
-fallback to the process environment). `--config` is the running profile's config path (the
-default profile's `appsettings.json` or `profiles\<name>.json`), so the elevated action —
-including a stop requested from a cancelled start — applies exactly the profile that asked
-([Profiles](../domains/configuration/profiles.md)).
+**What the user's files may not decide**: the config and the environment are writable without rights, so
+the helper takes system locations (the tailscale install, hosts, PowerShell, the Codex requirements
+file, its own log and the result directory) from constants and warns when the config says otherwise.
 
-**Result file**: under the pinned `%ProgramData%\PrivateNetRouting\elevated` directory, name
-shape `<command>=<8-hex-nonce>.result`; content `ok <detail>` / `fail <message>`, written
-atomically (temp + rename). The parent polls every 500 ms up to `uacWaitSeconds` and reads
-once more at the deadline; with no result it drops the `.cancel` marker (a UAC prompt confirmed
-late starts nothing) and reports the start as not confirmed. The `.cancel` suffix marker aborts
-or kills an in-flight helper; results older than a day are
-swept.
+**What it refuses**: a result file outside the pinned directory or name shape, a config that is not an
+absolute local `.json`, a state directory it would create at an unsafe path, and a reparse point in
+place of anything it writes: a junction planted there would redirect an administrator's write.
 
-**What the helper refuses**: a result file outside the pinned shape, a non-absolute/non-`.json`
-config path, a stateDir that is not an absolute inert local path ("refusing to create it as
-administrator"). It also refuses to write through a reparse point: a junction or symlink in
-place of the pinned directory or its parent, the result file or the helper log. The chain helper
-pins the system Tailscale install for the daemon start
-(differing `tailscaledPath`/`cliPath` values are warned and ignored); the guard helper
-pins the system hosts file, PowerShell and Codex requirements file (`PinSystemLocations`).
+**Late answers**: when the parent stops waiting it leaves a cancel marker, so a UAC prompt confirmed
+later starts nothing. A daemon caught in the middle of its start is taken down again.
 
-**Command bodies**:
-- `--elevated-start-daemon` — cancel-marker check, binary pinning, dev flag from the pinned
-  binary's version, daemon start, listener wait (`daemonWaitSeconds`); the marker is checked
-  before the listener probe on every iteration and again before reporting success. A mid-start
-  cancel kills our sidecar processes of that profile (the shared `KillOurProcesses`) and waits
-  up to 3 s until they are gone; a survivor fails the start.
-- `--elevated-stop-chain` — optional `tailscale down` via the pinned CLI (skipped with a
-  warning when absent), kill by statedir/socket, verify, "still there" -> failure.
-- `--elevated-guard-*` — hosts block apply/remove, NRPT rule, firewall group, DNS cache flush
-  (tolerant), HKLM policy apply/remove, and after a ban-on: warn-only DNS probes of each
-  configured probe name.
+**Already elevated**: the command runs in-process, without a second prompt.
 
 ## Error Handling
 
-- Every command writes exactly one result file; failures are `fail <message>` content, not
-  silent exits.
-- A refusal is an immediate non-zero exit with the reason in the result file.
-- `BanPartiallyRemovedException` (guard ban-off): every layer is attempted, then the
-  aggregated failure is raised.
-- Cancellation while waiting surfaces as `OperationCanceledException` and drops the `.cancel`
-  marker so the helper aborts what it started. A helper aborted by the cancel marker reports a
-  failure result (`cancelled before the start`/`cancelled before the stop`, not `ok`); a start
-  cancelled mid-way stops the daemon it started and waits until it is gone.
+- Every command writes exactly one result, a refusal included —
+  `AHelperThatCannotLoadTheConfigReportsAFailureInsteadOfWritingNothing`.
+- An unfinished or held result file is "not yet", not an error — `AnUnfinishedResultIsNotAnAnswerYet`,
+  `AResultThatTheWriterStillHoldsIsNotAnError`; the file is read once more at the deadline —
+  `AResultWrittenInTheLastDelayIntervalIsStillReturned`.
+- A cancelled helper reports a failure, never success —
+  `AMidStartCancellationAfterTheListenerAppearsStopsItInsteadOfReportingSuccess`.
 
 ## Invariants
 
-- The privileged surface is exactly the commands above — nothing else runs elevated.
-- A user-writable config value never names a binary or path the elevated side executes;
-  system locations are pinned.
-- The result file is the only channel from helper to parent; it lives in the pinned directory
-  and matches the expected name shape.
-- An already elevated host runs the command in-process — no nested UAC.
-- Helper logs go to the pinned `chain-elevated.log` (chain commands) or `guard-elevated.log`
-  (guard commands) regardless of the user's logging config.
-- The helper only reads an existing config and never creates one; a missing file is a failure.
+- The privileged surface is exactly the marked commands (`--elevated-start-daemon`,
+  `--elevated-stop-chain`, `--elevated-guard-*`); the application itself is never restarted elevated.
+- No value writable by the user names a binary or a system path the elevated side uses —
+  `ChainBinariesArePinnedToTheStandardInstall`, `ElevatedHelperPinsPowerShellAndHostsToTheSystem`.
+- Nothing is written outside the pinned directory on the word of an argument —
+  `AWellNamedResultFileOutsideThePinnedDirectoryIsRefused`, `TheHelperLogIsPinnedToTheElevatedDirectory`.
+- Config paths resolve as the asking user, never as the administrator —
+  `TheHelperConfigIsExpandedWithTheAskingUsersVariables`.
+- The helper only reads a config and never creates one — `TheHelperConfigLoadNeverCreatesAMissingFile`.
+- Waiting for UAC never blocks the caller's thread — `RunAsPathDoesNotBlockTheCaller`.
 
 ## Configuration
 
-| Key | Default | Notes |
-|---|---|---|
-| `chain.tailscale.uacWaitSeconds` | 90 | how long the parent polls the result file |
-| `logging.directory` | — | ignored in the helper (its log is pinned) |
-| `powerShellPath` | system PowerShell | overridden to the system one in the guard helper |
-
-The pinned helper directory (`%ProgramData%\PrivateNetRouting\elevated`) and the result-file name
-shape are code constants (`ElevatedHelperTrust`), not config.
+`chain.tailscale.uacWaitSeconds` bounds the wait for the user. `logging.directory` and
+`powerShellPath` are ignored in the helper, its locations are constants of `ElevatedHelperTrust`.
 
 ## Extension Points
 
