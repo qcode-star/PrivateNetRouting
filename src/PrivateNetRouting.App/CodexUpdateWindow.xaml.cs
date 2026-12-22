@@ -41,12 +41,12 @@ public partial class CodexUpdateWindow : Window
     private readonly Stopwatch _watch = new();
 
     private CancellationTokenSource? _cts;
-    private IStoreInstallHandle? _installHandle;
     private CodexWslStatus? _wslBefore;
     private string? _beforeVersion;
     private bool _terminal;
     private bool _installRegistered;
     private bool _installQueued;
+    private bool _wslRunning;
     private DateTimeOffset _detailRefreshAt;
 
     public CodexUpdateWindow(ProxyRuntime runtime)
@@ -210,6 +210,9 @@ public partial class CodexUpdateWindow : Window
                 new Progress<UpdateProgress>(OnUpdateProgress),
                 ct,
                 OnInstallHandle);
+            // the Store item is settled: its close refusal does not reach into the WSL step
+            _installQueued = false;
+            BtnClose.IsEnabled = true;
             // the poll walk lights Download itself; make sure both are settled
             SetStep(1, ChainStepStatus.Done);
             if (!update.VersionChanged)
@@ -263,7 +266,6 @@ public partial class CodexUpdateWindow : Window
                 return;
             }
 
-            _installHandle = handle;
             _installQueued = true;
             BtnClose.IsEnabled = false;
         });
@@ -345,6 +347,7 @@ public partial class CodexUpdateWindow : Window
     /// </summary>
     private async Task OfferWslUpdateAsync(CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested(); // the window may have been closed meanwhile
         var status = _wslBefore;
         if (status is null || !status.NeedsUpdate || status.WindowsVersion is null)
         {
@@ -369,6 +372,7 @@ public partial class CodexUpdateWindow : Window
 
         try
         {
+            _wslRunning = true;
             SetProgressUnknown();
             SetDetailKey("CodexUpdate.Wsl.RunningFmt", status.WindowsVersion);
             var result = await _runtime.CodexWsl.UpdateAsync(
@@ -387,6 +391,10 @@ public partial class CodexUpdateWindow : Window
         {
             _runtime.CodexWsl.Log.Warn($"the WSL runtime update failed: {ex.Message}");
             SetHintKey("CodexUpdate.Wsl.FailedFmt", ex.Message);
+        }
+        finally
+        {
+            _wslRunning = false;
         }
     }
 
@@ -458,7 +466,6 @@ public partial class CodexUpdateWindow : Window
     {
         _terminal = true;
         _clock.Stop();
-        _installHandle = null;
         _installQueued = false;
         if (success && progressFull)
         {
@@ -500,7 +507,7 @@ public partial class CodexUpdateWindow : Window
 
     private void OnStop(object sender, RoutedEventArgs e)
     {
-        _installHandle?.Cancel();
+        // the updater cancels the Store item itself (bounded, off the UI thread)
         _cts?.Cancel();
     }
 
@@ -577,7 +584,7 @@ public partial class CodexUpdateWindow : Window
                 return;
             }
 
-            if (_states[1] == ChainStepStatus.Active)
+            if (_states[1] == ChainStepStatus.Active || _wslRunning)
             {
                 var answer = MessageBox.Show(
                     this,

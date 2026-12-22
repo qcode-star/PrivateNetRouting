@@ -38,7 +38,8 @@ no-address path (manual URL panel + one offer to raise the chain).
 stale runtime is offered (Yes/No, the versions named; the chain is raised by the core if the
 proxy is down), the download drives the same bar and the detail line while the Store rail
 stays as it is, and a success clears the WSL half of the badge. A refusal or a failure is a
-hint — the Store result stays.
+hint — the Store result stays. The close refusal of the Store item ends with the Store pass:
+during the WSL update "Close" is enabled and closing asks for confirmation.
 
 **Chain bring-up from a window** (the Claude run, the Codex WSL update, "Launch Claude"/"Launch
 Codex"): a daemon start that needs UAC and a node login show their hint, and the login page
