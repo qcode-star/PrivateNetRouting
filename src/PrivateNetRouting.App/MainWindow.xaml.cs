@@ -936,45 +936,52 @@ public partial class MainWindow : Window
             if (disable)
             {
                 var off = await _runtime.Guard.AllAsync(enable: false, CancellationToken.None);
-                _viewModel.SetCheckResult("Main.Guard.All.DisabledFmt", LiveWord(off.Live.DnsBlocked), LiveWord(off.Live.DirectBlocked));
+                _viewModel.SetCheckResult(
+                    "Main.Guard.All.DisabledFmt", LiveWordArgument(off.Live.DnsBlocked), LiveWordArgument(off.Live.DirectBlocked));
                 return;
             }
 
             // best-effort: every step runs, and the line always carries the live ban verdict
             var all = await _runtime.Guard.EnableAllAsync(CancellationToken.None);
-            var dns = LiveWord(all.Live.DnsBlocked);
-            var direct = LiveWord(all.Live.DirectBlocked);
-            var wslFailures = all.WslError is not null
-                ? [all.WslError]
-                : all.Wsl?.Distros.Where(d => d.Failed).Select(LocalizeDistroFailure).ToList() ?? [];
+            var dns = LiveWordArgument(all.Live.DnsBlocked);
+            var direct = LiveWordArgument(all.Live.DirectBlocked);
+            var failedDistros = all.Wsl?.Distros.Where(d => d.Failed).ToList() ?? [];
+            var wslFailed = all.WslError is not null || failedDistros.Count > 0;
+            Func<string> wslFailures = () => all.WslError ?? string.Join("; ", failedDistros.Select(LocalizeDistroFailure));
             if (all.ElevatedError is not null || all.SettingsErrors.Count > 0)
             {
-                var failures = new List<string>();
-                if (all.ElevatedError is not null)
+                Func<string> failures = () =>
                 {
-                    failures.Add(Loc.F("Main.Guard.All.Part.BanPolicyFmt", all.ElevatedError));
-                }
+                    var parts = new List<string>();
+                    if (all.ElevatedError is not null)
+                    {
+                        parts.Add(Loc.F("Main.Guard.All.Part.BanPolicyFmt", all.ElevatedError));
+                    }
 
-                if (all.SettingsErrors.Count > 0)
-                {
-                    failures.Add(Loc.F("Main.Guard.All.Part.SettingsFmt", string.Join("; ", all.SettingsErrors)));
-                }
+                    if (all.SettingsErrors.Count > 0)
+                    {
+                        parts.Add(Loc.F("Main.Guard.All.Part.SettingsFmt", string.Join("; ", all.SettingsErrors)));
+                    }
 
-                if (wslFailures.Count > 0)
-                {
-                    failures.Add(Loc.F("Main.Guard.All.Part.WslFmt", string.Join("; ", wslFailures)));
-                }
+                    if (wslFailed)
+                    {
+                        parts.Add(Loc.F("Main.Guard.All.Part.WslFmt", wslFailures()));
+                    }
 
-                _viewModel.SetCheckResult("Main.Guard.All.EnabledFailedFmt", dns, direct, string.Join(" | ", failures));
+                    return string.Join(" | ", parts);
+                };
+
+                _viewModel.SetCheckResult("Main.Guard.All.EnabledFailedFmt", dns, direct, failures);
             }
-            else if (wslFailures.Count > 0)
+            else if (wslFailed)
             {
                 // a distro that failed its sync is not "synced": the result line names it
-                _viewModel.SetCheckResult("Main.Guard.All.EnabledWslFailedFmt", dns, direct, string.Join("; ", wslFailures));
+                _viewModel.SetCheckResult("Main.Guard.All.EnabledWslFailedFmt", dns, direct, wslFailures);
             }
             else if (all.Wsl is { LayerDisabled: true } wsl)
             {
-                _viewModel.SetCheckResult("Main.Guard.All.EnabledNoWslFmt", dns, direct, LocalizeWslReason(wsl.Reason ?? ""));
+                Func<string> reason = () => LocalizeWslReason(wsl.Reason ?? "");
+                _viewModel.SetCheckResult("Main.Guard.All.EnabledNoWslFmt", dns, direct, reason);
             }
             else
             {
@@ -1065,6 +1072,11 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>A localized word as a result-line argument: looked up again on a language change.</summary>
+    private static Func<string> Word(string key) => () => Loc.S(key);
+
+    private static Func<string> LiveWordArgument(bool? blocked) => () => LiveWord(blocked);
+
     /// <summary>A live ban verdict as a word: blocked / OPEN / not checked (no verdict).</summary>
     private static string LiveWord(bool? blocked) => Loc.S(blocked switch
     {
@@ -1079,8 +1091,8 @@ public partial class MainWindow : Window
         var result = await _runtime.Guard.BanAsync(enable: true, CancellationToken.None);
         _viewModel.SetCheckResult(
             "Main.Guard.Ban.LiveFmt",
-            LiveWord(result.Live.DnsBlocked),
-            LiveWord(result.Live.DirectBlocked));
+            LiveWordArgument(result.Live.DnsBlocked),
+            LiveWordArgument(result.Live.DirectBlocked));
     });
 
     private async void OnGuardBanOff(object sender, RoutedEventArgs e) => await RunGuardAsync(async () =>
@@ -1088,8 +1100,8 @@ public partial class MainWindow : Window
         var result = await _runtime.Guard.BanAsync(enable: false, CancellationToken.None);
         _viewModel.SetCheckResult(
             "Main.Guard.Ban.LiveFmt",
-            LiveWord(result.Live.DnsBlocked),
-            LiveWord(result.Live.DirectBlocked));
+            LiveWordArgument(result.Live.DnsBlocked),
+            LiveWordArgument(result.Live.DirectBlocked));
     });
 
     private async void OnGuardPolicyOn(object sender, RoutedEventArgs e) => await RunGuardAsync(async () =>
@@ -1125,7 +1137,7 @@ public partial class MainWindow : Window
         var backups = new[] { result.BackupPath, result.CodexBackupPath }
             .Where(path => path is not null)
             .ToList();
-        var backupText = backups.Count == 0 ? Loc.S("Main.Guard.Backup.None") : string.Join("; ", backups);
+        object backupText = backups.Count == 0 ? Word("Main.Guard.Backup.None") : string.Join("; ", backups);
         if (result.Written || result.CodexWritten)
         {
             _viewModel.SetCheckResult("Main.Guard.Settings.DoneFmt", result.ProxyUrl, backupText);
@@ -1142,7 +1154,8 @@ public partial class MainWindow : Window
         var result = await _runtime.Guard.SyncWslAsync(CancellationToken.None);
         if (result.LayerDisabled)
         {
-            _viewModel.SetCheckResult("Main.Guard.Wsl.SkippedFmt", LocalizeWslReason(result.Reason ?? ""));
+            Func<string> reason = () => LocalizeWslReason(result.Reason ?? "");
+            _viewModel.SetCheckResult("Main.Guard.Wsl.SkippedFmt", reason);
             return;
         }
 
@@ -1155,7 +1168,7 @@ public partial class MainWindow : Window
                 || d.BootRunnerWritten || d.UserCommandWritten || d.WslConfWritten
                 ? Loc.F("Main.Guard.Wsl.DistroDoneFmt", d.Distro, d.ProxyUrl ?? "", LocalizeCodexWritten(d.ProxyEnvWritten, d.CodexConfigWritten))
                 : Loc.F("Main.Guard.Wsl.DistroUnchangedFmt", d.Distro, d.ProxyUrl ?? "", LocalizeCodexWritten(d.ProxyEnvWritten, d.CodexConfigWritten)));
-        _viewModel.SetCheckText(string.Join("; ", lines));
+        _viewModel.SetCheckText(() => string.Join("; ", lines)); // deferred: localized on every read
     });
 
     /// <summary>A distro whose sync failed: its name and the error (the core's "sync failed:" prefix is the word of the line).</summary>
@@ -1675,7 +1688,7 @@ public partial class MainWindow : Window
         var appNameKey = target == AppStopTarget.Claude ? "App.Name.Claude" : "App.Name.Codex";
         _stopBusy = true;
         _viewModel.SetStopBusy(true);
-        _viewModel.SetCheckResult("Main.Stop.BusyFmt", Loc.S(appNameKey));
+        _viewModel.SetCheckResult("Main.Stop.BusyFmt", Word(appNameKey));
         try
         {
             // WMI scans, window messages and process handles must not run on the UI thread; a
@@ -1697,7 +1710,7 @@ public partial class MainWindow : Window
     /// <summary>The result line of a manual stop: nothing / done / not everything stopped.</summary>
     private void ReportAppStop(AppStopResult result, string appNameKey)
     {
-        var wsl = result.Wsl switch
+        Func<string> wsl = () => result.Wsl switch
         {
             null => Loc.S("Main.Stop.Wsl.NoDistros"),
             { State: WslHostState.Stopped } => Loc.S("Main.Stop.Wsl.Stopped"),
@@ -1707,25 +1720,25 @@ public partial class MainWindow : Window
         };
         if (result.Windows.ScanFailed)
         {
-            _viewModel.SetCheckResult("Main.Stop.ScanFailedFmt", Loc.S(appNameKey), wsl);
+            _viewModel.SetCheckResult("Main.Stop.ScanFailedFmt", Word(appNameKey), wsl);
         }
         else if (result.SomethingSurvived)
         {
             _viewModel.SetCheckResult(
-                "Main.Stop.PartialFmt", Loc.S(appNameKey), result.Windows.Survived.Count, wsl);
+                "Main.Stop.PartialFmt", Word(appNameKey), result.Windows.Survived.Count, wsl);
         }
         else if (result.AnythingStopped)
         {
             _viewModel.SetCheckResult(
-                "Main.Stop.DoneFmt", Loc.S(appNameKey), result.Windows.Closed, wsl);
+                "Main.Stop.DoneFmt", Word(appNameKey), result.Windows.Closed, wsl);
         }
         else if (result.Wsl is { State: WslHostState.Failed })
         {
-            _viewModel.SetCheckResult("Main.Stop.WindowsNothingFmt", Loc.S(appNameKey), wsl);
+            _viewModel.SetCheckResult("Main.Stop.WindowsNothingFmt", Word(appNameKey), wsl);
         }
         else
         {
-            _viewModel.SetCheckResult("Main.Stop.NothingFmt", Loc.S(appNameKey));
+            _viewModel.SetCheckResult("Main.Stop.NothingFmt", Word(appNameKey));
         }
     }
 
@@ -2533,7 +2546,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private string? _chainStateError;
     private string? _checkResultKey;
     private object?[] _checkResultArgs = [];
-    private string? _checkResultLiteral;
+    private Func<string>? _checkResultComposed;
     private string _endpoints = "—";
     private string _activeConnections = "0";
     private string _totalConnections = "0";
@@ -2544,6 +2557,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private Brush _upstreamBrush = Theme.TextMuted;
     private string _configPath = "";
     private bool _idleStopRunning;
+    private bool _idleStopUnknown;
     private bool _idleStopBusy;
     private string _idleStopState = "…";
     private Brush _idleStopBrush = Theme.TextMuted;
@@ -2649,17 +2663,22 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     /// </summary>
     public bool CanIdleStop => !_idleStopBusy;
 
-    /// <summary>Formatted from key+args on every read — survives a language change.</summary>
-    public string CheckResult => _checkResultKey is null ? _checkResultLiteral ?? "" : Loc.F(_checkResultKey, _checkResultArgs);
+    /// <summary>
+    /// Formatted from key+args on every read — survives a language change. An argument that is a
+    /// localized word itself comes as a <c>Func&lt;string&gt;</c> and is resolved here as well.
+    /// </summary>
+    public string CheckResult => _checkResultKey is null
+        ? _checkResultComposed?.Invoke() ?? ""
+        : Loc.F(_checkResultKey, _checkResultArgs.Select(a => a is Func<string> word ? word() : a).ToArray());
 
     /// <summary>An error line is marked as one; every other result stays quiet.</summary>
     public Brush CheckResultBrush => _checkResultKey == "Main.ErrorFmt" ? Theme.Bad : Theme.TextSecondary;
 
-    /// <summary>Ready-made text without localization (composite results of guard operations).</summary>
-    public void SetCheckText(string text)
+    /// <summary>A line with no key of its own (composite results of guard operations), composed on every read.</summary>
+    public void SetCheckText(Func<string> compose)
     {
         _checkResultKey = null;
-        _checkResultLiteral = text;
+        _checkResultComposed = compose;
         OnPropertyChanged(nameof(CheckResult));
         OnPropertyChanged(nameof(CheckResultBrush));
     }
@@ -3130,6 +3149,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public void UpdateIdleStop(bool running, bool enabled)
     {
         _idleStopRunning = running;
+        _idleStopUnknown = false;
         IdleStopState = running
             ? Loc.S("Main.IdleStop.Running")
             : enabled ? Loc.S("Main.IdleStop.Armed") : Loc.S("Main.IdleStop.Off");
@@ -3141,6 +3161,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>A failed liveness search: the state word goes unknown, the last belief stays.</summary>
     public void SetIdleStopUnknown()
     {
+        _idleStopUnknown = true;
         IdleStopState = Loc.S("Main.State.Unknown");
         IdleStopBrush = Theme.TextMuted;
     }
@@ -3172,7 +3193,15 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(CheckResult));
         OnPropertyChanged(nameof(UpdateBadgeToolTip));
         OnPropertyChanged(nameof(CodexUpdateBadgeToolTip));
-        UpdateIdleStop(_idleStopRunning, _runtime.Config.Watchdog.AutoStart);
+        if (_idleStopUnknown)
+        {
+            SetIdleStopUnknown();
+        }
+        else
+        {
+            UpdateIdleStop(_idleStopRunning, _runtime.Config.Watchdog.AutoStart);
+        }
+
         RestoreChainSummary();
     }
 
