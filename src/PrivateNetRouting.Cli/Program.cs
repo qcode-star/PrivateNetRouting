@@ -1,5 +1,6 @@
 using PrivateNetRouting.Core;
 using PrivateNetRouting.Core.Chain;
+using PrivateNetRouting.Core.Cli;
 using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.Guard;
 using PrivateNetRouting.Core.Net.Proxy;
@@ -138,18 +139,10 @@ internal static partial class Program
     /// </summary>
     private static async Task<int> RunProxyAsync(List<string> rest)
     {
-        var detached = false;
-        foreach (var argument in rest)
+        if (!CliOptions.TryParseProxy(rest, out var detached, out var error))
         {
-            switch (argument)
-            {
-                case "--detached":
-                    detached = true;
-                    break;
-                default:
-                    Console.Error.WriteLine($"unknown option: {argument} (--detached)");
-                    return 1;
-            }
+            Console.Error.WriteLine(error);
+            return 1;
         }
 
         var config = LoadConfig();

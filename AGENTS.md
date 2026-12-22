@@ -179,7 +179,8 @@ src/
                              # windowless worker/helper roles (HeadlessHost)
   PrivateNetRouting.Core/    # all logic (no UI): Configuration, Logging, Net/{Dns,Socks,Proxy},
                              # Chain, Launcher, Updater, Guard, Watchdog, Diagnostics, AppUpdate,
-                             # SystemOps, Runtime; ProxyRuntime composes everything from AppConfig
+                             # SystemOps, Runtime, Cli (option parsers); ProxyRuntime composes
+                             # everything from AppConfig
   PrivateNetRouting.Cli/     # the headless `pnr` console
 tests/
   PrivateNetRouting.Tests/   # xUnit against Core only (per-module test classes + Fakes/)

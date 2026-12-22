@@ -1,4 +1,5 @@
 using PrivateNetRouting.Core.Chain;
+using PrivateNetRouting.Core.Cli;
 using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.Diagnostics;
 using PrivateNetRouting.Core.SystemOps;
@@ -30,8 +31,9 @@ internal static partial class Program
 
                 break;
             case "show":
-                if (!TryParseShowLogArguments(args, out showName, out showTail))
+                if (!CliOptions.TryParseShowLog(args, out showName, out showTail, out var error))
                 {
+                    Console.Error.WriteLine(error);
                     return 1;
                 }
 
@@ -72,56 +74,6 @@ internal static partial class Program
         return action == "show"
             ? ShowLogTail(store, showName!, showTail)
             : RotateLogs(store, config, args);
-    }
-
-    /// <summary>Parses `pnr logs show [--tail N] &lt;name&gt;` (the option before or after the name).</summary>
-    private static bool TryParseShowLogArguments(List<string> rest, out string? name, out int tail)
-    {
-        name = null;
-        tail = 50;
-        for (var i = 0; i < rest.Count; i++)
-        {
-            var argument = rest[i];
-            if (argument == "--tail")
-            {
-                if (i + 1 >= rest.Count)
-                {
-                    Console.Error.WriteLine("option --tail requires a value (a positive number of lines)");
-                    return false;
-                }
-
-                var raw = rest[++i];
-                if (raw.Length == 0 || !raw.All(char.IsAsciiDigit) || !int.TryParse(raw, out tail) || tail <= 0)
-                {
-                    Console.Error.WriteLine($"option --tail expects a positive integer, got '{raw}'");
-                    return false;
-                }
-
-                continue;
-            }
-
-            if (argument.StartsWith("--", StringComparison.Ordinal))
-            {
-                Console.Error.WriteLine($"unknown option: {argument} (--tail N)");
-                return false;
-            }
-
-            if (name is not null)
-            {
-                Console.Error.WriteLine($"unexpected argument: {argument} (pnr logs show <name> [--tail N])");
-                return false;
-            }
-
-            name = argument;
-        }
-
-        if (name is null)
-        {
-            Console.Error.WriteLine("usage: pnr logs show <name> [--tail N]");
-            return false;
-        }
-
-        return true;
     }
 
     private static int ShowLogTail(LogStore store, string name, int tail)

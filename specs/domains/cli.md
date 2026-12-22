@@ -7,7 +7,9 @@ exit codes scripts can rely on, plus the hidden worker and elevated-helper bodie
 
 ## Key Files
 
-- `src/PrivateNetRouting.Cli/Program.cs` — `Main` dispatch, all verb handlers, exit codes, help text
+- `src/PrivateNetRouting.Cli/Program.cs` — `Main` dispatch, exit codes; the verbs in the `Program.*.cs`
+  partials (launch, update, guard, logs, help)
+- `src/PrivateNetRouting.Core/Cli/CliOptions.cs` — the option parsers, in Core so they are tested
 
 ## Core Types
 

@@ -1,5 +1,6 @@
 using PrivateNetRouting.Core;
 using PrivateNetRouting.Core.Chain;
+using PrivateNetRouting.Core.Cli;
 using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.SystemOps;
 using PrivateNetRouting.Core.Updater;
@@ -11,18 +12,10 @@ internal static partial class Program
 {
     private static async Task<int> RunCodexUpdateAsync(List<string> rest)
     {
-        var checkOnly = false;
-        foreach (var argument in rest)
+        if (!CliOptions.TryParseCodexUpdate(rest, out var checkOnly, out var error))
         {
-            switch (argument)
-            {
-                case "--check":
-                    checkOnly = true;
-                    break;
-                default:
-                    Console.Error.WriteLine($"unknown option: {argument} (--check)");
-                    return 1;
-            }
+            Console.Error.WriteLine(error);
+            return 1;
         }
 
         var config = LoadConfig();
@@ -150,30 +143,10 @@ internal static partial class Program
 
     private static async Task<int> RunCodexWslUpdateAsync(List<string> rest)
     {
-        string? onlyDistro = null;
-        for (var i = 0; i < rest.Count; i++)
+        if (!CliOptions.TryParseWslUpdate(rest, out var onlyDistro, out var error))
         {
-            switch (rest[i])
-            {
-                case "--distro":
-                    if (i + 1 >= rest.Count || rest[i + 1].StartsWith("-", StringComparison.Ordinal))
-                    {
-                        Console.Error.WriteLine("option --distro requires a value");
-                        return 1;
-                    }
-
-                    if (onlyDistro is not null)
-                    {
-                        Console.Error.WriteLine("option --distro specified more than once");
-                        return 1;
-                    }
-
-                    onlyDistro = rest[++i];
-                    break;
-                default:
-                    Console.Error.WriteLine($"unknown option: {rest[i]} (--distro <name>)");
-                    return 1;
-            }
+            Console.Error.WriteLine(error);
+            return 1;
         }
 
         var config = LoadConfig();
@@ -306,60 +279,13 @@ internal static partial class Program
     /// </summary>
     private static async Task<int> RunUpdateAsync(List<string> rest)
     {
-        var options = UpdateOptions.Default;
-        var checkOnly = false;
-        string? installFrom = null;
-        for (var i = 0; i < rest.Count; i++)
+        if (!CliOptions.TryParseUpdate(rest, out var parsed, out var error))
         {
-            switch (rest[i])
-            {
-                case "--check":
-                    checkOnly = true;
-                    break;
-                case "--download-only":
-                    options = options with { DownloadOnly = true };
-                    break;
-                case "--force":
-                    options = options with { Force = true };
-                    break;
-                case "--keep-file":
-                    options = options with { KeepFile = true };
-                    break;
-                case "--keep-running":
-                    options = options with { KeepRunning = true };
-                    break;
-                case "--url":
-                    if (i + 1 >= rest.Count || rest[i + 1].StartsWith("--", StringComparison.Ordinal))
-                    {
-                        Console.Error.WriteLine("--url requires a value");
-                        return 1;
-                    }
-
-                    options = options with { ManualUrl = rest[++i] };
-                    break;
-                case "--install-from":
-                    if (i + 1 >= rest.Count || rest[i + 1].StartsWith("--", StringComparison.Ordinal))
-                    {
-                        Console.Error.WriteLine("--install-from requires a value");
-                        return 1;
-                    }
-
-                    installFrom = rest[++i];
-                    break;
-                default:
-                    Console.Error.WriteLine($"unknown option: {rest[i]} (--check | --download-only | --force | --keep-file | --keep-running | --url <url> | --install-from <path>)");
-                    return 1;
-            }
-        }
-
-        // a flag the chosen mode would silently ignore is an error: --check is read-only and must
-        // never turn into an installation, --install-from installs a given file and never downloads
-        if (options.ConflictWith(checkOnly, installFrom is not null) is { } conflict)
-        {
-            Console.Error.WriteLine(conflict);
+            Console.Error.WriteLine(error);
             return 1;
         }
 
+        var (options, checkOnly, installFrom) = parsed;
         var config = LoadConfig();
         if (!config.Claude.Enabled)
         {

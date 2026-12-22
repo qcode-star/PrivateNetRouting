@@ -1,5 +1,6 @@
 using PrivateNetRouting.Core;
 using PrivateNetRouting.Core.Chain;
+using PrivateNetRouting.Core.Cli;
 using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.Guard;
 using PrivateNetRouting.Core.Launcher;
@@ -45,26 +46,13 @@ internal static partial class Program
 
     private static async Task<int> RunLaunchAsync(List<string> rest)
     {
-        var checkOnly = false;
-        var forceRestart = false;
-        foreach (var argument in rest)
+        if (!CliOptions.TryParseLaunch(rest, acceptNoSplash: true, out var parsed, out var error))
         {
-            switch (argument)
-            {
-                case "--check-only":
-                    checkOnly = true;
-                    break;
-                case "--no-splash":
-                    break; // the bring-up is drawn by the GUI window; accepted for shortcut compatibility
-                case "--restart":
-                    forceRestart = true;
-                    break;
-                default:
-                    Console.Error.WriteLine($"unknown option: {argument} (--check-only | --no-splash | --restart)");
-                    return 1;
-            }
+            Console.Error.WriteLine(error);
+            return 1;
         }
 
+        var (checkOnly, forceRestart) = parsed;
         var config = LoadConfig();
         if (!config.Claude.Enabled)
         {
@@ -130,42 +118,13 @@ internal static partial class Program
 
     private static async Task<int> RunBrowserAsync(List<string> rest)
     {
-        var options = BrowserLauncherOptions.Default;
-        string? url = null;
-        var assumeYes = false;
-        for (var i = 0; i < rest.Count; i++)
+        if (!CliOptions.TryParseBrowser(rest, out var parsed, out var error))
         {
-            switch (rest[i])
-            {
-                case "--check-only":
-                    options = options with { CheckOnly = true };
-                    break;
-                case "--private":
-                    options = options with { Private = true };
-                    break;
-                case "--yes":
-                    assumeYes = true;
-                    break;
-                case "--url":
-                    if (i + 1 >= rest.Count || rest[i + 1].StartsWith("--", StringComparison.Ordinal))
-                    {
-                        Console.Error.WriteLine("--url requires a value");
-                        return 1;
-                    }
-
-                    url = rest[++i];
-                    break;
-                default:
-                    Console.Error.WriteLine($"unknown option: {rest[i]} (--check-only | --private | --yes | --url <url>)");
-                    return 1;
-            }
+            Console.Error.WriteLine(error);
+            return 1;
         }
 
-        if (url is not null)
-        {
-            options = options with { Url = url };
-        }
-
+        var (options, assumeYes) = parsed;
         var config = LoadConfig();
         await using var runtime = ProxyRuntime.FromConfig(config, profile: _profile);
         if (!runtime.Browser.IsConfigured)
@@ -281,24 +240,13 @@ internal static partial class Program
 
     private static async Task<int> RunCodexLaunchAsync(List<string> rest)
     {
-        var checkOnly = false;
-        var forceRestart = false;
-        foreach (var argument in rest)
+        if (!CliOptions.TryParseLaunch(rest, acceptNoSplash: false, out var parsed, out var error))
         {
-            switch (argument)
-            {
-                case "--check-only":
-                    checkOnly = true;
-                    break;
-                case "--restart":
-                    forceRestart = true;
-                    break;
-                default:
-                    Console.Error.WriteLine($"unknown option: {argument} (--check-only | --restart)");
-                    return 1;
-            }
+            Console.Error.WriteLine(error);
+            return 1;
         }
 
+        var (checkOnly, forceRestart) = parsed;
         var config = LoadConfig();
         if (!config.Codex.Enabled)
         {
