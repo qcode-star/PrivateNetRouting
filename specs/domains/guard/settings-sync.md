@@ -12,6 +12,7 @@ surgical edits on Windows and (via the WSL layer) inside distros.
 - `src/PrivateNetRouting.Core/Guard/ClaudeSettingsGuard.cs` — `ClaudeSettingsGuard`, `ClaudeEnvValues`, backup machinery
 - `src/PrivateNetRouting.Core/Guard/BackupSlots.cs` — the numbered backup-slot contract shared by the C# writers and the WSL bash helpers
 - `src/PrivateNetRouting.Core/Guard/CodexSettingsGuard.cs` - the `[features]` flags, privacy switches, managed network-proxy block and managed requirements editor
+- `src/PrivateNetRouting.Core/Guard/TomlLineEditor.cs` - line-level TOML editing under that guard
 - `src/PrivateNetRouting.Core/Guard/CodexEnvFile.cs` - the `.env` merge (shared with the Codex launcher)
 - `src/PrivateNetRouting.Core/Guard/CodexRequirementsStore.cs` - the elevated machine-wide Codex requirements store
 
