@@ -182,7 +182,7 @@ src/
                              # SystemOps, Runtime; ProxyRuntime composes everything from AppConfig
   PrivateNetRouting.Cli/     # the headless `pnr` console
 tests/
-  PrivateNetRouting.Tests/   # xUnit against Core only (per-module test classes + Fakes.cs)
+  PrivateNetRouting.Tests/   # xUnit against Core only (per-module test classes + Fakes/)
 config/
   appsettings.example.json   # user config template with placeholders
 packaging/
@@ -194,7 +194,7 @@ specs/                       # the specification system — start at specs/INDEX
 ```
 
 Per-file roles live in the "Key Files" sections of the specs. The test project references
-`PrivateNetRouting.Core` only (fakes in `Fakes.cs` and beside the tests that need them), so the
+`PrivateNetRouting.Core` only (fakes in `Fakes/` and beside the tests that need them), so the
 WPF app and the CLI have no automated coverage: for changes in them, build and exercise the real
 window/command, and keep logic in Core so it stays testable.
 

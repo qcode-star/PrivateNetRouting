@@ -47,7 +47,7 @@ public static class ClaudeEnvValues
 
     /// <summary>
     /// NO_PROXY (curl style): base entries + each zone in two forms — "zone" and ".zone"
-    /// (subdomains). Zones come from launcher.bypassDomains.
+    /// (subdomains). Zones come from bypassDomains.
     /// </summary>
     public static string BuildNoProxy(IEnumerable<string> bypassDomains) =>
         string.Join(",", NoProxyParts(bypassDomains));

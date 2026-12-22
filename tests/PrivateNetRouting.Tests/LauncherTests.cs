@@ -304,6 +304,20 @@ public class LauncherTests : IDisposable
     }
 
     [Fact]
+    public void OneProcessWithOurProxyMakesTheRunningClaudeProxied()
+    {
+        // one instance holds one set of flags: a process with our address is the proof
+        const string foreign = " --proxy-server=http://192.0.2.1:8080";
+        var launcher = Create();
+
+        _processes.Processes = [DesktopProcess(42, foreign), DesktopProcess(43, " --proxy-server=http://127.0.0.1:18082")];
+        Assert.Equal(RunningAppState.Proxied, launcher.InspectRunning().State);
+
+        _processes.Processes = [DesktopProcess(42, foreign)];
+        Assert.Equal(RunningAppState.WithoutProxy, launcher.InspectRunning().State);
+    }
+
+    [Fact]
     public async Task ClaudeCodeCliIsNotMistakenForTheDesktopApp()
     {
         // the native Claude Code CLI is a claude.exe too: it must neither count as "already
