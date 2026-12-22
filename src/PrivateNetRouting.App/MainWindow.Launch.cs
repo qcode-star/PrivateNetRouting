@@ -1,26 +1,9 @@
-using System.ComponentModel;
-using System.Diagnostics;
-using System.Globalization;
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Windows;
-using System.Windows.Automation;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Documents;
-using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using PrivateNetRouting.App.Localization;
-using PrivateNetRouting.Core;
-using PrivateNetRouting.Core.AppUpdate;
 using PrivateNetRouting.Core.Chain;
-using PrivateNetRouting.Core.Configuration;
-using PrivateNetRouting.Core.Guard;
 using PrivateNetRouting.Core.Launcher;
-using PrivateNetRouting.Core.Net.Socks;
-using PrivateNetRouting.Core.SystemOps;
-using PrivateNetRouting.Core.Updater;
 using PrivateNetRouting.Core.Watchdog;
 
 namespace PrivateNetRouting.App;

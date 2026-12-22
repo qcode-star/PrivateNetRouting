@@ -7,7 +7,10 @@ launch action row and the stop row beneath it, the compact collapsed form, and t
 
 ## Key Files
 
-- `src/PrivateNetRouting.App/MainWindow.xaml` + `src/PrivateNetRouting.App/MainWindow.xaml.cs` — the card, status rows, launch row, guards card, `MainViewModel`
+- `src/PrivateNetRouting.App/MainWindow.xaml` + `src/PrivateNetRouting.App/MainWindow.Chain.cs` — the
+  card and its status rows; `src/PrivateNetRouting.App/MainWindow.Launch.cs` (launch row),
+  `src/PrivateNetRouting.App/MainWindow.Guards.cs` (guards card),
+  `src/PrivateNetRouting.App/MainViewModel.cs`
 - `src/PrivateNetRouting.App/ChainRail.cs` — the horizontal stage rail (markers on links, animations)
 - `src/PrivateNetRouting.App/StepRail.cs`, `src/PrivateNetRouting.App/FormattedRuns.cs` — update-window rails and padded mono runs
 - `src/PrivateNetRouting.App/LaunchPrompts.cs` — the shared restart-consent dialog

@@ -15,7 +15,13 @@ WPF starts. Profiles: [Profiles](../configuration/profiles.md).
 - `src/PrivateNetRouting.App/TrayIcon.cs` — the WinForms `NotifyIcon` menu and balloon
 - `src/PrivateNetRouting.App/AppIcons.cs` — the icon family (`Assets/*.ico`) for the windows, the
   tray and the profile's desktop shortcuts, picked by [the profile's icon variant](../configuration/profiles.md#identity)
-- `src/PrivateNetRouting.App/MainWindow.xaml` + `src/PrivateNetRouting.App/MainWindow.xaml.cs` — chain card, guards card, the launch actions with their stop buttons (detail: [Chain card](chain-card.md))
+- `src/PrivateNetRouting.App/MainWindow.xaml` + `src/PrivateNetRouting.App/MainWindow.xaml.cs` — the
+  window: chain card, guards card, the launch actions with their stop buttons. The partial files beside
+  it hold one area each: `src/PrivateNetRouting.App/MainWindow.Chain.cs` (detail: [Chain card](chain-card.md)),
+  `src/PrivateNetRouting.App/MainWindow.Guards.cs`, `src/PrivateNetRouting.App/MainWindow.Launch.cs`,
+  `src/PrivateNetRouting.App/MainWindow.Updates.cs`, `src/PrivateNetRouting.App/MainWindow.Shell.cs`
+  (tray, sizing, config reload)
+- `src/PrivateNetRouting.App/MainViewModel.cs` — the window's bound state
 - `src/PrivateNetRouting.App/DiagnosticsWindow.xaml`, `src/PrivateNetRouting.App/BrowserProfileWindow.xaml`, `src/PrivateNetRouting.App/AboutWindow.xaml` (+ code-behinds)
 - `src/PrivateNetRouting.App/Theme.cs`, `WindowTheme.cs`, `App.xaml` — the UI token dictionary
 
