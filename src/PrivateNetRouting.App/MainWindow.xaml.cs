@@ -510,6 +510,12 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>A chain snapshot was painted; the argument — the chain is fully up.</summary>
+    public event Action<bool>? ChainStateSeen;
+
+    /// <summary>Whether the Claude update window is open: it owns the version state while it is.</summary>
+    public bool IsClaudeUpdateOpen => _updateWindow is not null;
+
     private async Task RefreshChainAsync()
     {
         if (_chainBusy || _launchBusy)
@@ -533,6 +539,7 @@ public partial class MainWindow : Window
             _lastChainState = state;
             _viewModel.UpdateChain(state);
             RenderRail(state);
+            ChainStateSeen?.Invoke(state.IsFullyUp);
         }
         catch (Exception ex)
         {

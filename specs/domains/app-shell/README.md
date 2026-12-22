@@ -41,7 +41,8 @@ exit is refused only while an update window is installing. A manual app stop nei
 nor is cancelled by it. Without a tray icon there would be no way back to a hidden window, so then
 closing the window exits.
 
-**Startup checks** (Claude, Codex, the application itself) run once per start, are read-only, raise no
+**Startup checks** (Claude, Codex, the application itself) run once per start — the Claude one again
+when the chain is seen fully up, at most daily (`UpdateRecheckTests`) — are read-only, raise no
 chain and ask no UAC. The Claude check asks the update feed only over a live proxy; with the chain
 down it has the AppX journal alone and may see no offered version.
 

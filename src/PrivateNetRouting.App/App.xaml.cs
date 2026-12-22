@@ -453,7 +453,8 @@ public partial class App : Application
     /// <summary>
     /// Background Claude update check on startup (ui.checkUpdatesOnStart): read-only of
     /// versions, the update feed (only when the proxy is already alive) and the AppX journal —
-    /// without bringing up the chain and without UAC. If there
+    /// without bringing up the chain and without UAC. Repeated while the window reports the chain
+    /// fully up (<see cref="UpdateRecheck"/>). If there
     /// is something to install — a line in the main window and a tray balloon; a failure is
     /// written quietly to the updater log. Not run for an app turned off (claude.enabled=false).
     /// </summary>
@@ -467,7 +468,30 @@ public partial class App : Application
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(2));
-            var check = await _runtime.Updater.CheckAsync(UpdateOptions.Default, CancellationToken.None);
+            var recheck = new UpdateRecheck(TimeProvider.System);
+            // over a live proxy this check already asks the feed: it counts as today's
+            recheck.TryClaim(await _runtime.CheckHealthAsync(TimeSpan.FromSeconds(5), CancellationToken.None), blocked: false);
+            await CheckClaudeUpdateAsync(window, recheck);
+            window.ChainStateSeen += fullyUp =>
+            {
+                if (_runtime.Config.Ui.CheckUpdatesOnStart && _runtime.Config.Claude.Enabled
+                    && recheck.TryClaim(fullyUp, blocked: _exiting || window.IsClaudeUpdateOpen))
+                {
+                    _ = CheckClaudeUpdateAsync(window, recheck);
+                }
+            };
+        }
+        catch (Exception ex)
+        {
+            _runtime.Updater.Log.Warn($"startup update check failed: {ex.Message}");
+        }
+    }
+
+    private async Task CheckClaudeUpdateAsync(MainWindow window, UpdateRecheck recheck)
+    {
+        try
+        {
+            var check = await _runtime!.Updater.CheckAsync(UpdateOptions.Default, CancellationToken.None);
             // an update is announced only with a concrete offered version: with the chain down
             // the feed is unreachable and the journal may be silent — "no address known" is not
             // "an update exists", and claiming one contradicts the updater's own "up to date"
@@ -477,11 +501,14 @@ public partial class App : Application
             }
 
             var text = window.SetUpdateNotice(check.Installed.Version, check.OfferedVersion);
-            _tray?.ShowNotice(text);
+            if (recheck.TryAnnounce(check.OfferedVersion))
+            {
+                _tray?.ShowNotice(text);
+            }
         }
         catch (Exception ex)
         {
-            _runtime.Updater.Log.Warn($"startup update check failed: {ex.Message}");
+            _runtime!.Updater.Log.Warn($"background update check failed: {ex.Message}");
         }
     }
 
