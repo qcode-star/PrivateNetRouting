@@ -25,7 +25,9 @@ version is a different numbering); the distro side is
 `$HOME/<codex.wsl.runtimeRoot>/current/codex --version` for every configured distro from
 `wsl.distros` that is **running** (`wsl --list --running --quiet`). A stopped distro is reported
 as such and never started just for a check; a running distro without the runtime is a stale one
-(the install is the update). A probe failure carries its reason in the distro status. Each
+(the install is the update). A probe that exits non-zero, names no version or times out carries
+its reason in the distro status: such a distro is neither up to date nor stale, raises no badge
+and no offer, and the window and `pnr codex wsl status` show the reason. Each
 question to WSL (the listing, a runtime version) has 30 s: a hung distro fails its own probe, a
 hung listing fails the check, and a cancellation by the caller stays a cancellation.
 
@@ -51,7 +53,9 @@ download uses a unique
 temp file and writes the digest sidecar atomically.
 
 **Distro set**: every configured running distro (or the one named by `--distro`); a stopped
-distro is left alone and the run says so. Distros of different architectures are grouped by
+distro is left alone and the run says so. A distro whose version cannot be read is skipped (the
+run fails with the reason when nothing else is left to update) unless `--distro` names it, which
+reinstalls its runtime. Distros of different architectures are grouped by
 target, each target downloaded once.
 
 **Startup**: the background check (`ui.checkUpdatesOnStart`) runs `CheckAsync` read-only; a

@@ -369,8 +369,14 @@ public partial class CodexUpdateWindow : Window
     {
         ct.ThrowIfCancellationRequested(); // the window may have been closed meanwhile
         var status = _wslBefore;
-        if (status is null || !status.NeedsUpdate || status.WindowsVersion is null)
+        if (status is null || status.WindowsVersion is null)
         {
+            return;
+        }
+
+        if (!status.NeedsUpdate)
+        {
+            ShowUnreadableWsl(status.Unreadable);
             return;
         }
 
@@ -402,6 +408,7 @@ public partial class CodexUpdateWindow : Window
                 ct);
             _wslBefore = null;
             SetHintKey("CodexUpdate.Wsl.DoneFmt", result.WindowsVersion);
+            ShowUnreadableWsl(result.After.Where(d => d.Unreadable).ToList());
             WslUpdated?.Invoke();
         }
         catch (OperationCanceledException)
@@ -416,6 +423,17 @@ public partial class CodexUpdateWindow : Window
         finally
         {
             _wslRunning = false;
+        }
+    }
+
+    /// <summary>Names the distros whose runtime version could not be read, with the reason.</summary>
+    private void ShowUnreadableWsl(IReadOnlyList<CodexWslDistroStatus> unreadable)
+    {
+        if (unreadable.Count > 0)
+        {
+            SetHintKey(
+                "CodexUpdate.Wsl.UnreadableFmt",
+                string.Join("; ", unreadable.Select(d => $"{d.Distro}: {d.Detail}")));
         }
     }
 

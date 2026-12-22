@@ -1023,6 +1023,12 @@ internal static class Program
                 continue;
             }
 
+            if (distro.Unreadable)
+            {
+                Console.WriteLine($"  {distro.Distro}: version unreadable ({distro.Detail})");
+                continue;
+            }
+
             var version = distro.Version ?? "not provisioned";
             Console.WriteLine(distro.Matches(status.WindowsVersion)
                 ? $"  {distro.Distro}: {version} (up to date)"
@@ -1101,6 +1107,12 @@ internal static class Program
                 string.Equals(b.Distro, after.Distro, StringComparison.OrdinalIgnoreCase));
             if (before is null)
             {
+                continue;
+            }
+
+            if (after.Unreadable)
+            {
+                Console.WriteLine($"  {after.Distro}: version unreadable ({after.Detail})");
                 continue;
             }
 

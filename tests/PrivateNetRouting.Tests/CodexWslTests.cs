@@ -366,6 +366,87 @@ public class CodexWslTests : IDisposable
             () => updater.CheckAsync(cts.Token).WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
+    // --- a distro whose version cannot be read ---
+
+    [Fact]
+    public async Task AFailedVersionProbeIsReportedNotCountedAsStale()
+    {
+        var wsl = new FakeWsl { BrokenDistro = "debian-12" };
+        var updater = CreateProbingUpdater(CreateConfig(), wsl, TimeSpan.FromSeconds(30));
+
+        var status = await updater.CheckAsync(CancellationToken.None);
+
+        var broken = Assert.Single(status.Distros);
+        Assert.Null(broken.Version);
+        Assert.Contains("exit 1", broken.Detail);
+        Assert.Contains("cannot attach the disk", broken.Detail);
+        Assert.False(status.NeedsUpdate);
+        Assert.Empty(status.StaleRunning);
+        Assert.Equal(broken, Assert.Single(status.Unreadable));
+    }
+
+    [Fact]
+    public async Task AProbeThatPrintsNoVersionIsAFailedProbe()
+    {
+        var wsl = new FakeWsl { DistroVersion = "garbage" };
+        var updater = CreateProbingUpdater(CreateConfig(), wsl, TimeSpan.FromSeconds(30));
+
+        var status = await updater.CheckAsync(CancellationToken.None);
+
+        Assert.NotNull(Assert.Single(status.Distros).Detail);
+        Assert.False(status.NeedsUpdate);
+    }
+
+    [Fact]
+    public async Task UpdateDoesNotCallAnUnreadableDistroUpToDate()
+    {
+        var wsl = new FakeWsl { BrokenDistro = "debian-12" };
+        var updater = CreateUpdater(
+            new HttpClient(new ReleaseHandler([], "0.177.1", Target)), wsl, windowsVersion: "0.177.1");
+
+        var error = await Assert.ThrowsAsync<IOException>(
+            () => updater.UpdateAsync(null, chainProgress: null, CancellationToken.None));
+
+        Assert.Contains("cannot attach the disk", error.Message);
+        Assert.Empty(wsl.InstallScripts);
+    }
+
+    [Fact]
+    public async Task UpdateSkipsAnUnreadableDistroAndUpdatesTheOthers()
+    {
+        var config = CreateConfig();
+        config.Wsl.Distros.Add(new WslDistroConfig { Name = "other", User = "test" });
+        var wsl = new FakeWsl { Running = "debian-12\nother\n", BrokenDistro = "other" };
+        var http = new HttpClient(new ReleaseHandler(BuildPackage("0.177.1", Target), "0.177.1", Target));
+        var updater = new CodexWslUpdater(
+            config,
+            new FakeAppxSource { Installed = Package() },
+            new FakeWindowsCli("0.177.1"),
+            wsl,
+            http,
+            new FakeChain(),
+            _ => Task.FromResult(true),
+            _log);
+
+        var result = await updater.UpdateAsync(null, chainProgress: null, CancellationToken.None);
+
+        Assert.Single(wsl.InstallScripts);
+        Assert.NotNull(result.After.Single(d => d.Distro == "other").Detail);
+    }
+
+    [Fact]
+    public async Task UpdateOfANamedUnreadableDistroReinstallsIt()
+    {
+        // the reinstall is the repair of a runtime that no longer starts
+        var wsl = new FakeWsl { BrokenDistro = "debian-12", InstallRepairs = true };
+        var http = new HttpClient(new ReleaseHandler(BuildPackage("0.177.1", Target), "0.177.1", Target));
+        var updater = CreateUpdater(http, wsl, windowsVersion: "0.177.1");
+
+        await updater.UpdateAsync(null, chainProgress: null, CancellationToken.None, "debian-12");
+
+        Assert.Single(wsl.InstallScripts);
+    }
+
     // --- the cache directory ---
 
     [Fact]
@@ -551,6 +632,25 @@ public class CodexWslTests : IDisposable
         public string? HungDistro { get; set; }
 
         private bool _installed;
+
+        /// <summary>The version probe of this distro exits non-zero.</summary>
+        public string? BrokenDistro { get; set; }
+
+        /// <summary>The install script mends <see cref="BrokenDistro"/>.</summary>
+        public bool InstallRepairs { get; set; }
+
+        public async Task<WslProcessResult> RunWithResultAsync(
+            IReadOnlyList<string> arguments,
+            string? standardInput,
+            Encoding outputEncoding,
+            CancellationToken ct)
+        {
+            var probe = standardInput?.Contains("PNR-NOCODEX", StringComparison.Ordinal) == true;
+            return probe && BrokenDistro is not null && arguments.Contains(BrokenDistro)
+                && !(InstallRepairs && _installed)
+                    ? new WslProcessResult(1, "", "cannot attach the disk\n")
+                    : new WslProcessResult(0, await RunAsync(arguments, standardInput, outputEncoding, ct), "");
+        }
 
         public Task<string> RunAsync(
             IReadOnlyList<string> arguments,

@@ -14,9 +14,13 @@ using PrivateNetRouting.Core.Watchdog;
 namespace PrivateNetRouting.Core.Updater;
 
 /// <summary>One configured distro's WSL runtime: the version it reports and whether the distro
-/// is running (a stopped distro is never started just to be checked).</summary>
+/// is running (a stopped distro is never started just to be checked). A detail is the reason the
+/// version could not be read.</summary>
 public sealed record CodexWslDistroStatus(string Distro, string? Version, bool Running, string? Detail = null)
 {
+    /// <summary>The running distro did not tell its version: neither up to date nor stale.</summary>
+    public bool Unreadable => Running && Detail is not null;
+
     /// <summary>Whether the runtime is the version of the Windows CLI the app carries.</summary>
     public bool Matches(string? windowsVersion) =>
         Version is not null && windowsVersion is not null
@@ -26,7 +30,8 @@ public sealed record CodexWslDistroStatus(string Distro, string? Version, bool R
 /// <summary>
 /// The WSL side of the Codex app: the Windows CLI version (the target of the distro runtime) and
 /// every configured distro's runtime version. A running distro whose runtime differs — or is
-/// missing — needs the update; a stopped distro is reported as such, never started.
+/// missing — needs the update; a stopped distro is reported as such, never started, and one whose
+/// version cannot be read is reported with the reason, not offered an update.
 /// </summary>
 public sealed record CodexWslStatus(
     string? WindowsVersion,
@@ -34,13 +39,15 @@ public sealed record CodexWslStatus(
     string? Detail = null)
 {
     /// <summary>Some running configured distro runs a runtime other than the Windows CLI's (missing included).</summary>
-    public bool NeedsUpdate =>
-        WindowsVersion is not null && Distros.Any(d => d.Running && !d.Matches(WindowsVersion));
+    public bool NeedsUpdate => StaleRunning.Count > 0;
 
     public IReadOnlyList<CodexWslDistroStatus> StaleRunning =>
         WindowsVersion is null
             ? []
-            : Distros.Where(d => d.Running && !d.Matches(WindowsVersion)).ToList();
+            : Distros.Where(d => d.Running && !d.Unreadable && !d.Matches(WindowsVersion)).ToList();
+
+    /// <summary>The running distros whose version could not be read.</summary>
+    public IReadOnlyList<CodexWslDistroStatus> Unreadable => Distros.Where(d => d.Unreadable).ToList();
 }
 
 /// <summary>What the update left behind: the target version and the distro states before and after.</summary>
@@ -256,6 +263,7 @@ public sealed class CodexWslUpdater(
             }
             catch (Exception ex)
             {
+                log.Warn($"codex-wsl: cannot read the runtime version in {distro.Name}: {ex.Message}");
                 return new CodexWslDistroStatus(distro.Name, null, Running: true, ex.Message);
             }
         })).ConfigureAwait(false);
@@ -267,7 +275,8 @@ public sealed class CodexWslUpdater(
     /// Brings the distro runtimes to the Windows CLI version: the chain is raised when the proxy
     /// is down, the Linux package of the matching target is downloaded through it (verified
     /// against the release manifest) and installed into every stale running distro. Distros that
-    /// are not running are left alone — the caller can start WSL and try again.
+    /// are not running are left alone — the caller can start WSL and try again. A distro whose
+    /// version cannot be read is skipped unless it is the one named, then it is reinstalled.
     /// </summary>
     public async Task<CodexWslUpdateResult> UpdateAsync(
         IProgress<UpdateProgress>? progress,
@@ -300,12 +309,28 @@ public sealed class CodexWslUpdater(
                 : $"the distro {onlyDistro} is not running or not configured");
         }
 
-        var stale = selected.Where(d => !d.Matches(before.WindowsVersion)).ToList();
+        // naming a distro is the way to reinstall a runtime that no longer answers
+        var stale = selected
+            .Where(d => !d.Matches(before.WindowsVersion) && (!d.Unreadable || onlyDistro is not null))
+            .ToList();
+        var skipped = string.Join("; ", selected.Except(stale).Where(d => d.Unreadable)
+            .Select(d => $"{d.Distro}: {d.Detail}"));
         if (stale.Count == 0)
         {
+            if (skipped.Length > 0)
+            {
+                throw new IOException(
+                    $"cannot read the runtime version ({skipped}) — updating a distro by name reinstalls its runtime");
+            }
+
             progress?.Report(new UpdateProgress(
                 UpdatePhase.Done, 0, 0, $"the WSL runtime is up to date ({before.WindowsVersion})"));
             return new CodexWslUpdateResult(before.WindowsVersion, before.Distros, before.Distros);
+        }
+
+        if (skipped.Length > 0)
+        {
+            progress?.Report(new UpdateProgress(UpdatePhase.Check, 0, 0, $"skipped, version unreadable: {skipped}"));
         }
 
         await UpdaterChain.EnsureAsync(healthCheck, chain, chainProgress, progress, log, "codex-wsl", ct)
@@ -376,7 +401,7 @@ public sealed class CodexWslUpdater(
                 if (!status.Matches(before.WindowsVersion))
                 {
                     throw new IOException(
-                        $"the distro {status.Distro} reports {status.Version ?? "no version"} instead of {before.WindowsVersion}");
+                        $"the distro {status.Distro} reports {status.Version ?? status.Detail ?? "no version"} instead of {before.WindowsVersion}");
                 }
             }
 
@@ -423,7 +448,8 @@ public sealed class CodexWslUpdater(
         }
     }
 
-    /// <summary>The distro runtime version; null — the runtime is not installed.</summary>
+    /// <summary>The distro runtime version; null — the runtime is not installed. A probe that
+    /// fails or names no version is an <see cref="IOException"/>.</summary>
     private async Task<string?> ReadRuntimeVersionAsync(WslDistroConfig distro, CancellationToken ct)
     {
         var script = WslConfigGuard.NormalizeLf($$"""
@@ -435,12 +461,25 @@ public sealed class CodexWslUpdater(
             fi
             "$runtime" --version
             """);
-        var output = await ProbeAsync(
-            token => wsl.RunAsync(
+        var result = await ProbeAsync(
+            token => wsl.RunWithResultAsync(
                 ["-d", distro.Name, "-u", distro.User, "--", "bash", "-s"], script, Encoding.UTF8, token),
             $"the distro {distro.Name}",
             ct).ConfigureAwait(false);
-        return output.Contains("PNR-NOCODEX", StringComparison.Ordinal) ? null : ParseVersion(output);
+        // wsl.exe reports its own failures in UTF-16: the NULs are dropped
+        var output = result.Combined.Replace("\0", "");
+        if (result.ExitCode != 0)
+        {
+            throw new IOException($"the version probe failed (exit {result.ExitCode}): {Tail(output)}");
+        }
+
+        if (output.Contains("PNR-NOCODEX", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return ParseVersion(output)
+            ?? throw new IOException($"the version probe named no version: {Tail(output)}");
     }
 
     /// <summary>The runtime target of the distro (the CPU architecture its package is built for).</summary>

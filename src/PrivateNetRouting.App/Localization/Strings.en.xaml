@@ -347,6 +347,7 @@
     <s:String x:Key="CodexUpdate.Wsl.DoneFmt">WSL runtime updated to {0} — new WSL sessions use it.</s:String>
     <s:String x:Key="CodexUpdate.Wsl.Skipped">WSL runtime update skipped — the Store part is done.</s:String>
     <s:String x:Key="CodexUpdate.Wsl.FailedFmt">WSL runtime: {0}</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.UnreadableFmt">WSL runtime version could not be read — {0}</s:String>
 
     <!-- Settings -->
     <s:String x:Key="Main.Language">Language</s:String>

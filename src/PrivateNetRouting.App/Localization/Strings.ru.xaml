@@ -347,6 +347,7 @@
     <s:String x:Key="CodexUpdate.Wsl.DoneFmt">Ядро в WSL обновлено до {0} — новые сессии WSL его используют.</s:String>
     <s:String x:Key="CodexUpdate.Wsl.Skipped">Обновление ядра в WSL пропущено — часть Store выполнена.</s:String>
     <s:String x:Key="CodexUpdate.Wsl.FailedFmt">Ядро в WSL: {0}</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.UnreadableFmt">Не удалось прочитать версию ядра в WSL — {0}</s:String>
 
     <!-- Settings -->
     <s:String x:Key="Main.Language">Язык</s:String>
