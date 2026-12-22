@@ -93,23 +93,7 @@ public sealed class WslProcessRunner : IWslProcessRunner
 
     public async Task<WslProcessResult> RunWithResultAsync(IReadOnlyList<string> arguments, string? standardInput, Encoding outputEncoding, CancellationToken ct)
     {
-        var info = new ProcessStartInfo("wsl.exe")
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = standardInput is not null,
-            StandardOutputEncoding = outputEncoding,
-            StandardErrorEncoding = outputEncoding,
-            // the scripts carry Windows paths (a user profile may be non-ASCII): UTF-8 bytes are
-            // what bash expects, never the console OEM code page the default would pick
-            StandardInputEncoding = Utf8NoBom,
-        };
-        foreach (var argument in arguments)
-        {
-            info.ArgumentList.Add(argument);
-        }
+        var info = CreateStartInfo(arguments, standardInput is not null, outputEncoding);
 
         // WSL_UTF8=1 switches the management output (`--list`) from UTF-16LE to UTF-8; the callers
         // decode as UTF-16 (the script output of a distro is not affected), so the switch is dropped
@@ -142,6 +126,38 @@ public sealed class WslProcessRunner : IWslProcessRunner
         var stdout = await stdoutTask;
         var stderr = await stderrTask;
         return new WslProcessResult(process.ExitCode, stdout, stderr);
+    }
+
+    /// <summary>The one wsl.exe start shape; input encoding is configured only when stdin is redirected.</summary>
+    internal static ProcessStartInfo CreateStartInfo(
+        IReadOnlyList<string> arguments,
+        bool redirectStandardInput,
+        Encoding outputEncoding)
+    {
+        var info = new ProcessStartInfo("wsl.exe")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = redirectStandardInput,
+            StandardOutputEncoding = outputEncoding,
+            StandardErrorEncoding = outputEncoding,
+        };
+        if (redirectStandardInput)
+        {
+            // the scripts carry Windows paths (a user profile may be non-ASCII): UTF-8 bytes are
+            // what bash expects, never the console OEM code page the default would pick. The
+            // property is valid only when stdin is redirected (the list calls have no stdin).
+            info.StandardInputEncoding = Utf8NoBom;
+        }
+
+        foreach (var argument in arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        return info;
     }
 
     /// <summary>

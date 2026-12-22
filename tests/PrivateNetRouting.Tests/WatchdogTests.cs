@@ -641,7 +641,21 @@ public class WatchdogTests : IDisposable
         listener.Stop();
     }
 
-    /// <summary>Connection counts per local port — the probe asks about the proxy and the egress separately.</summary>
+    [Fact]
+    public void WslStartInfoSetsInputEncodingOnlyWhenStdinIsRedirected()
+    {
+        var listing = WslProcessRunner.CreateStartInfo(["--list", "--running", "--quiet"], redirectStandardInput: false, Encoding.Unicode);
+        Assert.False(listing.RedirectStandardInput);
+        Assert.Null(listing.StandardInputEncoding);
+
+        var script = WslProcessRunner.CreateStartInfo(["-d", "d1", "--", "bash", "-s"], redirectStandardInput: true, Encoding.UTF8);
+        Assert.True(script.RedirectStandardInput);
+        Assert.NotNull(script.StandardInputEncoding);
+        Assert.Equal(Encoding.UTF8.CodePage, script.StandardInputEncoding.CodePage);
+        Assert.Empty(script.StandardInputEncoding.GetPreamble());
+    }
+
+    /// <summary>Connection counts per local port - the probe asks about the proxy and the egress separately.</summary>
     private sealed class PortsCounter(Dictionary<int, int> counts) : IEstablishedConnectionCounter
     {
         public int CountOnLocalPort(int port) => counts.TryGetValue(port, out var count) ? count : 0;
