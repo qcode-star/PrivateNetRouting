@@ -413,6 +413,17 @@ public class LogStoreTests : IDisposable
     }
 
     [Fact]
+    public void ALogFileHeldWithoutSharingDoesNotFailTheConstructor()
+    {
+        var path = Path.Combine(_tempDir, "locked.log");
+        using var holder = new FileStream(path, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+
+        using var log = new FileLog(path); // the log object is still created; later writes retry
+
+        log.Info("dropped while the file is held");
+    }
+
+    [Fact]
     public void ALogIoFailureDoesNotThrowOutOfWrite()
     {
         var path = Path.Combine(_tempDir, "dying.log");

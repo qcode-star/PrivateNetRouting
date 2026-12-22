@@ -72,6 +72,9 @@ another process answers "locked".
 ## Error Handling
 
 - Any log write failure is swallowed at the call site.
+- A log file that cannot be opened when `FileLog` is constructed (held without sharing,
+  access denied) does not fail the constructor: the object is created and later records retry.
+  A log directory that cannot be created still fails the construction.
 - A failed shift restores the staged records and postpones (retry interval).
 - An unclaimable orphan staging file is skipped (kept for the next try).
 

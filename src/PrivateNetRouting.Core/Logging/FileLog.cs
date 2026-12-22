@@ -291,7 +291,15 @@ public sealed class FileLog : IDisposable
         }
 
         LogRotation.RotateAtStartup(path, maxBytes, keep);
-        using var created = OpenForAppend(path); // the file exists from the start
+        try
+        {
+            using var created = OpenForAppend(path); // the file exists from the start
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // one unavailable log file must not stop the host from starting: the file is retried
+            // by every record (which swallows its own I/O failures the same way)
+        }
     }
 
     public bool IsDebugEnabled => Level <= LogLevel.Debug;
