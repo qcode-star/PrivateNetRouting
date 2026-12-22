@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using PrivateNetRouting.Core.Chain;
 using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.Logging;
@@ -15,7 +16,7 @@ namespace PrivateNetRouting.Core.Watchdog;
 /// the existing orchestrator (killing the daemon raises UAC if needed). It is started only by an explicit
 /// action (CLI/application toggle); it is never registered for autostart (rule #4 of AGENTS.md).
 /// </summary>
-public sealed class WatchdogService(
+public sealed partial class WatchdogService(
     WatchdogConfig config,
     IClaudeUsageProbe usage,
     IWslAppHost? wslHost,
@@ -87,7 +88,7 @@ public sealed class WatchdogService(
         if (reason is not null)
         {
             log.Debug($"watchdog: in use — {reason}");
-            if (reason != previousReason)
+            if (SourcesOf(reason) != SourcesOf(previousReason))
             {
                 log.Info($"watchdog: in use — {reason}");
             }
@@ -150,6 +151,12 @@ public sealed class WatchdogService(
         log.Info("watchdog: chain stopped, exiting");
         return new TickOutcome(true, null);
     }
+
+    /// <summary>A reason without its counts and ages: what a periodic repeat is recognized by.</summary>
+    private static string? SourcesOf(string? reason) => reason is null ? null : Numbers().Replace(reason, "#");
+
+    [GeneratedRegex(@"\d+")]
+    private static partial Regex Numbers();
 
     private void TryWarn(string message)
     {

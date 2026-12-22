@@ -158,6 +158,23 @@ public class WatchdogTests : IDisposable
         Assert.Equal(["chain.stop"], events); // the first tick skipped the stop, the second stopped
     }
 
+    [Fact]
+    public async Task OnlyAChangeOfTheUsageSourcesIsLoggedAtInfo()
+    {
+        var usage = new SequenceUsage(
+            ["claude processes: 1", "claude processes: 7", "proxy activity 3s ago", "proxy activity 59s ago", "claude processes: 2", null, null]);
+        var watchdog = Create(usage: usage, wsl: null, chain: new FakeChain([]));
+
+        await watchdog.RunAsync(null, CancellationToken.None);
+
+        using var reader = new StreamReader(new FileStream(_logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        var lines = reader.ReadToEnd().Split('\n').Where(line => line.Contains("watchdog: in use", StringComparison.Ordinal)).ToList();
+        Assert.Equal(3, lines.Count);
+        Assert.Contains("claude processes: 1", lines[0]); // the numbers stay in the record
+        Assert.Contains("proxy activity 3s ago", lines[1]);
+        Assert.Contains("claude processes: 2", lines[2]);
+    }
+
     private sealed class SequenceUsage(IReadOnlyList<string?> reasons) : IClaudeUsageProbe
     {
         private int _index;
