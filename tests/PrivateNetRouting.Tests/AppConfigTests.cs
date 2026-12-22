@@ -1126,6 +1126,43 @@ public class AppConfigTests : IDisposable
     }
 
     [Fact]
+    public void ANewNamedProfileGetsItsOwnResources()
+    {
+        var profile = new ProfileContext("work", _path);
+
+        AppConfigStore.CreateProfile(profile);
+
+        var written = File.ReadAllText(_path);
+        Assert.Contains("%LOCALAPPDATA%", written); // no user name leaks into the file
+        var config = AppConfigStore.LoadOrCreate(_path);
+        var defaults = new AppConfig();
+        Assert.EndsWith(@"logs\work", config.Logging.Directory);
+        Assert.EndsWith("proxy-activity-work", config.ForwardProxy.ActivityMarkerPath);
+        Assert.EndsWith("sidecar-work", config.Chain.Tailscale.StateDir);
+        Assert.EndsWith("pnr-sidecar-work", config.Chain.Tailscale.Socket);
+        Assert.Equal(defaults.ForwardProxy.Listen, config.ForwardProxy.Listen); // ports are not guessed
+    }
+
+    [Fact]
+    public void CreatingAProfileLeavesAnExistingFileAlone()
+    {
+        const string content = """{ "browser": { "type": "firefox" } }""";
+        File.WriteAllText(_path, content);
+
+        AppConfigStore.CreateProfile(new ProfileContext("work", _path));
+
+        Assert.Equal(content, File.ReadAllText(_path));
+    }
+
+    [Fact]
+    public void TheDefaultProfileIsCreatedWithThePlainDefaults()
+    {
+        var config = AppConfigStore.CreateProfile(new ProfileContext(AppProfile.DefaultName, _path));
+
+        Assert.EndsWith(@"PrivateNetRouting\logs", config.Logging.Directory);
+    }
+
+    [Fact]
     public void BrowserProfileWithoutPathsIsNotConfigured()
     {
         // A hand-edited config that names a family but no paths: the launcher must offer the

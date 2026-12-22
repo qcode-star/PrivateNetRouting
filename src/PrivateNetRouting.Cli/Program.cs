@@ -1654,7 +1654,7 @@ internal static class Program
                 return 0;
             case "init":
                 // the one command that creates a named profile: LoadConfig would refuse a missing one
-                var config = AppConfigStore.LoadOrCreate(_profile.ConfigPath);
+                var config = AppConfigStore.CreateProfile(_profile);
                 Console.WriteLine(_profile.ConfigPath);
                 Console.WriteLine(config.ForwardProxy.Enabled
                     ? "created (or already present) with default values"
@@ -1662,8 +1662,11 @@ internal static class Program
                 if (!_profile.IsDefault)
                 {
                     Console.Error.WriteLine(
-                        $"warning: profile '{_profile.Name}' uses forwardProxy.listen {config.ForwardProxy.Listen}; " +
-                        "give it its own port before running it alongside another profile");
+                        $"warning: before running profile '{_profile.Name}' alongside another one, give it its own ports " +
+                        $"(forwardProxy.listen {config.ForwardProxy.Listen}, chain.tailscale.socksListen {config.Chain.Tailscale.SocksListen}, " +
+                        $"chain.tailscale.httpListen {config.Chain.Tailscale.HttpListen}) and leave guard.managePolicy " +
+                        $"({(config.Guard.ManagePolicy ? "true" : "false")}) and guard.manageSystemProxy " +
+                        $"({(config.Guard.ManageSystemProxy ? "true" : "false")}) on in one profile only");
                 }
 
                 return 0;

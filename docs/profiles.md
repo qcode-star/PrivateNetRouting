@@ -16,7 +16,8 @@ forth.
    The file is `%APPDATA%\PrivateNetRouting\profiles\example.json`; the default profile stays
    `%APPDATA%\PrivateNetRouting\appsettings.json`. Edit the new file.
 
-2. Give the profile its own resources. At least:
+2. Give the profile its own resources. A new file already has its own log directory, activity
+   marker, tailscale state directory and pipe; the ports are yours to choose. At least:
 
    | Key | Why |
    |---|---|
@@ -25,7 +26,8 @@ forth.
    | `forwardProxy.activityMarkerPath` | each idle stopper must see only its own proxy's activity |
 
    In the tailscale mode a second tailscale profile also needs its own
-   `chain.tailscale.stateDir`, `socket`, `socksListen` and `httpListen`.
+   `chain.tailscale.socksListen` and `httpListen`. A file written by hand or by an earlier build
+   needs its own `chain.tailscale.stateDir` and `socket` as well.
 
 3. Split the apps and the WSL halves: `claude.enabled`/`codex.enabled` decide whose settings
    files are synced; `wsl.syncClaude`/`wsl.syncCodex` decide whose WSL files are written. A

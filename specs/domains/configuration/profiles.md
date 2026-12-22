@@ -28,7 +28,9 @@ workers; without it, the default profile. Names are case-insensitive, because th
 config is for display only, the identity comes from the option.
 
 A named profile has to exist: a file created silently from the defaults would collide with the running
-profile's ports and logs. `pnr --profile <name> config init` creates it and reminds about its own port.
+profile's ports and logs. `pnr --profile <name> config init` creates it with its own log directory, activity marker, tailscale
+state directory and pipe (`ANewNamedProfileGetsItsOwnResources`), and reminds about the ports and the
+guard ownership, which it does not guess.
 
 ### Identity
 

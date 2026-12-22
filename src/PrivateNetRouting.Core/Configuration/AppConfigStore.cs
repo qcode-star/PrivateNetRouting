@@ -43,7 +43,31 @@ public static class AppConfigStore
     /// given (the elevated helper gets the asking user's variables: under over-the-shoulder UAC
     /// its own %APPDATA% is the administrator's); null — this process's environment.
     /// </summary>
-    public static AppConfig LoadOrCreate(string? path = null, IReadOnlyDictionary<string, string>? environment = null)
+    public static AppConfig LoadOrCreate(string? path = null, IReadOnlyDictionary<string, string>? environment = null) =>
+        LoadOrCreate(path, environment, () => new AppConfig());
+
+    /// <summary>
+    /// `config init`: the file of a profile, created when absent. A named profile gets its own log
+    /// directory, activity marker, tailscale state directory and pipe — shared ones would tie the
+    /// idle stop and the daemon of two profiles together. Ports are left for the owner to choose.
+    /// </summary>
+    public static AppConfig CreateProfile(ProfileContext profile) =>
+        LoadOrCreate(profile.ConfigPath, null, () =>
+        {
+            var config = new AppConfig();
+            if (!profile.IsDefault)
+            {
+                config.Logging.Directory = $@"{config.Logging.Directory}\{profile.Name}";
+                config.ForwardProxy.ActivityMarkerPath = $"{config.ForwardProxy.ActivityMarkerPath}-{profile.Name}";
+                config.Chain.Tailscale.StateDir = $"{config.Chain.Tailscale.StateDir}-{profile.Name}";
+                config.Chain.Tailscale.Socket = $"{config.Chain.Tailscale.Socket}-{profile.Name}";
+            }
+
+            return config;
+        });
+
+    private static AppConfig LoadOrCreate(
+        string? path, IReadOnlyDictionary<string, string>? environment, Func<AppConfig> createFresh)
     {
         path ??= GetDefaultConfigPath();
         if (File.Exists(path))
@@ -53,7 +77,7 @@ public static class AppConfigStore
 
         // saved first: the file keeps %VAR% as written (no user name leaks into it), the
         // in-memory copy is expanded afterwards
-        var fresh = new AppConfig();
+        var fresh = createFresh();
         try
         {
             Save(fresh, path);
