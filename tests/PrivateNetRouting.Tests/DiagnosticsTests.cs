@@ -516,6 +516,7 @@ public class DiagnosticsTests : IDisposable
         Assert.Equal(config.BanHosts.Count, ban.HostsEntries);
         Assert.Equal(GuardState.On, policyStatus.State);
         Assert.Equal("status", Assert.Single(banOps.Calls));
+        Assert.Empty(ban.FirewallNote);
     }
 
     // ----- detailed CONNECT-roundtrip probe -----

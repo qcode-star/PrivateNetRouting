@@ -211,6 +211,10 @@
     <s:String x:Key="Main.Guard.Ban.Off">правил hosts/NRPT/firewall нет</s:String>
     <s:String x:Key="Main.Guard.Ban.StaleMark">(список устарел)</s:String>
     <s:String x:Key="Main.Guard.Ban.Stale">Бан отличается от конфига (блок в hosts, пространства имён NRPT или подсети firewall) — включите бан заново, чтобы обновить.</s:String>
+    <s:String x:Key="Main.Guard.Ban.InactiveMarkFmt">(правила firewall не блокируют: {0})</s:String>
+    <s:String x:Key="Main.Guard.Ban.Inactive">Часть правил firewall из бана выключена или изменена — включите бан заново, чтобы восстановить их.</s:String>
+    <s:String x:Key="Main.Guard.Ban.ProfileOffMarkFmt">(брандмауэр Windows выключен: {0})</s:String>
+    <s:String x:Key="Main.Guard.Ban.ProfileOff">В выключенном профиле брандмауэра Windows правила блокировки не действуют.</s:String>
     <s:String x:Key="Main.Guard.Ban.LiveFmt">Локальный бан применён. Проба DNS: {0}; прямое соединение: {1}.</s:String>
     <s:String x:Key="Main.Guard.Live.Blocked">закрыто</s:String>
     <s:String x:Key="Main.Guard.Live.Open">ОТКРЫТ</s:String>

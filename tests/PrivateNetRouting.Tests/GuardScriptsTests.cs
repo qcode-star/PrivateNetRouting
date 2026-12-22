@@ -87,6 +87,32 @@ public partial class GuardTests
         Assert.Equal(2, array.FirewallRules);
     }
 
+    [Fact]
+    public void LayersStateReadsTheRulesThatBlockAndTheProfilesOff()
+    {
+        var state = PowerShellBanSystemOps.ParseLayersState("""{"nrptCount":0,"ns":[],"fwCount":2,"subnets":[],"fwActive":1,"profilesOff":["Domain","Public"]}""");
+        Assert.Equal(1, state.FirewallActiveRules);
+        Assert.Equal(["Domain", "Public"], state.FirewallProfilesOff);
+
+        // an answer without the fields: every rule counts, no profile is reported off
+        var bare = PowerShellBanSystemOps.ParseLayersState("""{"nrptCount":0,"ns":[],"fwCount":2,"subnets":[]}""");
+        Assert.Equal(2, bare.FirewallActiveRules);
+        Assert.Empty(bare.FirewallProfilesOff);
+    }
+
+    [Fact]
+    public async Task TheLayersReadAsksForTheRulesThatBlockAndTheEffectiveProfiles()
+    {
+        var powershell = new FakePowerShell { Output = """{"nrptCount":0,"ns":[],"fwCount":0,"subnets":[]}""" };
+
+        await new PowerShellBanSystemOps(new AppConfig(), powershell).GetLayersStateAsync(CancellationToken.None);
+
+        Assert.Contains("Get-NetFirewallProfile -PolicyStore ActiveStore", powershell.LastScript);
+        Assert.Contains("$_.Enabled -eq 'True' -and $_.Action -eq 'Block' -and $_.Direction -eq 'Outbound'", powershell.LastScript);
+        Assert.Contains("fwActive", powershell.LastScript);
+        Assert.Contains("profilesOff", powershell.LastScript);
+    }
+
     [Theory]
     [InlineData("""{"ns":[],"fwCount":0}""")] // a field missing
     [InlineData("""{"nrptCount":"one","ns":[],"fwCount":0}""")] // a field of the wrong kind

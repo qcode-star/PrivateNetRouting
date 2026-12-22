@@ -217,7 +217,8 @@ public sealed class GuardService(
             var nrptCurrent = layers.NrptRules == 0 || BanLayersMatch.SameNamespaces(layers.NrptNamespaces, config.BanTrees);
             var firewallCurrent = layers.FirewallRules == 0 || BanLayersMatch.SameSubnets(layers.FirewallSubnets, config.FirewallSubnets);
             var allPresent = hostsLayerOn && layers.NrptRules > 0 && layers.FirewallRules > 0;
-            var state = allPresent && hosts.Current && nrptCurrent && firewallCurrent ? GuardState.On
+            var firewallInactive = Math.Max(0, layers.FirewallRules - layers.FirewallActiveRules);
+            var state = allPresent && hosts.Current && nrptCurrent && firewallCurrent && firewallInactive == 0 ? GuardState.On
                 : hostsLayerOn || layers.NrptRules > 0 || layers.FirewallRules > 0 ? GuardState.Partial
                 : GuardState.Off;
             ban = new LocalBanStatus(
@@ -231,6 +232,8 @@ public sealed class GuardService(
             {
                 NrptCurrent = nrptCurrent,
                 FirewallCurrent = firewallCurrent,
+                FirewallInactiveRules = firewallInactive,
+                FirewallProfilesOff = layers.FirewallProfilesOff,
             };
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -389,7 +392,7 @@ public sealed class GuardService(
     {
         return
         [
-            new(GuardKind.LocalBan, ban.State, ban.Detail ?? $"hosts: {ban.HostsEntries} names{(ban.HostsCurrent || ban.HostsEntries == 0 ? "" : " (stale list)")}; NRPT: {ban.NrptRules} rule(s) on {ban.NrptNamespaces.Count} namespaces{(ban.NrptCurrent ? "" : " (stale list)")}; firewall: {ban.FirewallRules} rule(s) on {ban.FirewallSubnets.Count} subnets{(ban.FirewallCurrent ? "" : " (stale list)")}"),
+            new(GuardKind.LocalBan, ban.State, ban.Detail ?? $"hosts: {ban.HostsEntries} names{(ban.HostsCurrent || ban.HostsEntries == 0 ? "" : " (stale list)")}; NRPT: {ban.NrptRules} rule(s) on {ban.NrptNamespaces.Count} namespaces{(ban.NrptCurrent ? "" : " (stale list)")}; firewall: {ban.FirewallRules} rule(s) on {ban.FirewallSubnets.Count} subnets{(ban.FirewallCurrent ? "" : " (stale list)")}{ban.FirewallNote}"),
             new(GuardKind.EgressPolicy, policy.Managed ? policy.State : GuardState.Off, PolicyDetailText(policy)),
             new(GuardKind.ClaudeSettings, settings.State, ClaudeSettingsGuard.DescribeStatus(settings)),
             new(GuardKind.CodexSettings, codex.State, CodexSettingsGuard.DescribeStatus(codex)),

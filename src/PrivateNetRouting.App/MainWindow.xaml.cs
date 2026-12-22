@@ -806,7 +806,21 @@ public partial class MainWindow : Window
             BanDetail.Inlines.Add(new Run(" " + Loc.S("Main.Guard.Ban.StaleMark")) { Foreground = Theme.Bad });
         }
 
-        BanDetail.ToolTip = staleHosts ? Loc.S("Main.Guard.Ban.Stale") : null;
+        var banHints = staleHosts ? new List<string> { Loc.S("Main.Guard.Ban.Stale") } : [];
+        if (snapshot.Ban.FirewallInactiveRules > 0)
+        {
+            BanDetail.Inlines.Add(new Run(" " + Loc.F("Main.Guard.Ban.InactiveMarkFmt", snapshot.Ban.FirewallInactiveRules)) { Foreground = Theme.Bad });
+            banHints.Add(Loc.S("Main.Guard.Ban.Inactive"));
+        }
+
+        if (snapshot.Ban.FirewallProfilesOff.Count > 0)
+        {
+            var profiles = string.Join(", ", snapshot.Ban.FirewallProfilesOff);
+            BanDetail.Inlines.Add(new Run(" " + Loc.F("Main.Guard.Ban.ProfileOffMarkFmt", profiles)) { Foreground = Theme.Bad });
+            banHints.Add(Loc.S("Main.Guard.Ban.ProfileOff"));
+        }
+
+        BanDetail.ToolTip = banHints.Count > 0 ? string.Join("\n", banHints) : null;
 
         var policyStale = snapshot.Policy.State != GuardState.On
             && !snapshot.Policy.CodexRequirementsOn

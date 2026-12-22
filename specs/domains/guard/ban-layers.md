@@ -43,6 +43,11 @@ a leading `@` in `guard.firewallGroup` (PowerShell treats `-Group` as a mask).
 exactly cover the configured `BanTrees`/`FirewallSubnets` (mask-vs-prefix spellings
 normalized). A lagging layer -> `LocalBanStatus.Stale` -> the whole ban reads `Partial`.
 
+**Effective rules**: the status counts the group's rules that are enabled, outbound and `Block`;
+any other rule of the group -> `Partial` (`FirewallInactiveRules`; re-applying the ban restores
+them). A switched-off Windows Firewall profile (read from `ActiveStore`) is a warning in the
+status, window and diagnostics details and does not change the state.
+
 **Live probes** (after apply/remove, always): DNS probe (`Dns.GetHostAddressesAsync` —
 `HostNotFound`/`NoData` = blocked), direct probe (HTTPS GET with `UseProxy=false`, 6 s connect
 / 8 s total — connection error or timeout = blocked; TLS errors and responses = open; only

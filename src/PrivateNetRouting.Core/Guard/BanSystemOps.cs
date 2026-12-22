@@ -7,6 +7,18 @@ namespace PrivateNetRouting.Core.Guard;
 public sealed record BanLayersState(int NrptRules, IReadOnlyList<string> NrptNamespaces, int FirewallRules, IReadOnlyList<string> FirewallSubnets)
 {
     public static readonly BanLayersState Empty = new(0, [], 0, []);
+
+    private readonly int? _firewallActiveRules;
+
+    /// <summary>Rules that really block (enabled, outbound, Block); not reported — all of them.</summary>
+    public int FirewallActiveRules
+    {
+        get => _firewallActiveRules ?? FirewallRules;
+        init => _firewallActiveRules = value;
+    }
+
+    /// <summary>Firewall profiles switched off: no rule does anything there.</summary>
+    public IReadOnlyList<string> FirewallProfilesOff { get; init; } = [];
 }
 
 /// <summary>
@@ -39,13 +51,15 @@ public sealed class PowerShellBanSystemOps(AppConfig config, IPowerShellExecutor
         var (code, output) = await powershell.RunScriptAsync($$"""
             $ErrorActionPreference = 'Stop'
             # a dead firewall/DNS service must end in a non-zero exit (the caller reads the layer as
-            # unknown), not as an honest "no rules" — the profile read proves the service answers
-            Get-NetFirewallProfile | Out-Null
+            # unknown), not as an honest "no rules" — the profile read proves the service answers.
+            # ActiveStore: the effective profiles, group policy included
+            $off = @(Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object { $_.Enabled -ne 'True' } | ForEach-Object { [string]$_.Name })
             $nrpt = @(Get-DnsClientNrptRule | Where-Object { $_.DisplayName -eq {{name}} })
             $fw = @(Get-NetFirewallRule -Group {{group}} -ErrorAction SilentlyContinue)
             $ns = @($nrpt | ForEach-Object { $_.Namespace })
             $subnets = @($fw | Get-NetFirewallAddressFilter | ForEach-Object { $_.RemoteAddress })
-            ConvertTo-Json -Compress -InputObject @{ nrptCount = $nrpt.Count; ns = $ns; fwCount = $fw.Count; subnets = $subnets }
+            $active = @($fw | Where-Object { $_.Enabled -eq 'True' -and $_.Action -eq 'Block' -and $_.Direction -eq 'Outbound' })
+            ConvertTo-Json -Compress -InputObject @{ nrptCount = $nrpt.Count; ns = $ns; fwCount = $fw.Count; subnets = $subnets; fwActive = $active.Count; profilesOff = $off }
             """, ct);
         ThrowIfFailed("NRPT/firewall status", code, output);
         return ParseLayersState(output);
@@ -117,11 +131,16 @@ public sealed class PowerShellBanSystemOps(AppConfig config, IPowerShellExecutor
         {
             using var document = JsonDocument.Parse(json);
             var root = document.RootElement;
+            var firewallRules = root.GetProperty("fwCount").GetInt32();
             return new BanLayersState(
                 root.GetProperty("nrptCount").GetInt32(),
                 ReadStringArray(root, "ns"),
-                root.GetProperty("fwCount").GetInt32(),
-                ReadStringArray(root, "subnets"));
+                firewallRules,
+                ReadStringArray(root, "subnets"))
+            {
+                FirewallActiveRules = root.TryGetProperty("fwActive", out var active) ? active.GetInt32() : firewallRules,
+                FirewallProfilesOff = ReadStringArray(root, "profilesOff"),
+            };
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {

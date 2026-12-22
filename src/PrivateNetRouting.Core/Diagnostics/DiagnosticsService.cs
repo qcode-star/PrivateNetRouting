@@ -478,9 +478,9 @@ public sealed class DiagnosticsService(
         {
             GuardState.On => new DiagLine(
                 "local ban",
-                $"hosts: {ban.HostsEntries} names, NRPT: {ban.NrptNamespaces.Count} namespaces, firewall: {ban.FirewallRules} rules",
-                DiagMark.Good),
-            GuardState.Partial => new DiagLine("local ban", $"partial ({ban.Detail ?? $"hosts {ban.HostsEntries}, NRPT {ban.NrptRules}, firewall {ban.FirewallRules}"})", DiagMark.Warn),
+                $"hosts: {ban.HostsEntries} names, NRPT: {ban.NrptNamespaces.Count} namespaces, firewall: {ban.FirewallRules} rules{ban.FirewallNote}",
+                ban.FirewallProfilesOff.Count > 0 ? DiagMark.Warn : DiagMark.Good),
+            GuardState.Partial => new DiagLine("local ban", $"partial ({ban.Detail ?? $"hosts {ban.HostsEntries}, NRPT {ban.NrptRules}, firewall {ban.FirewallRules}{ban.FirewallNote}"})", DiagMark.Warn),
             GuardState.Off => new DiagLine("local ban", "off - direct access is open", DiagMark.Bad),
             _ => new DiagLine("local ban", ban.Detail ?? "unknown", DiagMark.Neutral),
         };

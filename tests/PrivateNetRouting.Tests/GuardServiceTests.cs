@@ -80,6 +80,45 @@ public partial class GuardTests
     private static List<string> AppliedNamespaces(AppConfig config) =>
         config.BanTrees.SelectMany(t => new[] { t, "." + t }).ToList();
 
+    [Theory]
+    [InlineData(1, GuardState.Partial)]
+    [InlineData(0, GuardState.Partial)]
+    [InlineData(2, GuardState.On)]
+    public async Task ABanWithFirewallRulesThatDoNotBlockIsPartial(int active, GuardState expected)
+    {
+        var (service, _) = AppliedBan(layers => layers with { FirewallActiveRules = active });
+
+        var snapshot = await service.GetStatusAsync(CancellationToken.None);
+
+        Assert.Equal(expected, snapshot.Ban.State);
+        Assert.Equal(2 - active, snapshot.Ban.FirewallInactiveRules);
+        Assert.Equal(active < 2, snapshot[GuardKind.LocalBan].Detail.Contains($"{2 - active} firewall rule(s) not blocking"));
+    }
+
+    [Fact]
+    public async Task ADisabledFirewallProfileIsAWarningNotAState()
+    {
+        var (service, _) = AppliedBan(layers => layers with { FirewallProfilesOff = ["Public"] });
+
+        var snapshot = await service.GetStatusAsync(CancellationToken.None);
+
+        Assert.Equal(GuardState.On, snapshot.Ban.State);
+        Assert.Equal(["Public"], snapshot.Ban.FirewallProfilesOff);
+        Assert.Contains("WARNING: Windows Firewall profile(s) off: Public", snapshot[GuardKind.LocalBan].Detail);
+    }
+
+    /// <summary>A service over a fully applied ban, its layers changed by <paramref name="change"/>.</summary>
+    private (GuardService Service, AppConfig Config) AppliedBan(Func<BanLayersState, BanLayersState> change)
+    {
+        var config = new AppConfig();
+        config.Guard.HostsFile = Path.Combine(_tempDir, "hosts-applied");
+        File.WriteAllText(config.Guard.HostsFile, "127.0.0.1 localhost" + Environment.NewLine);
+        HostsFileBlock.Apply(config.Guard.HostsFile, config.Guard.HostsBeginMarker, config.Guard.HostsEndMarker, config.Guard.HostsComment, config.BanHosts);
+        var subnets = new List<string> { "160.79.104.0/255.255.248.0", "153.61.224.0/255.255.252.0", "2607:6bc0::/48", "2607:6bc0:11::/48" };
+        var banOps = new FakeBanSystemOps { Layers = change(new BanLayersState(1, AppliedNamespaces(config), 2, subnets)) };
+        return (MakeService(config, new FakeEgressPolicyStore(), banOps, new FakeSystemProxyStore(), new FakeElevatedRunner(), out _), config);
+    }
+
     [Fact]
     public async Task ABanLaggingBehindTheConfigIsPartialNotOn()
     {

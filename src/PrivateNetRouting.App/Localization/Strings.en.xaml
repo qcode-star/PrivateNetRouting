@@ -211,6 +211,10 @@
     <s:String x:Key="Main.Guard.Ban.Off">no hosts/NRPT/firewall rules</s:String>
     <s:String x:Key="Main.Guard.Ban.StaleMark">(list is stale)</s:String>
     <s:String x:Key="Main.Guard.Ban.Stale">The ban differs from the config (hosts block, NRPT namespaces or firewall subnets) — enable the ban again to refresh it.</s:String>
+    <s:String x:Key="Main.Guard.Ban.InactiveMarkFmt">(firewall rules not blocking: {0})</s:String>
+    <s:String x:Key="Main.Guard.Ban.Inactive">Some firewall rules of the ban are disabled or changed — enable the ban again to restore them.</s:String>
+    <s:String x:Key="Main.Guard.Ban.ProfileOffMarkFmt">(Windows Firewall off: {0})</s:String>
+    <s:String x:Key="Main.Guard.Ban.ProfileOff">The block rules do nothing in a switched-off Windows Firewall profile.</s:String>
     <s:String x:Key="Main.Guard.Ban.LiveFmt">Local ban applied. DNS probe: {0}; direct connection: {1}.</s:String>
     <s:String x:Key="Main.Guard.Live.Blocked">blocked</s:String>
     <s:String x:Key="Main.Guard.Live.Open">OPEN</s:String>

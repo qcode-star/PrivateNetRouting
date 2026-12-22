@@ -84,6 +84,19 @@ public sealed record LocalBanStatus(
     /// <summary>The firewall rules block exactly the configured subnets (no rule — nothing to be stale).</summary>
     public bool FirewallCurrent { get; init; } = true;
 
+    /// <summary>Applied firewall rules that do not block (disabled, or not an outbound Block).</summary>
+    public int FirewallInactiveRules { get; init; }
+
+    /// <summary>Firewall profiles switched off — a warning, the state does not depend on it.</summary>
+    public IReadOnlyList<string> FirewallProfilesOff { get; init; } = [];
+
+    /// <summary>The English note on both, for the status and diagnostics lines; empty when fine.</summary>
+    public string FirewallNote =>
+        (FirewallInactiveRules > 0 ? $"; {FirewallInactiveRules} firewall rule(s) not blocking (disabled or changed)" : "")
+        + (FirewallProfilesOff.Count > 0
+            ? $"; WARNING: Windows Firewall profile(s) off: {string.Join(", ", FirewallProfilesOff)} — the block rules do nothing there"
+            : "");
+
     /// <summary>Some applied layer lags behind the config: "enable" again refreshes it.</summary>
     public bool Stale => (HostsEntries > 0 && !HostsCurrent) || !NrptCurrent || !FirewallCurrent;
 }
