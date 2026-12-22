@@ -306,6 +306,30 @@ public class CodexWslTests : IDisposable
         Assert.True(status.Distros.Single(d => d.Distro == "debian-12").Running);
     }
 
+    [Theory]
+    [InlineData("1.0", "current", true)]
+    [InlineData("1.0", "current,stopped", true)]
+    [InlineData("1.0", "", false)]
+    [InlineData("1.0", "stopped", false)]
+    [InlineData("1.0", "current,stale", false)]
+    [InlineData("1.0", "current,missing", false)]
+    [InlineData("1.0", "current,unreadable", false)]
+    [InlineData(null, "current", false)]
+    public void StatusIsUpToDateOnlyWhenARunningRuntimeWasCheckedAndNoneIsBehind(
+        string? windowsVersion, string distros, bool expected)
+    {
+        var states = distros.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(kind => kind switch
+        {
+            "current" => new CodexWslDistroStatus(kind, "1.0", Running: true),
+            "stale" => new CodexWslDistroStatus(kind, "0.9", Running: true),
+            "missing" => new CodexWslDistroStatus(kind, null, Running: true),
+            "unreadable" => new CodexWslDistroStatus(kind, null, Running: true, "probe failed"),
+            _ => new CodexWslDistroStatus(kind, null, Running: false),
+        }).ToList();
+
+        Assert.Equal(expected, new CodexWslStatus(windowsVersion, states).UpToDate);
+    }
+
     [Fact]
     public async Task StatusWithoutThePackageReportsTheReason()
     {

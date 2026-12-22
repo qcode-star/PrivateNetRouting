@@ -2206,7 +2206,7 @@ public partial class MainWindow : Window
 
         _codexUpdateWindow = new CodexUpdateWindow(_runtime, TryStartWindowLaunch) { Owner = this };
         _codexUpdateWindow.VersionStateResolved += OnCodexVersionStateResolved;
-        _codexUpdateWindow.WslUpdated += ClearCodexWslNotice;
+        _codexUpdateWindow.WslCurrent += ClearCodexWslNotice;
         _codexUpdateWindow.Closed += (_, _) =>
         {
             _codexUpdateWindow = null;

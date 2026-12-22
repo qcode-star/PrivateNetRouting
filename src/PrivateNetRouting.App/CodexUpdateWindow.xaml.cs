@@ -124,8 +124,8 @@ public partial class CodexUpdateWindow : Window
     /// </summary>
     public event Action<CodexUpdateCheck>? VersionStateResolved;
 
-    /// <summary>A WSL runtime update finished: the caller drops the stale-runtime badge.</summary>
-    public event Action? WslUpdated;
+    /// <summary>The WSL runtime was updated or found current: the caller drops the stale-runtime badge.</summary>
+    public event Action? WslCurrent;
 
     /// <summary>
     /// Whether the Store holds the package — the same span in which the window refuses to close.
@@ -379,6 +379,11 @@ public partial class CodexUpdateWindow : Window
         if (!status.NeedsUpdate)
         {
             ShowUnreadableWsl(status.Unreadable);
+            if (status.UpToDate)
+            {
+                WslCurrent?.Invoke();
+            }
+
             return;
         }
 
@@ -411,7 +416,7 @@ public partial class CodexUpdateWindow : Window
             _wslBefore = null;
             SetHintKey("CodexUpdate.Wsl.DoneFmt", result.WindowsVersion);
             ShowUnreadableWsl(result.After.Where(d => d.Unreadable).ToList());
-            WslUpdated?.Invoke();
+            WslCurrent?.Invoke();
         }
         catch (OperationCanceledException)
         {

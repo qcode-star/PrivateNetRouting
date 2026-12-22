@@ -41,6 +41,12 @@ public sealed record CodexWslStatus(
     /// <summary>Some running configured distro runs a runtime other than the Windows CLI's (missing included).</summary>
     public bool NeedsUpdate => StaleRunning.Count > 0;
 
+    /// <summary>Checked and current: some running distro matched and none is behind or unreadable.
+    /// Not the negation of <see cref="NeedsUpdate"/>, which is false with nothing checked too.</summary>
+    public bool UpToDate =>
+        Distros.Any(d => d.Running && !d.Unreadable && d.Matches(WindowsVersion))
+        && !NeedsUpdate && Unreadable.Count == 0;
+
     public IReadOnlyList<CodexWslDistroStatus> StaleRunning =>
         WindowsVersion is null
             ? []
