@@ -734,7 +734,8 @@ public partial class MainWindow : Window
         var seq = ++_guardRefreshSeq;
         try
         {
-            var snapshot = await _runtime.Guard.GetStatusAsync(CancellationToken.None);
+            // the files, the registry and the process starts behind it are synchronous work
+            var snapshot = await Task.Run(() => _runtime.Guard.GetStatusAsync(CancellationToken.None));
             if (_guardBusy || epoch != _guardEpoch || seq < _guardAppliedSeq)
             {
                 return; // a guard operation ran meanwhile, or a newer status is already painted
@@ -1928,8 +1929,9 @@ public partial class MainWindow : Window
             () => _runtime.Launcher.NoteRestartDeclined(),
             async (running, raised, progress, ct) =>
             {
-                var result = await _runtime.Launcher.LaunchAsync(
-                    LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised }, progress, ct);
+                // off the UI thread: the launcher scans processes and reads the registry in between
+                var options = LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised };
+                var result = await Task.Run(() => _runtime.Launcher.LaunchAsync(options, progress, ct));
                 return new AppLaunchOutcome(result.RestartedExisting, result.Elapsed);
             });
 
@@ -2171,8 +2173,9 @@ public partial class MainWindow : Window
             () => _runtime.CodexLauncher.NoteRestartDeclined(),
             async (running, raised, progress, ct) =>
             {
-                var result = await _runtime.CodexLauncher.LaunchAsync(
-                    LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised }, progress, ct);
+                // off the UI thread: the launcher scans processes and reads the registry in between
+                var options = LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised };
+                var result = await Task.Run(() => _runtime.CodexLauncher.LaunchAsync(options, progress, ct));
                 return new AppLaunchOutcome(result.RestartedExisting, result.Elapsed);
             });
 

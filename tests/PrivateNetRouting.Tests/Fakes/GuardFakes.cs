@@ -74,15 +74,23 @@ internal sealed class FakeBanSystemOps : IBanSystemOps
     /// <summary>Calls (by their name in Calls) that throw after being recorded.</summary>
     public HashSet<string> Failing { get; } = [];
 
-    public Task<BanLayersState> GetLayersStateAsync(CancellationToken ct)
+    /// <summary>The status read answers only after this completes.</summary>
+    public Task? StatusGate { get; set; }
+
+    public async Task<BanLayersState> GetLayersStateAsync(CancellationToken ct)
     {
         Calls.Add("status");
+        if (StatusGate is not null)
+        {
+            await StatusGate;
+        }
+
         if (StatusError is not null)
         {
             throw StatusError;
         }
 
-        return Task.FromResult(Layers);
+        return Layers;
     }
 
     public Task ApplyNrptAsync(CancellationToken ct)

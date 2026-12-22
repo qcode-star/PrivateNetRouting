@@ -24,7 +24,8 @@ public partial class GuardTests
         FakeElevatedRunner elevated,
         out FileLog log,
         Func<CancellationToken, Task<bool>>? chainHealth = null,
-        FakeCodexRequirementsStore? codexRequirements = null)
+        FakeCodexRequirementsStore? codexRequirements = null,
+        FakeWslRunner? wslRunner = null)
     {
         log = new FileLog(Path.Combine(_tempDir, $"guard-{Guid.NewGuid():N}.log"));
         _logs.Add(log);
@@ -35,11 +36,37 @@ public partial class GuardTests
             new ClaudeSettingsGuard(config),
             new CodexSettingsGuard(config),
             codexRequirements ?? new FakeCodexRequirementsStore(),
-            new WslConfigGuard(config, new FakeWslRunner(), () => IPAddress.Parse("192.0.2.1")),
+            new WslConfigGuard(config, wslRunner ?? new FakeWslRunner(), () => IPAddress.Parse("192.0.2.1")),
             sysProxy,
             elevated,
             log,
             chainHealth ?? (_ => Task.FromResult(false)));
+    }
+
+    [Fact]
+    public async Task StatusReadsTheDistrosWithoutWaitingForTheCoreLayers()
+    {
+        var config = new AppConfig();
+        config.Guard.HostsFile = Path.Combine(_tempDir, "hosts-parallel");
+        config.Wsl.Mode = "on";
+        config.Wsl.Distros = [new WslDistroConfig { Name = "d1", User = "u1" }];
+        var distrosAsked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var wsl = new FakeWslRunner
+        {
+            Running = ["d1"],
+            Installed = ["d1"],
+            ProbeOutput = _ =>
+            {
+                distrosAsked.TrySetResult();
+                return "SCRIPT=missing\nSETTINGS=missing\n";
+            },
+        };
+        var banOps = new FakeBanSystemOps { StatusGate = distrosAsked.Task.WaitAsync(TimeSpan.FromSeconds(10)) };
+        var service = MakeService(config, new FakeEgressPolicyStore(), banOps, new FakeSystemProxyStore(), new FakeElevatedRunner(), out _, wslRunner: wsl);
+
+        var snapshot = await service.GetStatusAsync(CancellationToken.None);
+
+        Assert.NotEqual(GuardState.Unknown, snapshot.Ban.State);
     }
 
     [Fact]

@@ -602,8 +602,10 @@ public partial class CodexUpdateWindow : Window
 
             // the launcher itself will check/bring up the chain and pass the proxy flags and env;
             // closing the window cancels the bring-up
-            await _runtime.CodexLauncher.LaunchAsync(
-                LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised }, new Progress<ChainStep>(OnChainStep), cancel.Token);
+            // the progress is created here, on the UI thread, and the launch runs off it
+            var options = LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised };
+            var progress = new Progress<ChainStep>(OnChainStep);
+            await Task.Run(() => _runtime.CodexLauncher.LaunchAsync(options, progress, cancel.Token));
             SetHintKey("CodexUpdate.Launch.Done");
         }
         catch (OperationCanceledException)

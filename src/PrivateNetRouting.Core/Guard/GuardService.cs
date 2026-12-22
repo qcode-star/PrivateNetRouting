@@ -104,6 +104,8 @@ public sealed class GuardService(
 {
     public async Task<GuardSnapshot> GetStatusAsync(CancellationToken ct)
     {
+        // the distros take seconds (wsl.exe): they are read alongside the other layers
+        var wslRead = ReadWslStatusAsync(ct);
         var (ban, policyStatus) = await GetCoreStatusAsync(ct);
 
         // one failing layer must not take the whole snapshot down (the WSL sync isolates per distro
@@ -144,15 +146,7 @@ public sealed class GuardService(
             codexStatus = new CodexSettingsStatus(GuardState.Unknown, null, FileMissing: false, EnvUpToDate: false) { Detail = ex.Message };
         }
 
-        WslConfigStatus wslStatus;
-        try
-        {
-            wslStatus = await wsl.ReadAsync(ct);
-        }
-        catch (Exception ex)
-        {
-            wslStatus = new WslConfigStatus(GuardState.Unknown, [], 0, null, $"failed to read: {ex.Message}");
-        }
+        var wslStatus = await wslRead;
 
         SystemProxyStatus sysProxyStatus;
         try
@@ -193,6 +187,18 @@ public sealed class GuardService(
             ClaudeEnabled = config.Claude.Enabled,
             CodexEnabled = config.Codex.Enabled,
         };
+    }
+
+    private async Task<WslConfigStatus> ReadWslStatusAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await wsl.ReadAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            return new WslConfigStatus(GuardState.Unknown, [], 0, null, $"failed to read: {ex.Message}");
+        }
     }
 
     private static string DisabledDetail(string app) => $"{app}.enabled=false - not synced";

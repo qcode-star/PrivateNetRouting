@@ -634,8 +634,10 @@ public partial class UpdateWindow : Window
 
             // the launcher itself will check/bring up the chain and pass the proxy flags;
             // closing the window cancels the bring-up
-            await _runtime.Launcher.LaunchAsync(
-                LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised }, new Progress<ChainStep>(OnLaunchStep), cancel.Token);
+            // the progress is created here, on the UI thread, and the launch runs off it
+            var options = LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised };
+            var progress = new Progress<ChainStep>(OnLaunchStep);
+            await Task.Run(() => _runtime.Launcher.LaunchAsync(options, progress, cancel.Token));
             SetHintKey("Update.Launch.Done");
         }
         catch (OperationCanceledException)
