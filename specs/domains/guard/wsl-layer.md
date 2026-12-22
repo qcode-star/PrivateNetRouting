@@ -98,6 +98,9 @@ not-installed/not-running distros with a reason and isolates per-distro failures
   write, `mktemp` files for the sync scripts) and are removed on exit (a concurrent sync and boot
   pass cannot tear each other's writes).
 - The boot pass always ensures the runner file itself, even in the `AlreadyOurs` case.
+- The status probe carries the `wsl.conf`, `settings.json` and `config.toml` bodies
+  base64-encoded (file content cannot forge the marker lines); the sync scripts fail fast
+  (`set -euo pipefail`) and report the failing step.
 - Ordinary distro shells never see the proxy env (only Codex's do).
 - The distro `config.toml` carries `respect_system_proxy = false` and
   `system_proxy_fallback = false` together with the network block and the privacy switches: the

@@ -37,7 +37,8 @@ environment — only the package-context launch delivers both to the real entry 
 - Package absent -> `IOException` naming the package name.
 - Script failure -> `IOException` with the PowerShell output.
 - An already running copy without flags -> the standard warn/restart contract
-  ([Running app](running-app.md)); marker = `codex.packageName` in the command line.
+  ([Running app](running-app.md)); marker = the MSIX install-path marker derived from
+  `codex.packageName` (`\WindowsApps\<packageName>_`).
 
 ## Invariants
 
@@ -54,7 +55,7 @@ environment — only the package-context launch delivers both to the real entry 
 | `codex.packageName` / `appId` / `appExecutable` | Store package / `App` / `app\ChatGPT.exe` | launch context |
 | `codex.processName` | `ChatGPT` | already-running + update close |
 | `codex.envPath` | `%USERPROFILE%\.codex\.env` | env vars expanded |
-| `codex.settingsPath` | `%USERPROFILE%\.codex\config.toml` | the `[features]` flags (`respect_system_proxy`, `system_proxy_fallback`) and the privacy switches (maintained by the guard) live here |
+| `codex.settingsPath` | `%USERPROFILE%\.codex\config.toml` | the `[features]` flags (`respect_system_proxy`, `system_proxy_fallback`), the network-proxy block and the privacy switches (maintained by the guard) live here |
 
 ## Related Specs
 

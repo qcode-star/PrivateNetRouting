@@ -52,12 +52,15 @@ Verb="runas"`, hidden window. A declined UAC (`Win32Exception`) becomes
 `ElevatedResult(false, "UAC declined: …")`.
 
 **Command line**: `<command-marker> --result-file "<path>" [--config "<path>"] [--env
-"NAME=value"]…`. `--env` carries only the asking user's `APPDATA`/`LOCALAPPDATA`/`USERPROFILE`
-(validated: absolute, no cmd metacharacters/`%`, no trailing backslash, exact names — anything
-else is dropped/refused) so the helper expands paths as the asking user, not as the
-administrator. `--config` is the running profile's config path (the default profile's
-`appsettings.json` or `profiles\<name>.json`), so the elevated action applies exactly the
-profile that asked ([Profiles](../domains/configuration/profiles.md)).
+"NAME=value"]…`. `--env` carries the asking user's profile variables (`APPDATA`,
+`LOCALAPPDATA`, `USERPROFILE`, `TEMP`, `TMP`) and the standard Windows location variables
+(`WINDIR`, `SystemRoot`, `ProgramFiles`, `ProgramFiles(x86)`, `ProgramData`) — validated:
+absolute, no cmd metacharacters/`%`, no trailing backslash, exact names; anything else is
+dropped/refused. The helper expands config paths from that map only, so paths resolve as the
+asking user, not as the administrator; a `%VAR%` outside the map is a validation error (never a
+fallback to the process environment). `--config` is the running profile's config path (the
+default profile's `appsettings.json` or `profiles\<name>.json`), so the elevated action applies
+exactly the profile that asked ([Profiles](../domains/configuration/profiles.md)).
 
 **Result file**: under the pinned `%ProgramData%\PrivateNetRouting\elevated` directory, name
 shape `<command>=<8-hex-nonce>.result`; content `ok <detail>` / `fail <message>`, written
@@ -89,7 +92,9 @@ pins the system hosts file and PowerShell (`PinSystemLocations`).
 - `BanPartiallyRemovedException` (guard ban-off): every layer is attempted, then the
   aggregated failure is raised.
 - Cancellation while waiting surfaces as `OperationCanceledException` and drops the `.cancel`
-  marker so the helper aborts what it started.
+  marker so the helper aborts what it started. A helper aborted by the cancel marker reports a
+  failure result (`cancelled before the start`/`cancelled before the stop`, not `ok`); a start
+  cancelled mid-way stops the daemon it started.
 
 ## Invariants
 

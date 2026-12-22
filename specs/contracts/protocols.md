@@ -40,8 +40,9 @@ that cannot be resolved or reached directly is a `502`, never a detour through t
 
 SOCKS5: method offer (no-auth or RFC 1929 pair), CONNECT with ATYP 1 (IPv4) / 3 (name) / 4
 (IPv6); REP != 0 is a refusal. DoH: `GET /dns-query?dns=<base64url>` with
-`Accept: application/dns-message`; a 200 body is a DNS wire message; A records + min TTL are
-the answer; NXDOMAIN/NODATA are negative answers.
+`Accept: application/dns-message`; a 200 body is a DNS wire message (Content-Length form only —
+chunked transfer encoding is refused); A records + min TTL are the answer; NXDOMAIN/NODATA are
+negative answers.
 
 ## Error Propagation
 
@@ -49,7 +50,8 @@ the answer; NXDOMAIN/NODATA are negative answers.
   request; unparsable input is closed without a response.
 - After the 200 no proxy bytes are ever injected (a 502 would corrupt the client's TLS).
 - SOCKS5/DoH protocol errors surface as `IOException`/`FormatException` at the caller (the
-  proxy turns them into 502 or into a resolver failover).
+  proxy turns them into 502 or into a resolver failover). A DoH body with TC=1, chunked
+  transfer encoding or a malformed DNS label is a `FormatException`.
 - Parse error strings never echo URL paths/queries (token hygiene) and never carry control
   characters (log-forgery hygiene).
 

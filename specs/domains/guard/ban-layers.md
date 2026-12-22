@@ -17,8 +17,10 @@ probes that verify a change on real traffic.
 
 **Hosts block** (`HostsFileBlock.Apply/Remove/Read`): begin marker line, optional comment,
 `0.0.0.0 <domain>` lines (the union of `banHosts`), end marker. `Apply` is idempotent (an
-equal block is a no-op); `Remove` no-ops when absent. An unterminated block (begin without
-end) makes `Read` report "present, 0 entries, not current" and `Apply`/`Remove` **refuse**
+equal block is a no-op); `Remove` no-ops when absent; a missing hosts file (e.g. a custom path
+not created yet) is treated as empty and created by the rewrite (parent directories included).
+An unterminated block (begin without end) makes `Read` report "present, 0 entries, not current"
+and `Apply`/`Remove` **refuse**
 ("refusing to rewrite it"). The rewrite is encoding-preserving (UTF-8 BOM kept, Latin-1
 fallback), CRLF, atomic (`File.Replace` from a temp file), retrying sharing violations; foreign
 lines are untouched.

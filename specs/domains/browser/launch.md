@@ -32,7 +32,8 @@ of ours to raise — the question is only "start anyway?"; a refusal is `Cancell
 Outcomes: `Launched`, `CheckOnly` (probe only), `Cancelled`, `AlreadyRunning`. The result carries
 `EgressResponded` and the elapsed time. "Already running" (our profile dir as a whole argument
 in another process's command line) short-circuits to a note, not a duplicate instance: launches
-inside the launcher are serialized and re-checked there, not only by the CLI/GUI.
+inside the launcher are serialized and re-checked there, not only by the CLI/GUI; a launch
+within the last 5 s also counts as already running (the WMI visibility grace).
 
 ## Error Handling
 

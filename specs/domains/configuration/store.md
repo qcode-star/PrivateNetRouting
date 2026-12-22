@@ -10,7 +10,7 @@ layout survive (`JsonTextPatch`), and reload into a running composition with an 
 
 - `src/PrivateNetRouting.Core/Configuration/AppConfigStore.cs` — `LoadOrCreate`, `Update`/`UpdateAsync`, `ReloadInto`, `GetDefaultConfigPath`
 - `src/PrivateNetRouting.Core/Configuration/JsonTextPatch.cs` — the byte-level surgical editor
-- `src/PrivateNetRouting.Core/SystemOps/AtomicFile.cs` — one-step replace (temp + `File.Replace`/`Move`, symlink resolution)
+- `src/PrivateNetRouting.Core/SystemOps/AtomicFile.cs` — one-step replace (temp + `File.Replace`/`Move`, symlink resolution, brief sharing-violation retry, move fallback when the target vanished)
 
 ## Behavior
 
@@ -19,8 +19,10 @@ file is created from the coded defaults **before** expansion (the file keeps `%V
 written); the in-memory copy has exactly the documented path keys expanded (`logging.directory`,
 `powerShellPath`, `forwardProxy.activityMarkerPath`, `chain.tailscale.stateDir`, `claude.aliasPath`,
 `claude.settingsPath`, `claude.update.cacheDir`, `codex.settingsPath`, `codex.requirementsPath`, `codex.envPath`,
-`browser.*` paths, `guard.hostsFile`). An explicit override map wins over the process
-environment (the elevated helper passes the asking user's profile that way).
+`browser.*` paths, `guard.hostsFile`). With an explicit override map (the elevated helper passes
+the asking user's profile variables that way) the map is the only environment source: an unknown
+`%VAR%` in a path is an error, never a fallback to the process environment, and the validator
+expands the tailscale paths with the same map.
 
 **Update** (`Update(mutate)`): read-modify-write serialized per process (`WriteGate`); the
 mutated model is diffed against the read one and only changed values are spliced via
@@ -38,9 +40,10 @@ returns whether a restart is required — `true` when the `forwardProxy` or `cha
 differ (they are deliberately NOT replaced: the running proxy/chain stay one snapshot) or when
 a composition-captured value differs: the whole `Logging` section, `PowerShellPath`,
 `Claude.Enabled`, `Claude.AliasPath`, `Claude.Update.PackageName`, `Codex.Enabled`,
-`Codex.PackageName`, `Codex.ProcessName`, and the WSL distro **names**. The watchdog and the
-`claude`/`codex` sections (incl. nested `Update`) are copied in place so composition-time
-references keep working; `Wsl`/`Browser`/`Guard`/`Ui`/top-level scalars are replaced wholesale.
+`Codex.PackageName`, `Codex.ProcessName`, the whole `Profile` section, and the WSL distro
+**names**. The watchdog and the `claude`/`codex` sections (incl. nested `Update`) are copied in
+place so composition-time references keep working; `Wsl`/`Browser`/`Guard`/`Profile`/`Ui` and
+top-level scalars are replaced wholesale.
 
 ## Error Handling
 

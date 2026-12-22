@@ -70,9 +70,11 @@ path where a dial leaves this machine itself, so the same refusals carry more we
 - The helper validates everything it takes on trust
   ([Elevated helper](../domains/elevated-helper.md)): result file only under the pinned
   `%ProgramData%\PrivateNetRouting\elevated` shape, config must be an absolute local `.json`,
-  the statedir must be an inert absolute local path, only the three asking-user profile
-  variables pass through `--env`. System binaries (PowerShell, hosts file, the standard
-  per-machine Tailscale install) are pinned regardless of what the user-writable config names.
+  the statedir must be an inert absolute local path, only the asking user's profile variables
+  and the standard Windows location variables pass through `--env`, and config paths expand
+  from that map only (an unknown variable is refused). System binaries (PowerShell, hosts file,
+  the standard per-machine Tailscale install) are pinned regardless of what the user-writable
+  config names.
 - The privileged surface is exactly: hosts file block, NRPT rule, firewall group, HKLM policy
   values, DNS cache flush, and (chain helper) start/stop of the sidecar daemon.
 

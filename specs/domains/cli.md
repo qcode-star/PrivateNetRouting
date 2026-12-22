@@ -71,6 +71,8 @@ English always (rule #1).
 - The hidden markers are exactly the ones both hosts recognize (`--proxy-worker`,
   `--watchdog-worker`, `--elevated-*`) — see [Host <-> Core](../contracts/host-core.md).
 - A verb never mutates state in `--check-only` mode.
+- A malformed verb, action or option is rejected before the config is loaded, so a typo never
+  creates the default config file.
 - Both watchdog refusals — "chain not fully up" and "beside a running stopper" — are exit 1.
 
 ## Configuration

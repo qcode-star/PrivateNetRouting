@@ -56,7 +56,10 @@ aimed at a listener that already went away must not stop its successor. Signalli
 
 **Detach/handover** (`DetachAsync`): stop listening for stop requests, stop the in-process
 service, spawn the worker — clients see only a short gap. If the port is already held (by a
-worker or anyone), leave it as-is. The chain-level wrapper
+worker or anyone), leave it as-is. If the spawn fails (spawn error, timeout, cancellation), the
+in-process listener is started again (and listens for stop requests again) before the error is
+rethrown and a restore failure is logged as an error — a failed handover never leaves the proxy
+without a listener. The chain-level wrapper
 `ChainSupervisor.HandOverProxyAsync` runs this under the chain operation lock, bounded by
 `forwardProxy.handoverLockWaitSeconds` (past the bound: hand over without the lock + warning).
 
@@ -66,6 +69,8 @@ worker or anyone), leave it as-is. The chain-level wrapper
 - A worker that dies before binding surfaces as `IOException` with the stderr log name.
 - A stale stop request is ignored (logged Debug), never applied to a newer listener.
 - Stop tolerates a foreign owner (warning only) — it is never killed.
+- A failed handover restores the in-process listener before the error surfaces; only a failed
+  restore leaves the port without an owner (logged as an error).
 
 ## Invariants
 
@@ -80,6 +85,8 @@ worker or anyone), leave it as-is. The chain-level wrapper
   only this process's idle instance).
 - The handover never happens mid-stop of another process's chain operation: it waits for the
   chain lock first (bounded).
+- A failed handover leaves the in-process listener running (restored), unless the restore itself
+  fails (logged).
 
 ## Related Specs
 

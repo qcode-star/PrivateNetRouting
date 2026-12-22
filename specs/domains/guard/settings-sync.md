@@ -30,8 +30,8 @@ inside distros.
 
 `NO_PROXY` = `localhost`, `127.0.0.1`, `::1`, `.local` + each `bypassDomains` zone in two forms
 (`zone`, `.zone`). Every other key of the file survives; the file is re-serialised (indented
-JSON — comments of the original are not kept). A non-object `env`/root is a hard refusal:
-`InvalidDataException`, file untouched.
+JSON — comments of the original are not kept). A non-object `env`/root is a hard refusal: the
+status reads `Unknown` and `Sync` throws `InvalidDataException` with the file untouched.
 
 **Codex `config.toml`**, the maintained tables and top-level key:
 
@@ -111,8 +111,10 @@ falls back to disabled. Turning it off is an account/workspace action, not a loc
 `NO_PROXY` = `BuildNoProxy`; `NODE_USE_ENV_PROXY` = `1` — Node's built-in HTTP clients ignore the
 proxy env without it, and Codex's browser/computer-use helpers are Node programs). Any spelling of
 a maintained key (lowercase, `export ` prefix) is rewritten to canonical uppercase `KEY=value`;
-foreign lines survive byte for byte; the file always ends with a newline. `UpToDate` accepts the
-Windows form **or** the WSL-gateway resting form (same scheme `http`, same port, host a private
+foreign lines survive byte for byte; the file always ends with a newline. The `.env` check takes
+the last occurrence of a key (like the dotenv loaders): a stale duplicate after a good line is
+not up to date. `UpToDate` accepts the Windows form **or** the WSL-gateway resting form (same
+scheme `http`, same port, host a private
 IPv4) for the proxy values; `NO_PROXY` and `NODE_USE_ENV_PROXY` must match exactly. The launcher
 refreshes the Windows form back before every launch.
 

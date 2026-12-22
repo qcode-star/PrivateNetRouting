@@ -53,7 +53,7 @@ Logging: every tick is Debug; Info carries only a busy-reason change and the aut
 - `pnr watchdog` -> foreground stopper in the terminal.
 
 **One stopper at a time** (`WatchdogWorker.RefusalReason`): the foreground form refuses beside
-any running stopper (exit 0 — a normal no-op); a worker steps aside only for another worker
+any running stopper (exit 1 — a refusal); a worker steps aside only for another worker
 with a lower pid (never for a foreground stopper — a race leaves the worker); a stopped chain
 refuses ("nothing to watch"). Spawn is serialized by `watchdog.spawn.lock` (fail-open).
 

@@ -92,14 +92,14 @@ another process answers "locked".
 | `logging.keep` | 2 | age files kept (>= 1) |
 
 Log names in use: `forward-proxy`, `chain`, `launcher`, `codex-launcher`, `browser`,
-`watchdog`, `updater`, `codex-updater`, `guard`, `appupdate` (+ `chain-elevated.log` in the
+`watchdog`, `updater`, `codex-updater`, `codex-wsl`, `guard`, `appupdate` (+ `chain-elevated.log` in the
 pinned helper directory, `app-crash.log`, `forward-proxy.err.log`, `watchdog.err.log`,
 `daemon.out/err.log`, `watch.err.log` as side logs).
 
 ## Extension Points
 
 - A new subsystem log: add one `FileLog` in `ProxyRuntime.FromConfig` (the composition owns
-  all ten) and keep the one-file-per-name rule.
+  every log) and keep the one-file-per-name rule.
 
 ## Related Specs
 

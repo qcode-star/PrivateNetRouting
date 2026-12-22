@@ -59,7 +59,8 @@ probe name; any failure counts dead, including negative answers — a route-only
 resolver sinks to the back). Result list is live-first; cooldowns clear on refresh. No
 background work before the first request (`AnUnusedPoolDoesNoBackgroundWork`); an empty pool
 retries on a backoff (15 s doubling to the refresh interval) and `EnsureLiveAsync` is
-throttled (5 s minimum gap doubling to 15 s).
+throttled (5 s minimum gap doubling to 15 s). A refresh cancelled by pool disposal propagates
+cancellation and is not counted as a failed round.
 
 Netmap discovery (`TailscaleNetmapDohSource`): runs `<cliPath> --socket <socket> debug netmap`
 (40 s hard timeout, stdout/stderr drained concurrently), extracts `http(s)://host[:port]/dns-query`
@@ -74,8 +75,11 @@ hosts are skipped (Warn once per distinct message).
   mix of failures becomes `IOException("doh: all endpoints failed …")`.
 - Any other endpoint error (bad certificate included) -> `MarkDead` (cooldown) + failover.
 - Only the caller's own cancellation aborts a resolution.
-- A truncated DNS question/answer is an error, never an empty (cacheable NODATA) answer.
-- HTTP non-200 from a DoH endpoint -> `FormatException` (counts as endpoint failure).
+- A truncated DNS question/answer is an error, never an empty (cacheable NODATA) answer; a
+  response with TC=1 or a malformed label length is rejected the same way (a retryable endpoint
+  failure).
+- HTTP non-200 or chunked transfer encoding from a DoH endpoint -> `FormatException` (counts as
+  endpoint failure).
 
 ## Invariants
 

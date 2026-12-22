@@ -13,6 +13,7 @@ activity marker fresh so idle auto-stop never kills the chain under it.
 - `src/PrivateNetRouting.Core/Updater/ClaudeUpdater.cs` — the MSIX orchestrator (detail: [Claude MSIX update](claude-msix.md))
 - `src/PrivateNetRouting.Core/Updater/CodexUpdater.cs` — the Store orchestrator (detail: [Codex Store update](codex-store.md))
 - `src/PrivateNetRouting.Core/Updater/CodexWslUpdater.cs` — the distro Linux CLI (detail: [Codex WSL runtime](codex-wsl-runtime.md))
+- `src/PrivateNetRouting.Core/Updater/UpdaterChain.cs` — the shared `Chain` phase step (live CONNECT roundtrip, on failure an idempotent bring-up, then the roundtrip again)
 - `src/PrivateNetRouting.Core/Updater/ClaudeProcessSource.cs` — running-Claude handles for the close step (shared)
 - `src/PrivateNetRouting.Core/Updater/PowerShellAppxPackageSource.cs` — `Get-AppxPackage`/`Add-AppxPackage` wrapper
 
@@ -37,8 +38,8 @@ check offered vs installed
   -> (Codex WSL) Windows CLI version vs the distro runtime -> download through the proxy
        -> unpack -> install into every stale running distro
   -> re-read installed version:
-       reached the offered version -> Installed
-       unchanged                   -> NoChange  (CLI exits non-zero)
+       the target version reached  -> Installed
+       no advance                  -> NoChange  (CLI exits non-zero)
 ```
 
 Shared close semantics (before an install): graceful `CloseMainWindow`, wait
@@ -65,7 +66,7 @@ close entirely (Claude: no `-ForceApplicationShutdown`, an in-use install fails 
 | Key | Default | Notes |
 |---|---|---|
 | `claude.update.packageName` / `packageHost` | Claude / downloads host | identity + URL gate |
-| `claude.update.updateFeedUrl` | Claude's own update feed | empty = do not ask (journal stays) |
+| `claude.update.updateFeedUrl` | Claude's own update feed (per-OS-architecture path) | empty = do not ask (journal stays) |
 | `claude.update.cacheDir` | `%LOCALAPPDATA%\PrivateNetRouting\update-cache` | chunks + packages |
 | `claude.update.chunkBytes` / `parallelChunks` / `chunkRetries` / `retryDelaySeconds` | 8 MiB / 6 / 3 / 5 | download tuning |
 | `claude.update.chunkTimeoutSeconds` / `headTimeoutSeconds` | 1800 / 30 | per-chunk / HEAD bound |
@@ -73,7 +74,7 @@ close entirely (Claude: no `-ForceApplicationShutdown`, an in-use install fails 
 | `codex.update.updateVersionUrl` | OpenAI's version manifest | empty = no offered version |
 | `codex.update.updateTimeoutSeconds` | 1800 | hard limit of one Store update |
 | `codex.wsl.enabled` / `windowsCliPath` / `releaseBaseUrl` | on / app CLI / vendor CDN | the distro runtime half |
-| `codex.wsl.runtimeRoot` / `cacheDir` / `timeoutSeconds` | app's cache / local cache / 1800 | install target and bounds |
+| `codex.wsl.runtimeRoot` / `cacheDir` / `timeoutSeconds` | app's cache / local cache / 1800 | install target and bounds; cache holds one file per version/target plus its `.sha256` sidecar |
 | `wsl.distros` | empty | distros the app works with (shared with the guard) |
 | `closeWaitSeconds` / `killSettleSeconds` | 25 / 3 | the shared close |
 

@@ -39,7 +39,11 @@ version and target inside must match) -> per distro an install script runs as th
 user: a fresh `runtime-<uuid>` directory (0700) with the five files (755), an atomic `current`
 symlink switch (`ln -s` + `mv -Tf`), the runtimes beyond the previous one removed, `PNR-OK` as
 the success marker -> the version is re-read and must equal the Windows CLI's. The staging
-directory is removed after the install; the tarball stays in `codex.wsl.cacheDir` for reuse.
+directory is removed after the install; the tarball stays in `codex.wsl.cacheDir` for reuse. A
+cache hit trusts a `<file>.sha256` sidecar matching the manifest digest; a missing or different
+sidecar re-hashes the file, and a mismatch discards the cached file and downloads it again.
+Concurrent downloads of the same target serialise on `<file>.lock`; the download uses a unique
+temp file and writes the digest sidecar atomically.
 
 **Distro set**: every configured running distro (or the one named by `--distro`); a stopped
 distro is left alone and the run says so. Distros of different architectures are grouped by
@@ -59,8 +63,9 @@ failure is a hint — the Store result stays as it is.
 
 - The app package/Windows CLI missing or unreadable -> the status carries the reason; the
   update throws.
-- A release manifest without the version's tag/digest -> `IOException` (a misdirected page is
-  not trusted).
+- A release manifest without the version's tag/digest (a non-object manifest or a non-string
+  tag/asset/digest field counts as missing) -> `IOException` (a misdirected page is not
+  trusted).
 - A package that fails the sha256 or describes another version/target -> `IOException`, nothing
   is installed.
 - A distro script failure -> `IOException` with the script output tail; the script's trap
@@ -90,7 +95,7 @@ failure is a hint — the Store result stays as it is.
 | `codex.wsl.windowsCliPath` | `app\resources\codex.exe` | relative to the package InstallLocation |
 | `codex.wsl.releaseBaseUrl` | `https://releases.openai.com/codex/releases` | public vendor CDN |
 | `codex.wsl.runtimeRoot` | `.local/share/codex/desktop-cli/public` | relative to the distro user's home |
-| `codex.wsl.cacheDir` | `%LOCALAPPDATA%\PrivateNetRouting\update-cache\codex-wsl` | one file per version/target |
+| `codex.wsl.cacheDir` | `%LOCALAPPDATA%\PrivateNetRouting\update-cache\codex-wsl` | one file per version/target (+ `.sha256` sidecar) |
 | `codex.wsl.timeoutSeconds` | 1800 | download + install deadline |
 | `wsl.distros` | empty | the app's distros; an empty list turns the feature off |
 

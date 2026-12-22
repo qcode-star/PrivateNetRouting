@@ -21,8 +21,9 @@ checks first): `tailscaled --tun=userspace-networking [--windows-mode=dev] --sta
 launched through `cmd` with `daemon.out.log`/`daemon.err.log` in the statedir.
 
 **Elevation decision** (`chain.tailscale.elevation`): `never`/`always` force a mode; `auto`
-(the default) probes the binary version — below `1.104.1` (or unknown) elevates, because that
-release is where the named pipe stopped being Administrators-owned. The direct path always
+(the default) probes the binary version once and caches the answer — below `1.104.1` (or
+unknown) elevates, because that release is where the named pipe stopped being
+Administrators-owned. The direct path always
 passes `--windows-mode=dev`; the elevated path derives the dev flag from the version of the
 binary it actually runs (1.104.1+ gets it even elevated). The elevated start pins the
 **standard per-machine install** regardless of `tailscaledPath`/`cliPath` (the user-writable

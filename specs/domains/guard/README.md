@@ -51,7 +51,7 @@ Layer verdicts:
 | Layer | `On` requires | `Partial` | `Off` |
 |---|---|---|---|
 | Local ban | hosts block present+current AND NRPT > 0 AND firewall > 0, all current with config | any layer present but missing/stale | nothing present |
-| Egress policy | `egressProxyUrl` = expected AND `disableWslSessions=0` AND `disableAutoUpdates=1` AND the Codex requirements up to date (or Codex off in the config) | set but wrong / requirements lagging | no url |
+| Egress policy | each enabled app's half is in place: Claude — `egressProxyUrl` = expected AND `disableWslSessions=0` AND `disableAutoUpdates=1`; Codex — the requirements file up to date | one half in place / a value wrong / requirements present but lagging or unreadable | no enabled app carries any policy (no Claude url and no Codex requirements) |
 | Claude settings | full proxy env in sync AND zero privacy/attribution drift | any drift | file absent; app disabled in config |
 | Codex settings | `respect_system_proxy=false`, `system_proxy_fallback=false`, the network_proxy block and `.env` up to date | any of the four missing/wrong | both files absent; app disabled in config |
 | WSL | every enabled check of every active distro matches | mixed / unknown gateway | layer off / nothing active |

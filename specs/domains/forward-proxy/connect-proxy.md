@@ -29,8 +29,9 @@ Pipeline order per accepted connection (`HandleClientAsync`):
    1..63 bytes per label, <= 253 total). Host is normalized (trim trailing dot, lowercase).
    The header block is scanned for `X-Pnr-Probe` -> `IsProbe`. Parse errors never echo URL
    paths/queries (token hygiene).
-3. **Target policy** (`ConnectTargetPolicy`) — forbidden before any dial: `localhost` /
-   `*.localhost`; IP literals that are loopback, unspecified (`0.0.0.0`, `::`, the whole
+3. **Target policy** (`ConnectTargetPolicy`) — forbidden before any dial (matched
+   case-insensitively with trailing dots trimmed): `localhost` / `*.localhost`; IP literals
+   that are loopback, unspecified (`0.0.0.0`, `::`, the whole
    `0.0.0.0/8`), `255.255.255.255`, IPv4 link-local `169.254.0.0/16`, IPv6 `fe80::/10`;
    IPv4-mapped IPv6 is mapped down first. Forbidden -> `403 Forbidden` + Warn. Private ranges
    and the tailnet stay allowed.

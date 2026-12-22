@@ -17,8 +17,9 @@ of our own, no UAC, no chain.
 **Check** (`CheckAsync`): `Get-AppxPackage` by `codex.packageName` (absent -> `IOException`) ->
 `StoreUpdateSource.HasUpdateAsync(storeProductId)` (a non-null catalog item = update; the
 Store answer carries no version) -> if an update exists, `CodexVersionManifest` (GET
-`codex.update.updateVersionUrl` through the live proxy; a manifest that names a different
-storeProductId is ignored; any failure = "no version", never hides the update). Result:
+`codex.update.updateVersionUrl` through the live proxy; a manifest that is not a JSON object,
+lacks a string `storeProductId` or names a different one is ignored; any failure = "no
+version", never hides the update). Result:
 `CodexUpdateCheck(Installed, UpdateAvailable, StoreUnavailable, OfferedVersion)`. A Store
 failure is `StoreUnavailable=true` (Warn, not an error). No chain, no UAC.
 
@@ -27,15 +28,16 @@ failure is `StoreUnavailable=true` (Warn, not an error). No chain, no UAC.
 deliberately) -> `UpdateAppByPackageFamilyNameAsync` (a null item -> `IOException` "the Store
 queued no update…" — Codex is already closed) -> `onHandle` callback (the window's "Stop"
 button cancels the Store item) -> poll `GetStatus()` every 1 s until `Completed`/`Error`/
-`Canceled` under `updateTimeoutSeconds`. Completed -> re-read: a differing version is
-`Installed`; unchanged is **NoChange** (CLI non-zero — Codex has no force-reinstall). Caller
+`Canceled` under `updateTimeoutSeconds`. Completed -> re-read: a version that moved forward
+(numeric compare; same versions in other formats are equal) is `Installed`; unchanged or not
+advanced is **NoChange** (CLI non-zero — Codex has no force-reinstall). Caller
 cancellation cancels the Store item then rethrows; timeout cancels then throws.
 
 The Store item is not the only progress source. Each status query is bounded (3 s): a query
 that stops answering marks the item unresponsive (Warn) and is not repeated — the run follows
 the installed version instead. While the item is in flight the installed package is re-read
-every 10 s (`Get-AppxPackage`); a version different from the one seen before the update is the
-update having happened (Done, Info), because the Store installs and registers the package
+every 10 s (`Get-AppxPackage`); a version that advanced past the one seen before the update is
+the update having happened (Done, Info), because the Store installs and registers the package
 itself and its item can keep reporting a stale percentage long after the registration. Both
 bounds are constructor options with those defaults (the tests shrink them).
 

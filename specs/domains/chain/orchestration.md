@@ -22,17 +22,20 @@ unknown -> tailscale):
   2. **Keeper** — skipped when running; else mark raised, start.
   3. **Node** — when `BackendState == "Running"`: skipped. Else mark raised; on
      `"NoState"`/`"NeedsLogin"` run the interactive login (the auth URL rides progress as
-     `ChainStep.AuthUrl` + "open this address to authenticate: …"; `"NeedsMachineAuth"` after
-     login reports waiting for device approval), then `up` with the resolved control URL
-     (configured `loginServer` -> node's own `ControlURL` -> system one -> default), then
-     re-read: must be `"Running"`.
+     `ChainStep.AuthUrl` + "open this address to authenticate: …"; the log record of the step
+     carries a redacted placeholder instead — the one-time token never lands in the log;
+     `"NeedsMachineAuth"` after login reports waiting for device approval), then `up` with the
+     resolved control URL (configured `loginServer` -> node's own `ControlURL` -> system one ->
+     default), then re-read: must be `"Running"`.
   4. **Proxy** (every non-skipped shape) — skipped when running; else mark raised, start.
   5. **Health** — CONNECT roundtrip every 1 s until `healthWaitSeconds` (each attempt capped to
-     the remaining budget); success fires the `chainRaised` hook; deadline -> `ChainException("health")`.
+     the remaining budget; the delay never runs past the deadline and the last failed attempt
+     returns at once); success fires the `chainRaised` hook; deadline -> `ChainException("health")`.
 
 - *socks5 / http*: **Egress** first (the upstream's own CONNECT check, polled to the same
-  deadline; a hanging upstream ends as `ChainException("egress")`, an attempt-deadline timeout
-  folds into "not reachable"), then **Proxy** (unless skipped), then **Health**.
+  deadline and remaining-budget rules; a hanging upstream ends as `ChainException("egress")`, an
+  attempt-deadline timeout folds into "not reachable"), then **Proxy** (unless skipped), then
+  **Health**.
 
 **Stop** (`StopCoreAsync`) — strict reverse: `Proxy.stop -> cli.down -> daemon.kill ->
 keeper.kill`; every step runs even after earlier failures (the first failure is raised as
@@ -56,7 +59,8 @@ serialize independently; a shared directory serializes them together (safe, slow
 ([Profiles](../configuration/profiles.md)).
 
 **Cancellation contract**: every link catch filters `OperationCanceledException` before
-wrapping into `ChainException` — cancellation always surfaces unwrapped.
+wrapping into `ChainException` — cancellation always surfaces unwrapped; a probe's own attempt
+timeout counts as a failed attempt, only the caller's cancellation cancels the operation.
 
 **Hooks**:
 - `chainRaised` — fires only at the end of a fully successful bring-up (wired to the watchdog

@@ -31,7 +31,9 @@ public sealed record DiagnosticsSummary(bool ChainStopped, IReadOnlyList<DiagSec
   the socks5 one with its user and never the password, plus reachability).
 - **proxy**: running-with-pid / "port held by another process of ours" / stopped; listener
   list; the WSL bind (flagged when stale vs the current gateway); connection counters (or
-  "n/a — the proxy lives in another process"); the activity marker's age. The local case is
+  "n/a — the proxy lives in another process"); the activity marker's age (a stamp further in the
+  future than the 5-minute tolerance reads `marker in the future — ignored`, Warn — the same rule
+  as the watchdog usage probe). The local case is
   selected by `IsRunningInThisProcess`; the "held by" line names the TCP table's owner PID, so a
   summary built by `pnr status` never prints its own pid for the GUI's or a worker's listener.
 - **health**: the CONNECT roundtrip `OK in N ms (first response line)` / `failed in N ms: …`;
@@ -47,9 +49,11 @@ nothing is running and that is expected while neither app is needed. In the skip
 forward-proxy port is not consulted; the proxy section says "skipped — the applications point
 at …" and the CONNECT roundtrip runs against the applications endpoint.
 
-`LogStore`: `List()` (files matching `*.log`/`*.log.<digits>`), `ReadTail(name, lines)`
-(backwards chunked read, path traversal rejected), `Rotate(name, keep)` (shift a free file —
-"rotated" / "unknown log name" / "no such log file" / "locked by another process").
+`LogStore`: `List()` (files matching `*.log`/`*.log.<digits>`, the digit suffix non-empty),
+`ReadTail(name, lines)` (backwards chunked read, path traversal rejected; a non-positive count
+returns no lines), `Rotate(name, keep)` (shift a free file — "rotated" / "unknown log name" /
+"no such log file" / "locked by another process" when held / "rotation failed (…)" for another
+IO failure).
 
 ## Error Handling
 

@@ -30,7 +30,8 @@ is not reported as progress).
 
 **Download** (`FragmentDownloader`): `chunkBytes`-sized ranges (`part{n:0000}` under
 `<target>.parts`), up to `parallelChunks` workers, per-chunk retry (`chunkRetries` with
-`retryDelaySeconds`), per-chunk timeout, HEAD for the total size. Resume manifest
+`retryDelaySeconds`), per-chunk idle-read timeout (every received byte restarts the window),
+HEAD for the total size (a failed HEAD surfaces as `IOException`). Resume manifest
 `resume.manifest` binds parts to exactly (`url`, `length`, `chunkBytes`); a mismatch discards
 the whole `.parts` directory. A second concurrent download of the same target is refused
 (`<target>.lock`). Success concatenates, verifies the length, deletes `.parts`; an already

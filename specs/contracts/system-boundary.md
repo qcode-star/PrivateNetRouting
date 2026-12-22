@@ -38,8 +38,9 @@ reached without an interface that the tests can fake.
 
 Static system helpers (not interfaces, but boundary code): `ProcessOps` (cmd launching with
 file redirection that outlives the app, handle pinning), `WindowsPrivilege`, `ProcessMatch`
-(PID-reuse-safe matching/kills), `AtomicFile`, `CommandLineSafety`, `ElevatedHelperArguments`,
-`ElevatedHelperTrust`, `WslGateway`.
+(PID-reuse-safe matching/kills), `AtomicFile`, `FileLock` (per-target cross-process write lock),
+`ShellQuoting` (single PowerShell/bash literal quoting), `CommandLineSafety`,
+`ElevatedHelperArguments`, `ElevatedHelperTrust`, `WslGateway`.
 
 ## Initialization
 
