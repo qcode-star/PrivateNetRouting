@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -433,6 +434,7 @@ public partial class BrowserProfileWindow : Window
             // the profile files, the shortcut and the config write stay off the UI thread
             var request = new BrowserProfileRequest(kind, folderText, exe, shortcutOn, shortcutText);
             Result = await Task.Run(() => _profiles.Create(request));
+            _creating = false; // the result closes the dialog, which OnClosing refuses while creating
             DialogResult = true;
         }
         catch (Exception ex)
@@ -454,6 +456,17 @@ public partial class BrowserProfileWindow : Window
                 RefreshState(kindChanged: false);
             }
         }
+    }
+
+    /// <summary>The creation cannot be abandoned half-way: the window stays until it has finished.</summary>
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (_creating)
+        {
+            e.Cancel = true;
+        }
+
+        base.OnClosing(e);
     }
 
     private static string? SafeFullPath(string path)
