@@ -60,6 +60,13 @@ public partial class GuardTests
         "RUNNER=ours\nWSLCONF=present\n[boot]\ncommand=\""
         + WslConfigGuard.BootRunnerPath(new WslConfig().StartupScriptPath) + "\"\nWSLCONF=END\n";
 
+    /// <summary>A refused Claude half writes none of its files — every script sent belongs to the Codex half.</summary>
+    private static void OnlyTheCodexHalfWrote(FakeWslRunner runner) => Assert.All(
+        runner.Scripts,
+        s => Assert.True(
+            s.Script.Contains("ENVFILE=written", StringComparison.Ordinal) || s.Script.Contains("CODEXCFG=written", StringComparison.Ordinal),
+            s.Script));
+
     [Fact]
     public void WslWritersUseUniqueTempNames()
     {
@@ -1176,4 +1183,25 @@ public partial class GuardTests
     /// payload, a failed backup or a failed replacement stops them with a FAILED line instead of
     /// truncating a settings file and reporting success.
     /// </summary>
+
+    [Fact]
+    public async Task WslSyncRunsTheCodexHalfWhenTheClaudeHalfFails()
+    {
+        var runner = new FakeWslRunner
+        {
+            Running = ["d1"],
+            Installed = ["d1"],
+            ProbeOutput = _ => "PYTHON3=missing\nSCRIPT=missing\nSETTINGS=missing\n",
+        };
+        var guard = new WslConfigGuard(WslConfig("on", ("d1", "u1")), runner, () => IPAddress.Parse("192.0.2.1"));
+
+        var result = await guard.SyncAsync(CancellationToken.None);
+
+        var distro = Assert.Single(result.Distros);
+        Assert.True(distro.Failed);
+        Assert.Contains("python3", distro.Reason);
+        Assert.Contains(runner.Scripts, s => s.Script.Contains("ENVFILE=written", StringComparison.Ordinal));
+        Assert.Contains(runner.Scripts, s => s.Script.Contains("CODEXCFG=written", StringComparison.Ordinal));
+        Assert.DoesNotContain(runner.Scripts, s => s.Script.Contains("SETTINGS=written", StringComparison.Ordinal));
+    }
 }

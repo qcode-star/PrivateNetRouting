@@ -58,7 +58,9 @@ is nothing to maintain locally.
   Codex tables) is refused and left byte for byte — `SettingsSyncRefusesANonObjectRootOrEnvAndLeavesTheFileUntouched`,
   `CodexNetworkProxyRefusesConflictingShapesAndLeavesTheFileUntouched`,
   `CodexPrivacyRefusesShapesItCannotEditSurgically`, `CodexEditorsRefuseANonTableFeaturesValue`.
-- One app's failure never stops the other's sync — `SettingsSyncIsolatesTheFailingApplication`.
+- One app's failure never stops the other's sync — `SettingsSyncIsolatesTheFailingApplication`. The
+  same holds between Codex's `config.toml` and `.env` —
+  `CodexSyncWritesTheEnvFileEvenWhenTheConfigCannotBeExtended`.
 
 ## Invariants
 

@@ -260,7 +260,7 @@ public partial class GuardTests
         var d1 = Assert.Single(result.Distros);
         Assert.True(d1.Failed);
         Assert.Contains("not a JSON object", d1.Reason);
-        Assert.Empty(runner.Scripts); // nothing was written, the boot script refuses the same file
+        OnlyTheCodexHalfWrote(runner); // the boot script refuses the same file
     }
 
     [Fact]
@@ -379,7 +379,7 @@ public partial class GuardTests
         var d1 = Assert.Single(result.Distros);
         Assert.True(d1.Failed);
         Assert.Contains("dedicated directory", d1.Reason);
-        Assert.Empty(runner.Scripts); // nothing was written
+        OnlyTheCodexHalfWrote(runner);
     }
 
     [Fact]

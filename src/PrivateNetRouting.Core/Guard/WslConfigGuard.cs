@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -477,31 +478,20 @@ public sealed class WslConfigGuard(
         // only the Claude pass bakes the gateway address (into settings.json): the Codex snippet
         // recomputes it at every shell start, so a Codex-only sync needs no gateway here
         var proxy = ClaudeEnvValues.WslProxyUrl(gateway, config);
-        if (config.Wsl.SyncClaude && proxy is null)
-        {
-            throw new IOException($"WSL NAT gateway (vEthernet) not found for '{distro.Name}' — is WSL up?");
-        }
-
-        if (config.Wsl.SyncClaude && !IsDedicatedStartupScriptPath(config.Wsl.StartupScriptPath))
-        {
-            throw new IOException(
-                $"wsl.startupScriptPath '{config.Wsl.StartupScriptPath}' must live in a dedicated directory named 'startup' "
-                + "(e.g. /etc/wsl.d/startup/10-claude-proxy.sh): the boot runner executes every script of that directory as root");
-        }
-
         var read = await ReadInsideAsync(distro, ct);
-        if (config.Wsl.SyncClaude && read.SettingsNotObject)
-        {
-            // the boot script refuses such a file as well: it holds the owner's permissions,
-            // hooks and model, and replacing it would lose them — nothing is written
-            throw new IOException(
-                $"~/.claude/settings.json of '{distro.User}' in '{distro.Name}': the top level or \"env\" is not a JSON object — fix it by hand, the distro is left untouched");
-        }
 
-        if (config.Wsl.SyncClaude && !read.Python3Present)
+        // the halves are independent: a refusal in one does not leave the others stale
+        List<Exception> failures = [];
+        async Task HalfAsync(Func<Task> half)
         {
-            throw new IOException(
-                $"python3 is not installed in '{distro.Name}' — the boot-time proxy refresh script needs it; install python3 and sync again");
+            try
+            {
+                await half();
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                failures.Add(ex);
+            }
         }
 
         // The Claude layer (wsl.syncClaude): the boot layer (the [boot] command of /etc/wsl.conf →
@@ -519,8 +509,39 @@ public sealed class WslConfigGuard(
         var settingsOutput = "";
         var scriptOutput = "";
         var claudeDirChowned = false;
-        if (config.Wsl.SyncClaude)
+        await HalfAsync(async () =>
         {
+            if (!config.Wsl.SyncClaude)
+            {
+                return;
+            }
+
+            if (proxy is null)
+            {
+                throw new IOException($"WSL NAT gateway (vEthernet) not found for '{distro.Name}' — is WSL up?");
+            }
+
+            if (!IsDedicatedStartupScriptPath(config.Wsl.StartupScriptPath))
+            {
+                throw new IOException(
+                    $"wsl.startupScriptPath '{config.Wsl.StartupScriptPath}' must live in a dedicated directory named 'startup' "
+                    + "(e.g. /etc/wsl.d/startup/10-claude-proxy.sh): the boot runner executes every script of that directory as root");
+            }
+
+            if (read.SettingsNotObject)
+            {
+                // the boot script refuses such a file as well: it holds the owner's permissions,
+                // hooks and model, and replacing it would lose them — nothing is written
+                throw new IOException(
+                    $"~/.claude/settings.json of '{distro.User}' in '{distro.Name}': the top level or \"env\" is not a JSON object — fix it by hand, the Claude files of the distro are left untouched");
+            }
+
+            if (!read.Python3Present)
+            {
+                throw new IOException(
+                    $"python3 is not installed in '{distro.Name}' — the boot-time proxy refresh script needs it; install python3 and sync again");
+            }
+
             // the boot pass always ensures the runner file itself (cmp makes it a no-op when
             // current); the plan decides only about the preserved user command and the wsl.conf edit
             var wslConfText = bootPlan is WslBootPlan.InstallRunner or WslBootPlan.AdoptForeignCommand
@@ -602,7 +623,7 @@ public sealed class WslConfigGuard(
                 """);
             scriptOutput = await wsl.RunAsync(["-d", distro.Name, "-u", "root", "--", "bash", "-s"], rootScript, Encoding.UTF8, ct);
             RequireCompleted(scriptOutput, $"startup script sync in '{distro.Name}'");
-        }
+        });
 
         // Codex proxy env: a profile.d snippet exporting the proxy to the shells Codex itself
         // starts inside the distro (see the class comment). wsl.syncCodex=false leaves the
@@ -610,38 +631,41 @@ public sealed class WslConfigGuard(
         var envPath = config.Wsl.ProxyEnvPath;
         var envWritten = false;
         string? envBackup = null;
-        if (config.Wsl.SyncCodex && !string.IsNullOrWhiteSpace(envPath))
+        await HalfAsync(async () =>
         {
-            var envContent = BuildCodexProxyEnvScript(
-                ClaudeEnvValues.Port(config),
-                ClaudeEnvValues.BuildNoProxy(config.BypassDomains),
-                ClaudeEnvValues.WslFixedHost(config));
-            var envScript = NormalizeLf($$"""
-                set -euo pipefail
-                {{PnrBakFn}}
-                umask 077
-                ENVFILE={{BashQuote(envPath)}}
-                NEW=$(mktemp /tmp/.pnr-codexenv-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-                trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
-                echo '{{DistroPayload(envContent)}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-                mkdir -p "$(dirname "$ENVFILE")" || { echo "FAILED: cannot create $(dirname "$ENVFILE")"; exit 1; }
-                if [ -f "$ENVFILE" ] && cmp -s "$NEW" "$ENVFILE"; then
-                    echo ENVFILE=unchanged
-                else
-                    if [ -f "$ENVFILE" ]; then pnr_bak "$ENVFILE" BACKUP || { echo "FAILED: backup of $ENVFILE"; exit 1; }; fi
-                    pnr_put "$NEW" "$ENVFILE" || exit 1
-                    chmod 644 "$ENVFILE" || { echo "FAILED: cannot chmod $ENVFILE"; exit 1; }
-                    echo ENVFILE=written
-                fi
-                rm -f "$NEW" || true
-                pnr_prune "$ENVFILE"
-                echo PNR=ok
-                """);
-            var envOutput = await wsl.RunAsync(["-d", distro.Name, "-u", "root", "--", "bash", "-s"], envScript, Encoding.UTF8, ct);
-            RequireCompleted(envOutput, $"codex proxy env sync in '{distro.Name}'");
-            envWritten = envOutput.Contains("ENVFILE=written", StringComparison.Ordinal);
-            envBackup = envWritten ? FindBackupName(envOutput) : null;
-        }
+            if (config.Wsl.SyncCodex && !string.IsNullOrWhiteSpace(envPath))
+            {
+                var envContent = BuildCodexProxyEnvScript(
+                    ClaudeEnvValues.Port(config),
+                    ClaudeEnvValues.BuildNoProxy(config.BypassDomains),
+                    ClaudeEnvValues.WslFixedHost(config));
+                var envScript = NormalizeLf($$"""
+                    set -euo pipefail
+                    {{PnrBakFn}}
+                    umask 077
+                    ENVFILE={{BashQuote(envPath)}}
+                    NEW=$(mktemp /tmp/.pnr-codexenv-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
+                    trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
+                    echo '{{DistroPayload(envContent)}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
+                    mkdir -p "$(dirname "$ENVFILE")" || { echo "FAILED: cannot create $(dirname "$ENVFILE")"; exit 1; }
+                    if [ -f "$ENVFILE" ] && cmp -s "$NEW" "$ENVFILE"; then
+                        echo ENVFILE=unchanged
+                    else
+                        if [ -f "$ENVFILE" ]; then pnr_bak "$ENVFILE" BACKUP || { echo "FAILED: backup of $ENVFILE"; exit 1; }; fi
+                        pnr_put "$NEW" "$ENVFILE" || exit 1
+                        chmod 644 "$ENVFILE" || { echo "FAILED: cannot chmod $ENVFILE"; exit 1; }
+                        echo ENVFILE=written
+                    fi
+                    rm -f "$NEW" || true
+                    pnr_prune "$ENVFILE"
+                    echo PNR=ok
+                    """);
+                var envOutput = await wsl.RunAsync(["-d", distro.Name, "-u", "root", "--", "bash", "-s"], envScript, Encoding.UTF8, ct);
+                RequireCompleted(envOutput, $"codex proxy env sync in '{distro.Name}'");
+                envWritten = envOutput.Contains("ENVFILE=written", StringComparison.Ordinal);
+                envBackup = envWritten ? FindBackupName(envOutput) : null;
+            }
+        });
 
         // Codex config.toml of the distro: the flag off and the managed-proxy block that make the
         // sandboxed command traffic go through Codex's own proxy and then the exported upstream (the
@@ -649,46 +673,59 @@ public sealed class WslConfigGuard(
         // the distro user, and a shape the network editor cannot extend is a per-distro failure.
         var codexConfigWritten = false;
         string? codexConfigBackup = null;
-        if (config.Wsl.SyncCodex)
+        await HalfAsync(async () =>
         {
-            string updated;
-            try
+            if (config.Wsl.SyncCodex)
             {
-                updated = CodexSettingsGuard.ApplyPrivacy(CodexSettingsGuard.ApplyNetworkProxy(CodexSettingsGuard.Apply(read.CodexConfigText)));
-            }
-            catch (InvalidDataException ex)
-            {
-                throw new IOException($"~/.codex/config.toml of '{distro.User}' in '{distro.Name}': {ex.Message}", ex);
-            }
+                string updated;
+                try
+                {
+                    updated = CodexSettingsGuard.ApplyPrivacy(CodexSettingsGuard.ApplyNetworkProxy(CodexSettingsGuard.Apply(read.CodexConfigText)));
+                }
+                catch (InvalidDataException ex)
+                {
+                    throw new IOException($"~/.codex/config.toml of '{distro.User}' in '{distro.Name}': {ex.Message}", ex);
+                }
 
-            if (!read.CodexConfigPresent || read.CodexConfigText != updated)
-            {
-                var configScript = NormalizeLf($$"""
-                    set -euo pipefail
-                    {{PnrBakFn}}
-                    umask 077
-                    CFG="$HOME/.codex/config.toml"
-                    mkdir -p "$HOME/.codex" || { echo "FAILED: cannot create $HOME/.codex"; exit 1; }
-                    NEW=$(mktemp /tmp/.pnr-codexcfg-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-                    trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
-                    echo '{{DistroPayload(updated)}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-                    if [ -f "$CFG" ] && cmp -s "$NEW" "$CFG"; then
-                        echo CODEXCFG=unchanged
-                    else
-                        if [ -f "$CFG" ]; then pnr_bak "$CFG" BACKUP || { echo "FAILED: backup of $CFG"; exit 1; }; fi
-                        pnr_put "$NEW" "$CFG" || exit 1
-                        chmod 600 "$CFG" || { echo "FAILED: cannot chmod $CFG"; exit 1; }
-                        echo CODEXCFG=written
-                    fi
-                    rm -f "$NEW" || true
-                    pnr_prune "$CFG"
-                    echo PNR=ok
-                    """);
-                var configOutput = await wsl.RunAsync(["-d", distro.Name, "-u", distro.User, "--", "bash", "-s"], configScript, Encoding.UTF8, ct);
-                RequireCompleted(configOutput, $"codex config.toml sync in '{distro.Name}'");
-                codexConfigWritten = configOutput.Contains("CODEXCFG=written", StringComparison.Ordinal);
-                codexConfigBackup = codexConfigWritten ? FindBackupName(configOutput) : null;
+                if (!read.CodexConfigPresent || read.CodexConfigText != updated)
+                {
+                    var configScript = NormalizeLf($$"""
+                        set -euo pipefail
+                        {{PnrBakFn}}
+                        umask 077
+                        CFG="$HOME/.codex/config.toml"
+                        mkdir -p "$HOME/.codex" || { echo "FAILED: cannot create $HOME/.codex"; exit 1; }
+                        NEW=$(mktemp /tmp/.pnr-codexcfg-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
+                        trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
+                        echo '{{DistroPayload(updated)}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
+                        if [ -f "$CFG" ] && cmp -s "$NEW" "$CFG"; then
+                            echo CODEXCFG=unchanged
+                        else
+                            if [ -f "$CFG" ]; then pnr_bak "$CFG" BACKUP || { echo "FAILED: backup of $CFG"; exit 1; }; fi
+                            pnr_put "$NEW" "$CFG" || exit 1
+                            chmod 600 "$CFG" || { echo "FAILED: cannot chmod $CFG"; exit 1; }
+                            echo CODEXCFG=written
+                        fi
+                        rm -f "$NEW" || true
+                        pnr_prune "$CFG"
+                        echo PNR=ok
+                        """);
+                    var configOutput = await wsl.RunAsync(["-d", distro.Name, "-u", distro.User, "--", "bash", "-s"], configScript, Encoding.UTF8, ct);
+                    RequireCompleted(configOutput, $"codex config.toml sync in '{distro.Name}'");
+                    codexConfigWritten = configOutput.Contains("CODEXCFG=written", StringComparison.Ordinal);
+                    codexConfigBackup = codexConfigWritten ? FindBackupName(configOutput) : null;
+                }
             }
+        });
+
+        if (failures.Count == 1)
+        {
+            ExceptionDispatchInfo.Throw(failures[0]);
+        }
+
+        if (failures.Count > 1)
+        {
+            throw new IOException(string.Join("; ", failures.Select(f => f.Message)), failures[0]);
         }
 
         var settingsWritten = settingsOutput.Contains("SETTINGS=written", StringComparison.Ordinal);

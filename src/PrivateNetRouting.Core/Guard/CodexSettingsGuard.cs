@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.SystemOps;
 
@@ -187,6 +188,42 @@ public sealed class CodexSettingsGuard(AppConfig config)
     /// <summary>Writes the flag, the network-proxy block and the .env proxy env; each file is touched only on an actual change.</summary>
     public CodexSettingsSyncResult Sync()
     {
+        // config.toml and .env are independent: a refusal of one does not leave the other stale
+        var written = false;
+        string? backup = null;
+        Exception? configError = null;
+        try
+        {
+            (written, backup) = SyncConfigFile();
+        }
+        catch (Exception ex) when (IsFileFailure(ex))
+        {
+            configError = ex;
+        }
+
+        bool envWritten;
+        string? envBackup;
+        try
+        {
+            (envWritten, envBackup) = CodexEnvFile.Write(config);
+        }
+        catch (Exception ex) when (configError is not null && IsFileFailure(ex))
+        {
+            throw new IOException($"{configError.Message}; {config.Codex.EnvPath}: {ex.Message}", configError);
+        }
+
+        if (configError is not null)
+        {
+            ExceptionDispatchInfo.Throw(configError);
+        }
+
+        return new CodexSettingsSyncResult(written, backup, envWritten, envBackup);
+    }
+
+    private static bool IsFileFailure(Exception ex) => ex is IOException or UnauthorizedAccessException or InvalidDataException;
+
+    private (bool Written, string? BackupPath) SyncConfigFile()
+    {
         var path = config.Codex.SettingsPath;
         var existing = File.Exists(path) ? File.ReadAllText(path) : null;
         var updated = ApplyPrivacy(ApplyNetworkProxy(Apply(existing)));
@@ -200,9 +237,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
 
         // after the new copy exists, so "at most three" counts it
         ClaudeSettingsGuard.PruneBackups(path);
-
-        var (envWritten, envBackup) = CodexEnvFile.Write(config);
-        return new CodexSettingsSyncResult(written, backup, envWritten, envBackup);
+        return (written, backup);
     }
 
     /// <summary>Value of the flag from a config.toml text; null — absent or unparsable.</summary>

@@ -50,8 +50,11 @@ sync skip a distro that is not running, with a reason: neither starts one.
 - A failing distro never stops the others — `WslSyncReportsADistroWhoseScriptDidNotRunAndKeepsGoing`,
   `WslDistroWithARepeatedJsonKeyDoesNotStopTheOthers`.
 - `wsl.exe` can exit 0 after bash failed: a script succeeded only if it printed its `PNR=ok` marker.
-- With `wsl.syncClaude` a distro without `python3` is refused before anything is written, because the
+- With `wsl.syncClaude` a distro without `python3` gets none of the Claude files, because the
   boot-time refresh needs it — `WslWithoutPython3IsReportedAndSyncRefuses`.
+- The Claude half, the Codex env and the Codex config are written independently: a refusal of one
+  still fails the distro but does not leave the others stale —
+  `WslSyncRunsTheCodexHalfWhenTheClaudeHalfFails`.
 - A file with a shape the editors cannot extend is left untouched and fails that distro with the
   reason — `WslSyncRefusesADistroSettingsFileWhoseRootOrEnvIsNotAnObject`,
   `WslSyncRefusesConflictingCodexNetworkShapesInTheDistroConfig`.

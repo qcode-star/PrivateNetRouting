@@ -253,7 +253,7 @@ public partial class GuardTests
         var failed = Assert.Single(sync.Distros);
         Assert.True(failed.Failed);
         Assert.Contains("python3", failed.Reason);
-        Assert.Empty(runner.Scripts);
+        OnlyTheCodexHalfWrote(runner);
     }
 
     [Fact]
@@ -726,5 +726,29 @@ public partial class GuardTests
         var (again, noBackup) = CodexEnvFile.Write(config);
         Assert.False(again);
         Assert.Null(noBackup);
+    }
+
+    [Fact]
+    public void CodexSyncWritesTheEnvFileEvenWhenTheConfigCannotBeExtended()
+    {
+        var config = CodexConfig();
+        File.WriteAllText(config.Codex.SettingsPath, "features = 1\n[features.network_proxy]\ndomains = { \"*\" = \"allow\" }\n");
+
+        Assert.Throws<InvalidDataException>(() => new CodexSettingsGuard(config).Sync());
+
+        Assert.True(File.Exists(config.Codex.EnvPath));
+    }
+
+    [Fact]
+    public void CodexSyncNamesBothFailuresWhenNeitherHalfCanBeWritten()
+    {
+        var config = CodexConfig();
+        File.WriteAllText(config.Codex.SettingsPath, "features = 1\n[features.network_proxy]\ndomains = { \"*\" = \"allow\" }\n");
+        Directory.CreateDirectory(config.Codex.EnvPath); // a directory where the file belongs
+
+        var error = Assert.Throws<IOException>(() => new CodexSettingsGuard(config).Sync());
+
+        Assert.Contains("features", error.Message);
+        Assert.Contains("codex-env", error.Message);
     }
 }
