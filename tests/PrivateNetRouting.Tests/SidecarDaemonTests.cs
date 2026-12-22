@@ -310,6 +310,51 @@ public class DaemonStopTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// A daemon that lost its pipe while still holding its port is ours, not a foreign listener:
+    /// the start kills our hung processes before judging the port.
+    /// </summary>
+    [Fact]
+    public async Task AHungDaemonThatLostItsPipeIsKilledBeforeTheStart()
+    {
+        using var child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+            Path.Combine(Environment.SystemDirectory, "ping.exe"), "-n 60 127.0.0.1")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+        })!;
+        try
+        {
+            Assert.False(child.HasExited); // a live hung process for the duration of the check
+            var config = Config();
+            config.Socket = $@"\\.\pipe\pnr-test-{Guid.NewGuid():N}"; // no pipe server: IsProcessAlive false
+            var finder = new FakeFinderByName();
+            finder.ByName["tailscaled.exe"] = [new FoundProcess(child.Id, $@"tailscaled.exe ""--statedir={config.StateDir}""")];
+            var ports = new FakePortProbe { Listening = true }; // the hung daemon still holds its port
+            using var log = new FileLog(Path.Combine(_dir, "daemon.log"));
+            var daemon = new SidecarDaemon(
+                config,
+                ports,
+                finder,
+                log,
+                new ElevatedRunner(config, log, elevatedBypass: true, executor: (_, _) => 0),
+                new FakeVersionProbe());
+
+            var error = await Assert.ThrowsAsync<IOException>(() => daemon.EnsureStartedAsync(null, CancellationToken.None));
+
+            Assert.Contains("foreign process", error.Message);
+            Assert.True(child.WaitForExit(5000)); // our hung process was killed before the port was judged
+        }
+        finally
+        {
+            if (!child.HasExited)
+            {
+                child.Kill();
+            }
+        }
+    }
+
     [Fact]
     public async Task AForeignListenerOnTheDaemonPortIsAWarnNotAStopFailure()
     {

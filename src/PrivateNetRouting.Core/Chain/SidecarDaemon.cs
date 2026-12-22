@@ -92,6 +92,19 @@ public sealed class SidecarDaemon(
             await KillAsync(ct);
         }
 
+        // a daemon that is alive but lost its pipe answers neither pipe nor command line: kill our
+        // processes for this state/socket before judging the port or starting a second one
+        var killed = KillOurProcesses(config, processes, log);
+        if (killed > 0)
+        {
+            progress?.Report($"daemon: killed {killed} stale process(es) without a live pipe");
+            var releaseDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(3);
+            while (DateTime.UtcNow < releaseDeadline && IsHttpListening)
+            {
+                await Task.Delay(200, ct);
+            }
+        }
+
         if (IsHttpListening && !IsProcessAlive)
         {
             // a foreign listener on our port: we must not start

@@ -31,12 +31,15 @@ config does not name what runs as administrator) and refuses without it; the ele
 downs the node with the standard CLI when present, then kills by image name + statedir/socket.
 
 **Stale handling / liveness**: alive-without-listener -> kill + restart (counts as raised);
-listener-without-pipe -> refuse ("port already held by a foreign process"). `IsProcessAlive`
-is a named-pipe connect on the configured `--socket` path (an elevated daemon hides its
-CommandLine from non-elevated WMI on Windows 11 24H2+, but only our daemon holds our pipe).
-Direct kill: match `tailscaled.exe` processes by the statedir whole-argument value, re-check
-under a pinned handle before killing (PID-reuse safe), wait 3 s for the pipe to die; a
-surviving daemon suggests a previous elevated run (the stop then goes elevated).
+before the start our hung processes that lost the pipe are terminated via the shared
+`KillOurProcesses` (tailscaled carrying our statedir, tailscale carrying our socket), then the
+port waits up to 3 s to release; a listener still held with no pipe after that is refused
+("port already held by a foreign process"). `IsProcessAlive` is a named-pipe connect on the
+configured `--socket` path (an elevated daemon hides its CommandLine from non-elevated WMI on
+Windows 11 24H2+, but only our daemon holds our pipe). Direct kill: match `tailscaled.exe`
+processes by the statedir whole-argument value, re-check under a pinned handle before killing
+(PID-reuse safe), wait 3 s for the pipe to die; a surviving daemon suggests a previous elevated
+run (the stop then goes elevated).
 
 **Keeper**: one permanent `tailscale.exe --socket=<pipe> debug watch-ipn` subscriber (the
 Windows userspace engine shuts down when the last local ipn client leaves). Started through
@@ -60,7 +63,8 @@ parse; null is a normal case). The `up` control URL = configured, else the node'
 
 ## Error Handling
 
-- A listener held by a foreign process refuses the start (never killed).
+- A listener held by a foreign process refuses the start (never killed); our own hung processes
+  lost without a pipe are killed first.
 - CLI wrapper timeout -> `IOException` naming the deadline; the child tree is killed first.
 - A daemon surviving the direct kill -> `IOException` suggesting an elevated stop; a pipe still
   answering after the elevated stop (3 s wait) fails the stop too.
