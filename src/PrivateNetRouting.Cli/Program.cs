@@ -1116,6 +1116,12 @@ internal static class Program
                 continue;
             }
 
+            if (!after.Running)
+            {
+                Console.WriteLine($"  {after.Distro}: not running (skipped)");
+                continue;
+            }
+
             if (after.Unreadable)
             {
                 Console.WriteLine($"  {after.Distro}: version unreadable ({after.Detail})");
