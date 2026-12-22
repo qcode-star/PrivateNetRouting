@@ -555,6 +555,32 @@ public partial class GuardTests
         Assert.False(Status(GuardState.On, "http://127.0.0.1:1").RequirementsStale);
     }
 
+    /// <summary>The merged files are written only over the content the merge was made from.</summary>
+    [Fact]
+    public async Task WslSyncRefusesToOverwriteAFileThatChangedSinceItWasRead()
+    {
+        var settings = "{\n  \"model\": \"mine\"\n}\n"u8.ToArray();
+        var runner = new FakeWslRunner
+        {
+            Installed = ["d1"],
+            Running = ["d1"],
+            ProbeOutput = _ => "SCRIPT=missing\nPROXYENV=missing\nRUNNER=missing\nWSLCONF=missing\n"
+                + $"SETTINGS=present\nSETTINGS=base64\n{Convert.ToBase64String(settings)}\nSETTINGS=END\nCODEXCFG=missing\n",
+        };
+        var guard = new WslConfigGuard(WslConfig("on", ("d1", "u1")), runner, gatewayProvider: () => IPAddress.Parse("192.0.2.1"));
+
+        await guard.SyncAsync(CancellationToken.None);
+
+        string ScriptOf(string marker) => Assert.Single(runner.Scripts, s => s.Script.Contains($"echo {marker}=written")).Script;
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(settings));
+        Assert.Contains($"[ \"$pnr_now\" = '{hash}' ] || {{ echo \"FAILED:", ScriptOf("SETTINGS"));
+        // absent at the read: it must still be absent at the write
+        Assert.Contains("[ \"$pnr_now\" = '' ] || { echo \"FAILED:", ScriptOf("CODEXCFG"));
+        Assert.Contains("[ \"$pnr_now\" = '' ] || { echo \"FAILED:", ScriptOf("WSLCONF"));
+        // the generated files are ours to overwrite
+        Assert.DoesNotContain("pnr_now", ScriptOf("SCRIPT"));
+    }
+
     [Fact]
     public async Task WslStatusComparesEveryMaintainedValueWithTheConfig()
     {

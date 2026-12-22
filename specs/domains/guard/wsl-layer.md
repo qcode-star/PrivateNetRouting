@@ -79,6 +79,9 @@ sync skip a distro that is not running, with a reason: neither starts one.
   `BootCommandIsReadTheWayWslConfParsesIt` — and the runner never loops —
   `WslBootLayerPlanAndWslConfEdits`, `BootRunnerRefusesToReenterItself`.
 - Ordinary shells never see the proxy env — `CodexProxyEnvScriptExportsTheProxyToCodexShellsOnly`.
+- A file the sync merges into (`settings.json`, `config.toml`, `wsl.conf`) is replaced only if it
+  still holds what was read; the owner or the app may edit it meanwhile —
+  `WslSyncRefusesToOverwriteAFileThatChangedSinceItWasRead`.
 - Every write is verified, is atomic where the directory allows it, and never follows a failed
   backup — `WslWriteScriptsVerifyEveryWriteAndNeverOverwriteAfterAFailedBackup`,
   `WslSyncScriptsUsePrivateUniqueTempFilesAndCleanThemUp`.

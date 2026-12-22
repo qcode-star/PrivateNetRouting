@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -593,7 +594,7 @@ public sealed class WslConfigGuard(
                 : read.WslConfText ?? string.Empty;
             var bootScript = BuildBootSyncScript(
                 bootPlan, runnerPath, UserCommandPath(scriptPath), StartupDir(scriptPath),
-                bootCommand, wslConfText);
+                bootCommand, wslConfText, read.WslConfHash);
             var bootOutput = await wsl.RunAsync(["-d", distro.Name, "-u", "root", "--", "bash", "-s"], bootScript, Encoding.UTF8, ct);
             RequireCompleted(bootOutput, $"boot layer sync in '{distro.Name}'");
             bootRunnerWritten = bootOutput.Contains("RUNNER=written", StringComparison.Ordinal);
@@ -624,7 +625,7 @@ public sealed class WslConfigGuard(
                 {{PnrBakFn}}
                 umask 077
                 SETTINGS="$HOME/.claude/settings.json"
-                {{BuildWriteBlock("SETTINGS", "SETTINGS", "settings", json, directory: "\"$HOME/.claude\"")}}
+                {{BuildWriteBlock("SETTINGS", "SETTINGS", "settings", json, directory: "\"$HOME/.claude\"", readHash: read.SettingsHash)}}
                 echo PNR=ok
                 """);
             settingsOutput = await wsl.RunAsync(["-d", distro.Name, "-u", distro.User, "--", "bash", "-s"], settingsScript, Encoding.UTF8, ct);
@@ -700,7 +701,7 @@ public sealed class WslConfigGuard(
                         {{PnrBakFn}}
                         umask 077
                         CFG="$HOME/.codex/config.toml"
-                        {{BuildWriteBlock("CFG", "CODEXCFG", "codexcfg", updated, mode: "600", directory: "\"$HOME/.codex\"")}}
+                        {{BuildWriteBlock("CFG", "CODEXCFG", "codexcfg", updated, mode: "600", directory: "\"$HOME/.codex\"", readHash: read.CodexConfigHash)}}
                         echo PNR=ok
                         """);
                     var configOutput = await wsl.RunAsync(["-d", distro.Name, "-u", distro.User, "--", "bash", "-s"], configScript, Encoding.UTF8, ct);
@@ -809,7 +810,16 @@ public sealed class WslConfigGuard(
         string? ProxyEnvNoProxy = null,
         bool CodexConfigPresent = false,
         string? CodexConfigText = null,
-        bool Python3Present = true);
+        bool Python3Present = true)
+    {
+        // SHA-256 of the files the sync merges into, as read: "" — the file was absent,
+        // null — the read carries no bytes to compare with
+        public string? SettingsHash { get; init; }
+
+        public string? CodexConfigHash { get; init; }
+
+        public string? WslConfHash { get; init; }
+    }
 
     /// <summary>What a distro in sync carries, from the config.</summary>
     private sealed record WslExpected(
@@ -929,6 +939,7 @@ public sealed class WslConfigGuard(
         bool codexConfigPresent = false;
         string? codexConfig = null;
         var python3Present = true;
+        string? settingsHash = null, codexHash = null, wslConfHash = null;
 
         var lines = output.Split('\n');
         for (var i = 0; i < lines.Length; i++)
@@ -971,11 +982,12 @@ public sealed class WslConfigGuard(
                     var confBody = lines[(i + 1)..(confEnd > 0 ? confEnd : lines.Length)];
                     var confBase64 = confBody.Length > 0 && confBody[0].TrimEnd('\r') == "WSLCONF=base64";
                     wslConf = confBase64
-                        ? Encoding.UTF8.GetString(Convert.FromBase64String(string.Concat(confBody[1..]).Trim()))
+                        ? Encoding.UTF8.GetString(Hashed(Convert.FromBase64String(string.Concat(confBody[1..]).Trim()), out wslConfHash))
                         : string.Join('\n', confBody);
                     i = confEnd > 0 ? confEnd : lines.Length;
                     break;
                 case "WSLCONF=missing":
+                    wslConfHash = "";
                     wslConf = null;
                     break;
                 case "SETTINGS=present":
@@ -985,7 +997,7 @@ public sealed class WslConfigGuard(
                     var settingsBody = lines[(i + 1)..(end > 0 ? end : lines.Length)];
                     var settingsBase64 = settingsBody.Length > 0 && settingsBody[0].TrimEnd('\r') == "SETTINGS=base64";
                     var rawJson = settingsBase64
-                        ? Encoding.UTF8.GetString(Convert.FromBase64String(string.Concat(settingsBody[1..]).Trim()))
+                        ? Encoding.UTF8.GetString(Hashed(Convert.FromBase64String(string.Concat(settingsBody[1..]).Trim()), out settingsHash))
                         : string.Join('\n', settingsBody);
                     // a UTF-8 BOM (an editor on the Windows side) survives the probe and Trim, and
                     // the JSON parser refuses it — the boot script reads the same file as utf-8-sig
@@ -1003,6 +1015,7 @@ public sealed class WslConfigGuard(
                     i = end > 0 ? end : lines.Length;
                     break;
                 case "SETTINGS=missing":
+                    settingsHash = "";
                     settingsFilePresent = false;
                     break;
                 case "CODEXCFG=present":
@@ -1014,7 +1027,7 @@ public sealed class WslConfigGuard(
                     var cfgBase64 = cfgBody.Length > 0 && cfgBody[0].TrimEnd('\r') == "CODEXCFG=base64";
                     if (cfgBase64)
                     {
-                        codexConfig = Encoding.UTF8.GetString(Convert.FromBase64String(string.Concat(cfgBody[1..]).Trim()))
+                        codexConfig = Encoding.UTF8.GetString(Hashed(Convert.FromBase64String(string.Concat(cfgBody[1..]).Trim()), out codexHash))
                             .TrimStart('\uFEFF');
                     }
                     else
@@ -1031,6 +1044,7 @@ public sealed class WslConfigGuard(
                     i = cfgEnd > 0 ? cfgEnd : lines.Length;
                     break;
                 case "CODEXCFG=missing":
+                    codexHash = "";
                     codexConfigPresent = false;
                     break;
                 default:
@@ -1066,7 +1080,18 @@ public sealed class WslConfigGuard(
             }
         }
 
-        return new WslRead(scriptPresent, port, user, settingsFilePresent, proxy, root, proxyEnvPresent, proxyEnvPort, wslConf, bootRunner, scriptHost, proxyEnvHost, settingsNotObject, proxyEnvNoProxy, codexConfigPresent, codexConfig, python3Present);
+        return new WslRead(scriptPresent, port, user, settingsFilePresent, proxy, root, proxyEnvPresent, proxyEnvPort, wslConf, bootRunner, scriptHost, proxyEnvHost, settingsNotObject, proxyEnvNoProxy, codexConfigPresent, codexConfig, python3Present)
+        {
+            SettingsHash = settingsHash,
+            CodexConfigHash = codexHash,
+            WslConfHash = wslConfHash,
+        };
+    }
+
+    private static byte[] Hashed(byte[] content, out string? hash)
+    {
+        hash = Convert.ToHexStringLower(SHA256.HashData(content));
+        return content;
     }
 
     /// <summary>One shell word back to its text: '…' (an embedded quote written as '\'') or "…".</summary>
@@ -1620,12 +1645,17 @@ public sealed class WslConfigGuard(
         string content,
         string backupLabel = "BACKUP",
         string? mode = null,
-        string? directory = null)
+        string? directory = null,
+        string? readHash = null)
     {
         var file = $"\"${variable}\"";
         var chmod = mode is null ? "" : $"\n    chmod {mode} {file} || {{ echo \"FAILED: cannot chmod ${variable}\"; exit 1; }}";
         var parent = directory ?? $"\"$(dirname {file})\"";
         var parentName = parent[1..^1];
+        var unchangedSinceRead = readHash is null
+            ? ""
+            : $"\n    pnr_now=; if [ -f {file} ]; then pnr_now=$(sha256sum < {file} | cut -d' ' -f1); fi"
+                + $"\n    [ \"$pnr_now\" = '{readHash}' ] || {{ echo \"FAILED: ${variable} changed while the sync was running - run the sync again\"; exit 1; }}";
         return NormalizeLf($$"""
             NEW=$(mktemp /tmp/.pnr-{{tag}}-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
             trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
@@ -1633,7 +1663,7 @@ public sealed class WslConfigGuard(
             mkdir -p {{parent}} || { echo "FAILED: cannot create {{parentName}}"; exit 1; }
             if [ -f {{file}} ] && cmp -s "$NEW" {{file}}; then
                 echo {{marker}}=unchanged
-            else
+            else{{unchangedSinceRead}}
                 if [ -f {{file}} ]; then pnr_bak {{file}} {{backupLabel}} || { echo "FAILED: backup of ${{variable}}"; exit 1; }; fi
                 pnr_put "$NEW" {{file}} || exit 1{{chmod}}
                 echo {{marker}}=written
@@ -1649,7 +1679,8 @@ public sealed class WslConfigGuard(
         string userCommandPath,
         string startupDir,
         string? userCommand,
-        string wslConfText)
+        string wslConfText,
+        string? wslConfHash)
     {
         var sb = new StringBuilder();
         sb.Append($$"""
@@ -1674,7 +1705,7 @@ public sealed class WslConfigGuard(
         {
             sb.Append($$"""
                 WSLCONF="/etc/wsl.conf"
-                {{BuildWriteBlock("WSLCONF", "WSLCONF", "wslconf", wslConfText, backupLabel: "BACKUP_WSLCONF", mode: "644")}}
+                {{BuildWriteBlock("WSLCONF", "WSLCONF", "wslconf", wslConfText, backupLabel: "BACKUP_WSLCONF", mode: "644", readHash: wslConfHash)}}
 
                 """);
         }
