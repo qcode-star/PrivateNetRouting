@@ -62,7 +62,8 @@ parse; null is a normal case). The `up` control URL = configured, else the node'
 
 - A listener held by a foreign process refuses the start (never killed).
 - CLI wrapper timeout -> `IOException` naming the deadline; the child tree is killed first.
-- A daemon surviving the direct kill -> `IOException` suggesting an elevated stop.
+- A daemon surviving the direct kill -> `IOException` suggesting an elevated stop; a pipe still
+  answering after the elevated stop (3 s wait) fails the stop too.
 - The elevated stop verifies via pipe + statedir search (3 s) and throws "the daemon is still
   there after the stop" otherwise; a missing standard CLI skips the `down` with a warning and
   never refuses the stop.

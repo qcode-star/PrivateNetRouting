@@ -243,6 +243,7 @@ public class DaemonStopTests : IDisposable
                 new ElevatedRunner(config, log, elevatedBypass: true, executor: (_, _) =>
                 {
                     elevatedRuns++;
+                    server.Dispose(); // the elevated stop made the pipe go silent
                     return 0;
                 }),
                 new FakeVersionProbe());
@@ -259,6 +260,52 @@ public class DaemonStopTests : IDisposable
             }
             catch (IOException)
             {
+            }
+        }
+    }
+
+    [Fact]
+    public async Task AnElevatedStopWhosePipeStillAnswersFails()
+    {
+        var name = $"pnr-test-{Guid.NewGuid():N}";
+        var config = Config();
+        config.Elevation = "always";
+        config.Socket = $@"\\.\pipe\{name}";
+        var servers = new List<NamedPipeServerStream>();
+        try
+        {
+            // keep a fresh listening instance for every probe during the 3 s verification window
+            for (var i = 0; i < 40; i++)
+            {
+                var server = new NamedPipeServerStream(name, PipeDirection.In, NamedPipeServerStream.MaxAllowedServerInstances);
+                servers.Add(server);
+                _ = Task.Run(server.WaitForConnection);
+            }
+
+            using var log = new FileLog(Path.Combine(_dir, "daemon.log"));
+            var daemon = new SidecarDaemon(
+                config,
+                new FakePortProbe(),
+                new FakeFinderByName(),
+                log,
+                new ElevatedRunner(config, log, elevatedBypass: true, executor: (_, _) => 0),
+                new FakeVersionProbe());
+
+            var error = await Assert.ThrowsAsync<IOException>(() => daemon.KillAsync(CancellationToken.None));
+
+            Assert.Contains("still alive", error.Message);
+        }
+        finally
+        {
+            foreach (var server in servers)
+            {
+                try
+                {
+                    server.Dispose();
+                }
+                catch (IOException)
+                {
+                }
             }
         }
     }

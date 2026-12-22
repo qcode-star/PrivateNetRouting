@@ -193,6 +193,17 @@ public sealed class SidecarDaemon(
                 throw new IOException($"failed to stop daemon: {result.Detail}");
             }
 
+            var verifyDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(3);
+            while (DateTime.UtcNow < verifyDeadline && IsProcessAlive)
+            {
+                await Task.Delay(200, ct);
+            }
+
+            if (IsProcessAlive)
+            {
+                throw new IOException("daemon is still alive after the elevated stop (the pipe still answers)");
+            }
+
             return;
         }
 
