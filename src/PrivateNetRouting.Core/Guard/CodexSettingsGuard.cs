@@ -171,6 +171,15 @@ public sealed class CodexSettingsGuard(AppConfig config)
         }
     }
 
+    /// <summary>The CLI-friendly status line of the Codex settings layer.</summary>
+    internal static string DescribeStatus(CodexSettingsStatus codex) =>
+        codex.Detail ?? (codex.State switch
+        {
+            GuardState.On => "respect_system_proxy = false (the proxy env is the transport), system_proxy_fallback = false, network_proxy block up to date, analytics/feedback off, update check off, .env proxy env up to date",
+            GuardState.Off => "config.toml and .env not found",
+            _ => $"respect_system_proxy={GuardText.Bool(codex.Enabled)}, system_proxy_fallback={GuardText.Bool(codex.SystemProxyFallback)}, network_proxy={(codex.NetworkProxyUpToDate ? "up to date" : "not set")}, privacy={(codex.PrivacyUpToDate ? "off" : "not set")}, .env proxy env {(codex.EnvUpToDate ? "up to date" : "stale or missing")}",
+        });
+
     /// <summary>Outcome of a sync: which of the two files were rewritten and which backups were made.</summary>
     public sealed record CodexSettingsSyncResult(bool Written, string? BackupPath, bool EnvWritten, string? EnvBackupPath);
 

@@ -128,6 +128,22 @@ public sealed class ClaudeSettingsGuard(AppConfig config)
         }
     }
 
+    /// <summary>The CLI-friendly status line of the Claude settings layer.</summary>
+    internal static string DescribeStatus(ClaudeSettingsStatus settings) =>
+        settings.FileMissing
+            ? "settings.json not found"
+            : settings.Detail ?? (settings.State == GuardState.On
+                ? $"env proxy {settings.ExpectedProxy}, NO_PROXY, privacy and attribution keys up to date"
+                : string.Join("; ", new[]
+                {
+                    settings.CurrentProxy == settings.ExpectedProxy && settings.CurrentNoProxy == settings.ExpectedNoProxy
+                        ? null
+                        : $"HTTPS_PROXY={settings.CurrentProxy ?? "<none>"}, NO_PROXY={settings.CurrentNoProxy ?? "<none>"} (expected {settings.ExpectedProxy})",
+                    settings.Drift is { Count: > 0 } drift
+                        ? "settings.json keys not set: " + string.Join(", ", drift)
+                        : null,
+                }.Where(part => part is not null)));
+
     /// <summary>Outcome of a settings sync: whether the file was rewritten and which backup was made.</summary>
     public sealed record ClaudeSettingsSyncResult(bool Written, string? BackupPath);
 
@@ -191,7 +207,7 @@ public sealed class ClaudeSettingsGuard(AppConfig config)
         }
 
         var dir = Path.GetDirectoryName(path) ?? ".";
-        var prefix = $"{Path.GetFileName(path)}.pnr-bak-";
+        var prefix = $"{Path.GetFileName(path)}{BackupSlots.Prefix}";
         var current = File.ReadAllBytes(path);
         string? reuse = null;
         var oldest = DateTime.MaxValue;
@@ -206,7 +222,7 @@ public sealed class ClaudeSettingsGuard(AppConfig config)
             }
 
             var suffix = Path.GetFileName(existing)[prefix.Length..];
-            if (suffix is "1" or "2" or "3")
+            if (BackupSlots.Numbers.Contains(suffix))
             {
                 taken.Add(suffix);
                 var preserved = File.GetLastWriteTimeUtc(existing);
@@ -218,32 +234,32 @@ public sealed class ClaudeSettingsGuard(AppConfig config)
             }
         }
 
-        // a free slot first; only when all three are taken — the one preserved longest ago
-        var slot = taken.Count == 3
+        // a free slot first; only when all slots are taken — the one preserved longest ago
+        var slot = taken.Count == BackupSlots.Count
             ? reuse!
-            : $"{path}.pnr-bak-" + new[] { "1", "2", "3" }.First(n => !taken.Contains(n));
+            : BackupSlots.PathFor(path, BackupSlots.Numbers.First(n => !taken.Contains(n)));
         File.Copy(path, slot, overwrite: true);
         File.SetLastWriteTimeUtc(slot, DateTime.UtcNow);
         return slot;
     }
 
     /// <summary>
-    /// Keeps the three most recently preserved `.pnr-bak-` copies (mtime order — the copies may
-    /// carry legacy timestamp names); removes the legacy `.bak-<timestamp>` naming.
+    /// Keeps the newest <see cref="BackupSlots.Count"/> `.pnr-bak-` copies (mtime order — the
+    /// copies may carry legacy timestamp names); removes the legacy `.bak-<timestamp>` naming.
     /// </summary>
     internal static void PruneBackups(string path)
     {
         var dir = Path.GetDirectoryName(path) ?? ".";
         var name = Path.GetFileName(path);
-        var backups = Directory.GetFiles(dir, $"{name}.pnr-bak-*")
+        var backups = Directory.GetFiles(dir, $"{name}{BackupSlots.Prefix}*")
             .OrderByDescending(File.GetLastWriteTimeUtc)
             .ToList();
-        foreach (var stale in backups.Skip(3))
+        foreach (var stale in backups.Skip(BackupSlots.Count))
         {
             File.Delete(stale);
         }
 
-        foreach (var stale in Directory.GetFiles(dir, $"{name}.bak-2*"))
+        foreach (var stale in Directory.GetFiles(dir, $"{name}{BackupSlots.LegacyGlobSuffix}"))
         {
             File.Delete(stale);
         }

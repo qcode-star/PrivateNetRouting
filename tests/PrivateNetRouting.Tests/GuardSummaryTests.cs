@@ -325,9 +325,9 @@ public partial class GuardTests
         Assert.Contains("if [ -f '/etc/profile.d/20 pnr.sh' ]; then", probe);
         Assert.Contains("if [ -f '/etc/wsl d/startup.sh' ]; then", probe);
         Assert.Contains(runner.Scripts, s => s.Script.Contains("SCRIPT='/etc/wsl d/startup/10 it'\\''s.sh'"));
-        Assert.Contains(runner.Scripts, s => s.Script.Contains("ls -1t \"$SCRIPT\".pnr-bak-*"));
+        Assert.Contains(runner.Scripts, s => s.Script.Contains("pnr_prune \"$SCRIPT\""));
         Assert.Contains(runner.Scripts, s => s.Script.Contains("ENVFILE='/etc/profile.d/20 pnr.sh'"));
-        Assert.Contains(runner.Scripts, s => s.Script.Contains("ls -1t \"$ENVFILE\".pnr-bak-*"));
+        Assert.Contains(runner.Scripts, s => s.Script.Contains("pnr_prune \"$ENVFILE\""));
         Assert.Contains(runner.Scripts, s => s.Script.Contains("RUNNER='/etc/wsl d/startup.sh'"));
         Assert.All(runner.Scripts, s => Assert.DoesNotContain('\r', s.Script));
         Assert.DoesNotContain('\r', probe);
@@ -559,6 +559,140 @@ public partial class GuardTests
         var boot = Assert.Single(runner.Scripts, s => s.User == "root" && s.Script.Contains("RUNNER="));
         Assert.DoesNotContain("USERCMD=", boot.Script);
         Assert.DoesNotContain("WSLCONF=", boot.Script);
+    }
+
+    [Fact]
+    public void BashBackupHelpersImplementTheSharedSlotContract()
+    {
+        Assert.Contains($"for n in {string.Join(' ', BackupSlots.Numbers)}", WslConfigGuard.PnrBakFn);
+        Assert.Contains($"[{string.Concat(BackupSlots.Numbers)}]", WslConfigGuard.PnrBakFn);
+        Assert.Contains($"tail -n +{BackupSlots.Count + 1}", WslConfigGuard.PnrBakFn);
+        Assert.Contains(BackupSlots.LegacyBashPattern, WslConfigGuard.PnrBakFn);
+
+        var bash = FindBash();
+        if (bash is null)
+        {
+            return; // Git Bash is not on PATH on this machine
+        }
+
+        var dir = Directory.CreateTempSubdirectory("pnr-bash-backup-").FullName;
+        try
+        {
+            var script = WslConfigGuard.PnrBakFn + "\n" + """
+                set -euo pipefail
+                f=target.txt
+                printf v1 > "$f"
+                b1=$(pnr_bak "$f" BACKUP | cut -d= -f2)
+                printf v2 > "$f"
+                b2=$(pnr_bak "$f" BACKUP | cut -d= -f2)
+                printf v1 > "$f"
+                dedupe=$(pnr_bak "$f" BACKUP | cut -d= -f2)
+                printf v3 > "$f"
+                b3=$(pnr_bak "$f" BACKUP | cut -d= -f2)
+                printf v4 > "$f"
+                b4=$(pnr_bak "$f" BACKUP | cut -d= -f2)
+                printf 'legacy' > "$f.bak-20260101-000000"
+                printf 'old' > "$f.pnr-bak-4"
+                touch -t 202001010000 "$f.pnr-bak-4"
+                pnr_prune "$f"
+                echo "B1=$b1"
+                echo "B2=$b2"
+                echo "B3=$b3"
+                echo "B4=$b4"
+                echo "DEDUPE=[$dedupe]"
+                echo "SLOT2=$(cat "$f.pnr-bak-2")"
+                echo "SLOTS=$(ls "$f".pnr-bak-* | wc -l)"
+                [ ! -e "$f.pnr-bak-4" ] && echo "EXTRA=removed"
+                [ ! -e "$f.bak-20260101-000000" ] && echo "LEGACY=removed"
+                """;
+
+            var result = RunBash(bash, dir, script);
+
+            Assert.True(result.ExitCode == 0, result.Output);
+            Assert.Contains("B1=target.txt.pnr-bak-1", result.Output);
+            Assert.Contains("B2=target.txt.pnr-bak-2", result.Output);
+            Assert.Contains("B3=target.txt.pnr-bak-3", result.Output);
+            Assert.Contains("B4=target.txt.pnr-bak-2", result.Output); // the oldest slot is reused
+            Assert.Contains("DEDUPE=[]", result.Output);
+            Assert.Contains("SLOT2=v4", result.Output);
+            Assert.Contains("SLOTS=3", result.Output);
+            Assert.Contains("EXTRA=removed", result.Output);
+            Assert.Contains("LEGACY=removed", result.Output);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void BashUrlHostHelperMatchesTheCSharpUrlHost()
+    {
+        var bash = FindBash();
+        if (bash is null)
+        {
+            return; // Git Bash is not on PATH on this machine
+        }
+
+        var dir = Directory.CreateTempSubdirectory("pnr-bash-host-").FullName;
+        try
+        {
+            var script = WslConfigGuard.BashUrlHostFn + "\n" + """
+                echo "V4=$(pnr_url_host 192.0.2.1)"
+                echo "V6=$(pnr_url_host 2001:db8::1)"
+                echo "BRACKETED=$(pnr_url_host '[2001:db8::1]')"
+                """;
+
+            var result = RunBash(bash, dir, script);
+
+            Assert.Equal(0, result.ExitCode);
+            Assert.Contains("V4=192.0.2.1", result.Output);
+            Assert.Contains("V6=[2001:db8::1]", result.Output);
+            Assert.Contains("BRACKETED=[2001:db8::1]", result.Output);
+            Assert.Equal("192.0.2.1", ClaudeEnvValues.UrlHost("192.0.2.1"));
+            Assert.Equal("[2001:db8::1]", ClaudeEnvValues.UrlHost("2001:db8::1"));
+            Assert.Equal("[2001:db8::1]", ClaudeEnvValues.UrlHost("[2001:db8::1]"));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    private static string? FindBash()
+    {
+        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (var dir in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = Path.Combine(dir, "bash.exe");
+            if (File.Exists(candidate) && !candidate.Contains("WindowsApps", StringComparison.OrdinalIgnoreCase))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    private static (int ExitCode, string Output) RunBash(string bash, string workingDirectory, string script)
+    {
+        var info = new System.Diagnostics.ProcessStartInfo(bash)
+        {
+            WorkingDirectory = workingDirectory,
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true,
+        };
+        info.ArgumentList.Add("-s");
+        using var process = System.Diagnostics.Process.Start(info) ?? throw new InvalidOperationException("cannot start bash");
+        process.StandardInput.Write(script);
+        process.StandardInput.Close();
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        process.WaitForExit();
+        return (process.ExitCode, stdout.Result + stderr.Result);
     }
 
     /// <summary>The path chmod is applied to in a boot-layer write block (by its echo marker).</summary>

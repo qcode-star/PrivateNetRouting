@@ -43,6 +43,21 @@ internal static class GuardText
         SystemProxyKey + "=false - this profile does not manage the per-user system proxy";
 
     public static string NotManagedDetail(string key) => $"{key}=false - not managed by this profile";
+
+    public static string Bool(bool? value) => value switch
+    {
+        true => "true",
+        false => "false",
+        _ => "<unset>",
+    };
+
+    public static string State(GuardState state) => state switch
+    {
+        GuardState.On => "on",
+        GuardState.Off => "off",
+        GuardState.Partial => "partial",
+        _ => "unknown",
+    };
 }
 
 /// <summary>

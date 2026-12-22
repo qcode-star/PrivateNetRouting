@@ -228,14 +228,16 @@ public partial class GuardTests
         var script = Encoding.UTF8.GetString(Convert.FromBase64String(
             ExtractBase64Payload(startup.Script, "SCRIPT='/etc/wsl.d/startup/10-claude-proxy.sh'")));
         Assert.Contains("PNR_PROXY_HOST='2001:db8::1'", script);
-        Assert.Contains("case \"$HOST_IP\" in *:*) URL_HOST=\"[$HOST_IP]\" ;; esac", script);
+        Assert.Contains("pnr_url_host()", script);
+        Assert.Contains("URL_HOST=$(pnr_url_host \"$HOST_IP\")", script);
         Assert.Contains("PROXY=\"http://$URL_HOST:$PORT\"", script);
         Assert.Contains("</dev/tcp/$HOST_IP/$PORT", script);
         var envPass = Assert.Single(runner.Scripts, s => s.Script.Contains("ENVFILE="));
         var env = Encoding.UTF8.GetString(Convert.FromBase64String(
             ExtractBase64Payload(envPass.Script, "ENVFILE='/etc/profile.d/20-pnr-codex-proxy.sh'")));
         Assert.Contains("PNR_CODEX_PROXY_HOST='2001:db8::1'", env);
-        Assert.Contains("case \"$_pnr_host_ip\" in *:*) _pnr_url_host=\"[$_pnr_host_ip]\" ;; esac", env);
+        Assert.Contains("pnr_url_host()", env);
+        Assert.Contains("_pnr_url_host=$(pnr_url_host \"$_pnr_host_ip\")", env);
         // brackets are a character class to a grep regex: the .env check is a fixed-string match
         Assert.Contains("grep -qxF \"HTTP_PROXY=$HTTP_PROXY\"", env);
         Assert.DoesNotContain('\r', script);

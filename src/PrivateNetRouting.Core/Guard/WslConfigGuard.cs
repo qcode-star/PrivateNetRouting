@@ -58,6 +58,14 @@ public sealed record WslConfigStatus(
     string? Warning = null)
 {
     public static WslConfigStatus LayerOff(string reason) => new(GuardState.Off, [], 0, null, reason);
+
+    /// <summary>The CLI-friendly status line of the WSL layer.</summary>
+    public string Describe() =>
+        Distros.Count == 0
+            ? Reason
+            : string.Join("; ", Distros.Select(d =>
+                $"{d.Distro}: {GuardText.State(d.State)}{(d.Sync ? "" : " (sync off)")} (claude script {(d.ScriptPort?.ToString() ?? "-")}, codex proxy env {(d.ProxyEnvPresent ? d.ProxyEnvPort?.ToString() ?? "present" : "missing")}){(d.Reason.Length > 0 ? $" - {d.Reason}" : "")}"))
+            + (Warning is null ? "" : (Distros.Count == 0 && Reason.Length > 0 ? "; " : "") + Warning);
 }
 
 public sealed record WslDistroSyncResult(
@@ -321,55 +329,35 @@ public sealed class WslConfigGuard(
                 BootRunnerPath(config.Wsl.StartupScriptPath),
                 config.Wsl.SyncClaude,
                 config.Wsl.SyncCodex);
-            var portOk = !config.Wsl.SyncClaude || (read.ScriptPort == expectedPort && read.ScriptHost == expected.Host);
-            var envOk = !config.Wsl.SyncCodex
-                || (read.ProxyEnvPresent && read.ProxyEnvPort == expectedPort && read.ProxyEnvHost == expected.Host
-                    && read.ProxyEnvNoProxy == expected.NoProxy);
-            // the Codex layer inside the distro: the flag off (so the core keeps reqwest's env proxy
-            // behavior and reads the exported proxy env) and the managed-proxy block that chains
-            // sandboxed commands through that env
-            var codexConfigOk = !config.Wsl.SyncCodex || CodexSettingsGuard.ConfigUpToDate(read.CodexConfigText);
-            // the rest of what the Claude pass maintains: the privacy/attribution keys and NO_PROXY of
-            // settings.json, the user the startup script serves, and the boot wiring that runs it —
-            // a missing [boot] command leaves the script dead even though the file is there
-            var keysOk = !config.Wsl.SyncClaude
-                || (SettingsEnv(read, "NO_PROXY") == expected.NoProxy
-                    && read.ScriptUser == expected.User
-                    && read.Python3Present
-                    && BootWired(read, expected.RunnerPath)
-                    && (read.SettingsRoot is not { } settingsRoot || ClaudeSettingsShape.DriftOf(settingsRoot).Count == 0));
+            var evaluation = Evaluate(read, expected);
             if (config.Wsl.SyncClaude && expectedProxy is null)
             {
                 // the expected proxy cannot be computed (the WSL NAT gateway is gone, or the
                 // endpoint is loopback-only): the proxy state is uncheckable — that is not "on",
                 // the distro is partial with the reason
-                var okWithoutProxy = portOk && envOk && codexConfigOk && keysOk;
+                var mismatch = evaluation.Describe();
+                var reason = (evaluation.OkWithoutProxy ? "" : mismatch.Length > 0 ? mismatch + "; " : "")
+                    + "the WSL gateway is unknown — the expected proxy cannot be checked";
                 return new WslDistroStatus(
                     distro.Name,
                     anySync,
                     GuardState.Partial,
                     read.ScriptPort,
                     read.SettingsProxy,
-                    (okWithoutProxy ? "" : DescribeMismatch(read, expected) + "; ")
-                    + "the WSL gateway is unknown — the expected proxy cannot be checked",
+                    reason,
                     read.ProxyEnvPresent,
                     read.ProxyEnvPort);
             }
 
             // the SyncClaude-and-unknown-proxy case returned above, so here a live sync always
             // carries the expected proxy address
-            var proxyOk = !config.Wsl.SyncClaude
-                || (expectedProxy is { } proxy
-                    && read.SettingsProxy == proxy
-                    && ClaudeSettingsShape.ProxyEnvInSync(read.SettingsRoot?["env"] as JsonObject, proxy, expected.NoProxy));
-            var ok = portOk && proxyOk && envOk && codexConfigOk && keysOk;
             return new WslDistroStatus(
                 distro.Name,
                 anySync,
-                ok ? GuardState.On : GuardState.Partial,
+                evaluation.AllOk ? GuardState.On : GuardState.Partial,
                 read.ScriptPort,
                 read.SettingsProxy,
-                ok ? "" : DescribeMismatch(read, expected),
+                evaluation.AllOk ? "" : evaluation.Describe(),
                 read.ProxyEnvPresent,
                 read.ProxyEnvPort);
         }
@@ -380,75 +368,104 @@ public sealed class WslConfigGuard(
     }
 
     /// <summary>
-    /// The bash helper embedded in every sync script (each script is a separate bash pass):
-    /// preserves a file in `<file>.pnr-bak-<n>` unless an identical copy already exists — then
-    /// just touches it (mtime order mirrors the states most recently preserved; fresh copies are
-    /// touched too, cp -p keeps the source mtime). Three numbered slots; the one preserved longest
-    /// ago is reused when all are taken. Emits `<prefix>=<path>` only for a fresh copy, so a
-    /// deduplicated backup simply produces no BACKUP line.
+    /// The bash helpers embedded in every sync script (each script is a separate bash pass), driven
+    /// by the <see cref="BackupSlots"/> contract shared with the C# writers: <c>pnr_bak</c> preserves
+    /// a file in a numbered `.pnr-bak-` slot unless an identical copy already exists — then just
+    /// touches it (mtime order mirrors the states most recently preserved; fresh copies are touched
+    /// too, cp -p keeps the source mtime); a free slot is used first, else the one preserved longest
+    /// ago is reused; <c>pnr_put</c> replaces a file atomically; <c>pnr_prune</c> keeps the newest
+    /// slots and removes legacy `.bak-<timestamp>` copies. Emits `<prefix>=<path>` only for a fresh
+    /// copy, so a deduplicated backup simply produces no BACKUP line.
     /// </summary>
-    internal const string PnrBakFn = """
-        pnr_bak() {
-            # pnr_bak <file> <prefix>: copy <file> to <file>.pnr-bak-<n> unless an identical
-            # .pnr-bak- copy already exists — a state is preserved only once (then just touched,
-            # so mtime order mirrors the recently preserved states).
-            # A directory the writer cannot create files in (e.g. a ~/.claude made by root) can still
-            # hold writable slot files: then the slot preserved longest ago is overwritten in place.
-            local f="$1" prefix="$2" b n slot=""
-            for b in "$f".pnr-bak-*; do
-                [ -f "$b" ] || continue
-                if cmp -s "$f" "$b"; then
-                    touch "$b"
-                    return 0
-                fi
-            done
-            if [ -w "$(dirname "$f")" ]; then
-                for n in 1 2 3; do
-                    if [ ! -e "$f.pnr-bak-$n" ]; then
-                        slot="$f.pnr-bak-$n"
-                        break
+    internal static readonly string PnrBakFn = BuildBackupHelpers();
+
+    /// <summary>
+    /// The bash twin of <see cref="ClaudeEnvValues.UrlHost"/>: an IPv6 literal is bracketed for a
+    /// URL host and an already-bracketed value is kept; both WSL scripts call this one helper.
+    /// </summary>
+    internal static readonly string BashUrlHostFn = NormalizeLf("""
+        pnr_url_host() {
+            case "$1" in
+                \[*\]) printf '%s\n' "$1" ;;
+                *:*) printf '[%s]\n' "$1" ;;
+                *) printf '%s\n' "$1" ;;
+            esac
+        }
+        """);
+
+    private static string BuildBackupHelpers()
+    {
+        var numbers = string.Join(' ', BackupSlots.Numbers);
+        var slotClass = "[" + string.Concat(BackupSlots.Numbers) + "]";
+        return NormalizeLf($$"""
+            pnr_bak() {
+                # pnr_bak <file> <prefix>: copy <file> to <file>{{BackupSlots.Prefix}}<n> unless an identical
+                # backup copy already exists — a state is preserved only once (then just touched,
+                # so mtime order mirrors the recently preserved states).
+                # A directory the writer cannot create files in (e.g. a ~/.claude made by root) can still
+                # hold writable slot files: then the slot preserved longest ago is overwritten in place.
+                local f="$1" prefix="$2" b n slot=""
+                for b in "$f"{{BackupSlots.Prefix}}*; do
+                    [ -f "$b" ] || continue
+                    if cmp -s "$f" "$b"; then
+                        touch "$b"
+                        return 0
                     fi
                 done
-            fi
-            if [ -z "$slot" ]; then
-                slot=$(ls -1t "$f".pnr-bak-[123] 2>/dev/null | tail -n 1 || true)
-            fi
-            if [ -z "$slot" ]; then
-                echo "FAILED: no backup slot for $f ($(dirname "$f") is not writable by $(id -un))"
-                return 1
-            fi
-            cp -p "$f" "$slot" && touch "$slot" && echo "$prefix=$slot"
-        }
-        pnr_put() {
-            # pnr_put <new> <dest>: replaces <dest> with the payload file. The payload must be
-            # non-empty (a failed decode or a full /tmp leaves an empty one), and the write goes
-            # through a temp file next to <dest>, so a failure never leaves a truncated file
-            # behind; mode and owner of an existing file are kept, a symlink is followed.
-            # A directory the writer cannot create files in (a ~/.claude made by root by an older
-            # boot script) with a writable file in it: the file is rewritten in place and the
-            # result is compared with the payload (the caller has already preserved it).
-            local new="$1" dest tmp
-            dest=$(readlink -f "$2" 2>/dev/null || true)
-            [ -n "$dest" ] || dest="$2"
-            [ -s "$new" ] || { echo "FAILED: empty payload for $2"; return 1; }
-            if [ -f "$dest" ] && [ -w "$dest" ] && [ ! -w "$(dirname "$dest")" ]; then
-                if cat "$new" > "$dest" && cmp -s "$new" "$dest"; then
-                    return 0
+                if [ -w "$(dirname "$f")" ]; then
+                    for n in {{numbers}}; do
+                        if [ ! -e "$f{{BackupSlots.Prefix}}$n" ]; then
+                            slot="$f{{BackupSlots.Prefix}}$n"
+                            break
+                        fi
+                    done
                 fi
-                echo "FAILED: in-place write of $dest did not complete"
-                return 1
-            fi
-            # the pid in the name: a sync pass and a boot-script pass writing the same file at
-            # once must not tear each other's temp file
-            tmp="$dest.pnr-tmp.$$"
-            cat "$new" > "$tmp" || { rm -f "$tmp"; echo "FAILED: cannot write $tmp"; return 1; }
-            if [ -f "$dest" ]; then
-                chmod --reference="$dest" "$tmp" 2>/dev/null || true
-                chown --reference="$dest" "$tmp" 2>/dev/null || true
-            fi
-            mv -f "$tmp" "$dest" || { rm -f "$tmp"; echo "FAILED: cannot replace $dest"; return 1; }
-        }
-        """;
+                if [ -z "$slot" ]; then
+                    slot=$(ls -1t "$f"{{BackupSlots.Prefix}}{{slotClass}} 2>/dev/null | tail -n 1 || true)
+                fi
+                if [ -z "$slot" ]; then
+                    echo "FAILED: no backup slot for $f ($(dirname "$f") is not writable by $(id -un))"
+                    return 1
+                fi
+                cp -p "$f" "$slot" && touch "$slot" && echo "$prefix=$slot"
+            }
+            pnr_put() {
+                # pnr_put <new> <dest>: replaces <dest> with the payload file. The payload must be
+                # non-empty (a failed decode or a full /tmp leaves an empty one), and the write goes
+                # through a temp file next to <dest>, so a failure never leaves a truncated file
+                # behind; mode and owner of an existing file are kept, a symlink is followed.
+                # A directory the writer cannot create files in (a ~/.claude made by root by an older
+                # boot script) with a writable file in it: the file is rewritten in place and the
+                # result is compared with the payload (the caller has already preserved it).
+                local new="$1" dest tmp
+                dest=$(readlink -f "$2" 2>/dev/null || true)
+                [ -n "$dest" ] || dest="$2"
+                [ -s "$new" ] || { echo "FAILED: empty payload for $2"; return 1; }
+                if [ -f "$dest" ] && [ -w "$dest" ] && [ ! -w "$(dirname "$dest")" ]; then
+                    if cat "$new" > "$dest" && cmp -s "$new" "$dest"; then
+                        return 0
+                    fi
+                    echo "FAILED: in-place write of $dest did not complete"
+                    return 1
+                fi
+                # the pid in the name: a sync pass and a boot-script pass writing the same file at
+                # once must not tear each other's temp file
+                tmp="$dest.pnr-tmp.$$"
+                cat "$new" > "$tmp" || { rm -f "$tmp"; echo "FAILED: cannot write $tmp"; return 1; }
+                if [ -f "$dest" ]; then
+                    chmod --reference="$dest" "$tmp" 2>/dev/null || true
+                    chown --reference="$dest" "$tmp" 2>/dev/null || true
+                fi
+                mv -f "$tmp" "$dest" || { rm -f "$tmp"; echo "FAILED: cannot replace $dest"; return 1; }
+            }
+            pnr_prune() {
+                # pnr_prune <file>: keep the newest {{BackupSlots.Count}} backup slots, remove legacy timestamped copies
+                local f="$1"
+                ls -1t "$f"{{BackupSlots.Prefix}}* 2>/dev/null | tail -n +{{BackupSlots.Count + 1}} | xargs -r -d '\n' rm -f || true
+                find "$(dirname "$f")" -maxdepth 1 -name "$(basename "$f"){{BackupSlots.LegacyBashPattern}}" -type f -delete || true
+            }
+            """);
+    }
 
     private async Task<WslDistroSyncResult> SyncDistroAsync(WslDistroConfig distro, System.Net.IPAddress? gateway, CancellationToken ct)
     {
@@ -549,8 +566,7 @@ public sealed class WslConfigGuard(
                     echo SETTINGS=written
                 fi
                 rm -f "$NEW" || true
-                ls -1t "$HOME"/.claude/settings.json.pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r -d '\n' rm -f || true
-                find "$HOME/.claude" -maxdepth 1 -name 'settings.json.bak-2[0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]' -type f -delete || true
+                pnr_prune "$SETTINGS"
                 echo PNR=ok
                 """);
             settingsOutput = await wsl.RunAsync(["-d", distro.Name, "-u", distro.User, "--", "bash", "-s"], settingsScript, Encoding.UTF8, ct);
@@ -576,8 +592,7 @@ public sealed class WslConfigGuard(
                     echo SCRIPT=written
                 fi
                 rm -f "$NEW" || true
-                ls -1t "$SCRIPT".pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r -d '\n' rm -f || true
-                find "$(dirname "$SCRIPT")" -maxdepth 1 -name "$(basename "$SCRIPT").bak-2[0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]" -type f -delete || true
+                pnr_prune "$SCRIPT"
                 echo PNR=ok
                 """);
             scriptOutput = await wsl.RunAsync(["-d", distro.Name, "-u", "root", "--", "bash", "-s"], rootScript, Encoding.UTF8, ct);
@@ -614,7 +629,7 @@ public sealed class WslConfigGuard(
                     echo ENVFILE=written
                 fi
                 rm -f "$NEW" || true
-                ls -1t "$ENVFILE".pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r -d '\n' rm -f || true
+                pnr_prune "$ENVFILE"
                 echo PNR=ok
                 """);
             var envOutput = await wsl.RunAsync(["-d", distro.Name, "-u", "root", "--", "bash", "-s"], envScript, Encoding.UTF8, ct);
@@ -661,8 +676,7 @@ public sealed class WslConfigGuard(
                         echo CODEXCFG=written
                     fi
                     rm -f "$NEW" || true
-                    ls -1t "$CFG".pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r -d '\n' rm -f || true
-                    find "$HOME/.codex" -maxdepth 1 -name 'config.toml.bak-2[0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]' -type f -delete || true
+                    pnr_prune "$CFG"
                     echo PNR=ok
                     """);
                 var configOutput = await wsl.RunAsync(["-d", distro.Name, "-u", distro.User, "--", "bash", "-s"], configScript, Encoding.UTF8, ct);
@@ -1050,6 +1064,7 @@ public sealed class WslConfigGuard(
         # the desktop app passes CODEX_HOME into the distro for its own processes (the marker),
         # the codex command name is the fallback. Everything else — ordinary shells, apt, pip,
         # git — keeps the direct route.
+        {{BashUrlHostFn}}
         PNR_CODEX_PROXY_PORT={{port}}
         {{(fixedHost is null ? "" : $"PNR_CODEX_PROXY_HOST='{fixedHost}'")}}
         _pnr_codex_shell=0
@@ -1065,9 +1080,7 @@ public sealed class WslConfigGuard(
                 _pnr_host_ip=$(ip route show default 2>/dev/null | awk '{print $3; exit}')
             fi
             if [ -n "$_pnr_host_ip" ]; then
-                # an IPv6 literal goes into the URL in brackets
-                _pnr_url_host="$_pnr_host_ip"
-                case "$_pnr_host_ip" in *:*) _pnr_url_host="[$_pnr_host_ip]" ;; esac
+                _pnr_url_host=$(pnr_url_host "$_pnr_host_ip")
                 export HTTP_PROXY="http://$_pnr_url_host:$PNR_CODEX_PROXY_PORT"
                 export HTTPS_PROXY="$HTTP_PROXY"
                 export ALL_PROXY="$HTTP_PROXY"
@@ -1492,7 +1505,7 @@ public sealed class WslConfigGuard(
                 echo RUNNER=written
             fi
             rm -f "$NEW" || true
-            ls -1t "$RUNNER".pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r -d '\n' rm -f || true
+            pnr_prune "$RUNNER"
 
             """);
 
@@ -1513,7 +1526,7 @@ public sealed class WslConfigGuard(
                     echo USERCMD=written
                 fi
                 rm -f "$NEW" || true
-                ls -1t "$USERCMD".pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r -d '\n' rm -f || true
+                pnr_prune "$USERCMD"
 
                 """);
         }
@@ -1534,7 +1547,7 @@ public sealed class WslConfigGuard(
                     echo WSLCONF=written
                 fi
                 rm -f "$NEW" || true
-                ls -1t /etc/wsl.conf.pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r rm -f || true
+                pnr_prune "/etc/wsl.conf"
 
                 """);
         }
@@ -1587,6 +1600,7 @@ public sealed class WslConfigGuard(
         # safe to run by hand. Idempotent: NO_PROXY is not touched (it is synced from
         # Windows by the app), all proxy env spellings are refreshed.
         set -euo pipefail
+        {{BashUrlHostFn}}
         TAG="[10-claude-proxy]"
         USER_NAME={{BashQuote(user)}}
         USER_HOME=$(getent passwd "$USER_NAME" | cut -d: -f6 || true)
@@ -1611,8 +1625,7 @@ public sealed class WslConfigGuard(
             exit 0
         fi
         # an IPv6 literal goes into the URL in brackets; /dev/tcp below takes it bare
-        URL_HOST="$HOST_IP"
-        case "$HOST_IP" in *:*) URL_HOST="[$HOST_IP]" ;; esac
+        URL_HOST=$(pnr_url_host "$HOST_IP")
         PROXY="http://$URL_HOST:$PORT"
 
         # Proxy liveness does not gate the config write: the Windows chain may come up later.
@@ -1689,125 +1702,180 @@ public sealed class WslConfigGuard(
         return distros.All(d => d.State == GuardState.Off) ? GuardState.Off : GuardState.Partial;
     }
 
-    private static string DescribeMismatch(WslRead read, WslExpected expected)
+    /// <summary>
+    /// One evaluation of the distro state against the expected shape: the verdict flags and the
+    /// human-readable mismatches are produced together, so the status and its reason cannot drift
+    /// apart when a maintained key changes.
+    /// </summary>
+    private sealed record WslEvaluation(
+        bool PortOk,
+        bool ProxyOk,
+        bool ProxyEnvOk,
+        bool CodexConfigOk,
+        bool ClaudeKeysOk,
+        IReadOnlyList<string> Mismatches)
     {
-        var (expectedPort, expectedHost, expectedProxy, proxyEnvExpected) = (expected.Port, expected.Host, expected.Proxy, expected.ProxyEnvExpected);
-        var parts = new List<string>();
+        public bool AllOk => PortOk && ProxyOk && ProxyEnvOk && CodexConfigOk && ClaudeKeysOk;
+
+        public bool OkWithoutProxy => PortOk && ProxyEnvOk && CodexConfigOk && ClaudeKeysOk;
+
+        public string Describe() => string.Join("; ", Mismatches);
+    }
+
+    private static WslEvaluation Evaluate(WslRead read, WslExpected expected)
+    {
+        var expectedProxy = expected.Proxy;
+        var mismatches = new List<string>();
+        var portOk = true;
+        var proxyOk = true;
+        var proxyEnvOk = true;
+        var codexConfigOk = true;
+        var claudeKeysOk = true;
+
         if (expected.ClaudeExpected)
         {
-            if (read.ScriptPort != expectedPort)
+            portOk = read.ScriptPort == expected.Port && read.ScriptHost == expected.Host;
+            if (read.ScriptPort != expected.Port)
             {
-                parts.Add($"script PORT={read.ScriptPort ?? -1} (expected {expectedPort})");
+                mismatches.Add($"script PORT={read.ScriptPort ?? -1} (expected {expected.Port})");
             }
 
-            if (read.ScriptHost != expectedHost)
+            if (read.ScriptHost != expected.Host)
             {
-                parts.Add($"script host={read.ScriptHost ?? "<gateway>"} (expected {expectedHost ?? "<gateway>"})");
+                mismatches.Add($"script host={read.ScriptHost ?? "<gateway>"} (expected {expected.Host ?? "<gateway>"})");
             }
 
-            if (expectedProxy is not null && read.SettingsProxy != expectedProxy)
+            if (expectedProxy is not null)
             {
-                parts.Add($"settings HTTPS_PROXY={read.SettingsProxy ?? "<none>"} (expected {expectedProxy})");
-            }
+                if (read.SettingsProxy != expectedProxy)
+                {
+                    mismatches.Add($"settings HTTPS_PROXY={read.SettingsProxy ?? "<none>"} (expected {expectedProxy})");
+                }
 
-            if (read.SettingsProxy is null && expectedProxy is null)
-            {
-                parts.Add("settings.json has no HTTPS_PROXY");
-            }
+                var httpProxy = SettingsEnv(read, "HTTP_PROXY");
+                if (httpProxy != expectedProxy)
+                {
+                    mismatches.Add($"settings HTTP_PROXY={httpProxy ?? "<none>"} (expected {expectedProxy})");
+                }
 
-            var httpProxy = SettingsEnv(read, "HTTP_PROXY");
-            if (expectedProxy is not null && httpProxy != expectedProxy)
+                // the rest of the proxy env PNR maintains (all protocols, both cases, the fixed
+                // switches): one line naming every key that does not carry its expected value
+                if (read.SettingsRoot?["env"] is JsonObject settingsEnv)
+                {
+                    var stale = ClaudeSettingsShape.ProxyEnvKeys
+                        .Where(key => key is not ("HTTPS_PROXY" or "HTTP_PROXY")
+                            && ClaudeSettingsShape.Text(settingsEnv[key]) != expectedProxy)
+                        .Concat(ClaudeSettingsShape.NoProxyEnvKeys
+                            .Where(key => ClaudeSettingsShape.Text(settingsEnv[key]) != expected.NoProxy))
+                        .Concat(ClaudeSettingsShape.ProxyFixedEnv.Keys
+                            .Where(key => ClaudeSettingsShape.Text(settingsEnv[key]) != ClaudeSettingsShape.ProxyFixedEnv[key]))
+                        .ToList();
+                    if (stale.Count > 0)
+                    {
+                        mismatches.Add("settings proxy env not in sync: " + string.Join(", ", stale));
+                    }
+                }
+
+                proxyOk = read.SettingsProxy == expectedProxy
+                    && ClaudeSettingsShape.ProxyEnvInSync(read.SettingsRoot?["env"] as JsonObject, expectedProxy, expected.NoProxy);
+            }
+            else
             {
-                parts.Add($"settings HTTP_PROXY={httpProxy ?? "<none>"} (expected {expectedProxy})");
+                // no expected proxy to compare against: the proxy half is uncheckable here
+                proxyOk = false;
+                if (read.SettingsProxy is null)
+                {
+                    mismatches.Add("settings.json has no HTTPS_PROXY");
+                }
             }
 
             if (read.SettingsPresent && SettingsEnv(read, "NO_PROXY") != expected.NoProxy)
             {
-                parts.Add("settings NO_PROXY differs from the config");
+                mismatches.Add("settings NO_PROXY differs from the config");
             }
 
-            // the rest of the proxy env PNR maintains (all protocols, both cases, the fixed
-            // switches): one line naming every key that does not carry its expected value
-            if (expectedProxy is not null && read.SettingsRoot?["env"] is JsonObject settingsEnv)
-            {
-                var stale = ClaudeSettingsShape.ProxyEnvKeys
-                    .Where(key => key is not ("HTTPS_PROXY" or "HTTP_PROXY")
-                        && ClaudeSettingsShape.Text(settingsEnv[key]) != expectedProxy)
-                    .Concat(ClaudeSettingsShape.NoProxyEnvKeys
-                        .Where(key => ClaudeSettingsShape.Text(settingsEnv[key]) != expected.NoProxy))
-                    .Concat(ClaudeSettingsShape.ProxyFixedEnv.Keys
-                        .Where(key => ClaudeSettingsShape.Text(settingsEnv[key]) != ClaudeSettingsShape.ProxyFixedEnv[key]))
-                    .ToList();
-                if (stale.Count > 0)
-                {
-                    parts.Add("settings proxy env not in sync: " + string.Join(", ", stale));
-                }
-            }
+            // the rest of what the Claude pass maintains: NO_PROXY, the user the startup script
+            // serves, python3 for the boot refresh, and the boot wiring that runs it — a missing
+            // [boot] command leaves the script dead even though the file is there
+            claudeKeysOk = SettingsEnv(read, "NO_PROXY") == expected.NoProxy
+                && read.ScriptUser == expected.User
+                && read.Python3Present
+                && BootWired(read, expected.RunnerPath)
+                && (read.SettingsRoot is not { } settingsRoot || ClaudeSettingsShape.DriftOf(settingsRoot).Count == 0);
 
             if (read.ScriptUser != expected.User)
             {
-                parts.Add($"script USER_NAME={read.ScriptUser ?? "<none>"} (expected {expected.User})");
+                mismatches.Add($"script USER_NAME={read.ScriptUser ?? "<none>"} (expected {expected.User})");
             }
 
             if (!BootWired(read, expected.RunnerPath))
             {
-                parts.Add("the [boot] command of /etc/wsl.conf does not run the startup runner");
+                mismatches.Add("the [boot] command of /etc/wsl.conf does not run the startup runner");
             }
 
             if (!read.Python3Present)
             {
-                parts.Add("python3 is not installed — the boot-time proxy refresh cannot run");
+                mismatches.Add("python3 is not installed — the boot-time proxy refresh cannot run");
+            }
+
+            if (read.SettingsRoot is { } root && ClaudeSettingsShape.DriftOf(root) is { Count: > 0 } drift)
+            {
+                mismatches.Add("settings.json keys not set: " + string.Join(", ", drift));
             }
         }
 
-        if (expected.ClaudeExpected
-            && read.SettingsRoot is { } settingsRoot
-            && ClaudeSettingsShape.DriftOf(settingsRoot) is { Count: > 0 } drift)
+        if (expected.ProxyEnvExpected)
         {
-            parts.Add("settings.json keys not set: " + string.Join(", ", drift));
+            // the Codex layer inside the distro: the flag off (so the core keeps reqwest's env proxy
+            // behavior and reads the exported proxy env) and the managed-proxy block that chains
+            // sandboxed commands through that env
+            proxyEnvOk = read.ProxyEnvPresent
+                && read.ProxyEnvPort == expected.Port
+                && read.ProxyEnvHost == expected.Host
+                && read.ProxyEnvNoProxy == expected.NoProxy;
+            if (!read.ProxyEnvPresent)
+            {
+                mismatches.Add("codex proxy env file not found");
+            }
+            else if (read.ProxyEnvPort != expected.Port)
+            {
+                mismatches.Add($"codex proxy env PORT={read.ProxyEnvPort?.ToString() ?? "<none>"} (expected {expected.Port})");
+            }
+            else if (read.ProxyEnvHost != expected.Host)
+            {
+                mismatches.Add($"codex proxy env host={read.ProxyEnvHost ?? "<gateway>"} (expected {expected.Host ?? "<gateway>"})");
+            }
+            else if (read.ProxyEnvNoProxy != expected.NoProxy)
+            {
+                mismatches.Add("codex proxy env NO_PROXY differs from the config");
+            }
+
+            codexConfigOk = CodexSettingsGuard.ConfigUpToDate(read.CodexConfigText);
+            if (CodexSettingsGuard.FindValue(read.CodexConfigText) != false)
+            {
+                mismatches.Add(CodexSettingsGuard.FindValue(read.CodexConfigText) is { } flag
+                    ? $"codex config.toml sets respect_system_proxy = {flag.ToString().ToLowerInvariant()} (expected false)"
+                    : "codex config.toml does not set respect_system_proxy = false");
+            }
+
+            if (CodexSettingsGuard.FindFallbackValue(read.CodexConfigText) != false)
+            {
+                mismatches.Add(CodexSettingsGuard.FindFallbackValue(read.CodexConfigText) is { } flag
+                    ? $"codex config.toml sets system_proxy_fallback = {flag.ToString().ToLowerInvariant()} (expected false)"
+                    : "codex config.toml does not set system_proxy_fallback = false");
+            }
+
+            if (!CodexSettingsGuard.NetworkProxyUpToDate(read.CodexConfigText))
+            {
+                mismatches.Add("codex config.toml has no network_proxy block");
+            }
+
+            if (!CodexSettingsGuard.PrivacyUpToDate(read.CodexConfigText))
+            {
+                mismatches.Add("codex config.toml has no analytics/feedback privacy switches or update check off");
+            }
         }
 
-        if (proxyEnvExpected && !read.ProxyEnvPresent)
-        {
-            parts.Add("codex proxy env file not found");
-        }
-        else if (proxyEnvExpected && read.ProxyEnvPort != expectedPort)
-        {
-            parts.Add($"codex proxy env PORT={read.ProxyEnvPort?.ToString() ?? "<none>"} (expected {expectedPort})");
-        }
-        else if (proxyEnvExpected && read.ProxyEnvHost != expectedHost)
-        {
-            parts.Add($"codex proxy env host={read.ProxyEnvHost ?? "<gateway>"} (expected {expectedHost ?? "<gateway>"})");
-        }
-        else if (proxyEnvExpected && read.ProxyEnvNoProxy != expected.NoProxy)
-        {
-            parts.Add("codex proxy env NO_PROXY differs from the config");
-        }
-
-        if (proxyEnvExpected && CodexSettingsGuard.FindValue(read.CodexConfigText) != false)
-        {
-            parts.Add(CodexSettingsGuard.FindValue(read.CodexConfigText) is { } flag
-                ? $"codex config.toml sets respect_system_proxy = {flag.ToString().ToLowerInvariant()} (expected false)"
-                : "codex config.toml does not set respect_system_proxy = false");
-        }
-
-        if (proxyEnvExpected && CodexSettingsGuard.FindFallbackValue(read.CodexConfigText) != false)
-        {
-            parts.Add(CodexSettingsGuard.FindFallbackValue(read.CodexConfigText) is { } flag
-                ? $"codex config.toml sets system_proxy_fallback = {flag.ToString().ToLowerInvariant()} (expected false)"
-                : "codex config.toml does not set system_proxy_fallback = false");
-        }
-
-        if (proxyEnvExpected && !CodexSettingsGuard.NetworkProxyUpToDate(read.CodexConfigText))
-        {
-            parts.Add("codex config.toml has no network_proxy block");
-        }
-
-        if (proxyEnvExpected && !CodexSettingsGuard.PrivacyUpToDate(read.CodexConfigText))
-        {
-            parts.Add("codex config.toml has no analytics/feedback privacy switches or update check off");
-        }
-
-        return string.Join("; ", parts);
+        return new WslEvaluation(portOk, proxyOk, proxyEnvOk, codexConfigOk, claudeKeysOk, mismatches);
     }
 }

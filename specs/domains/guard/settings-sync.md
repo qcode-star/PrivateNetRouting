@@ -12,6 +12,7 @@ inside distros.
 
 - `src/PrivateNetRouting.Core/Guard/ClaudeSettingsShape.cs` — the maintained key manifest
 - `src/PrivateNetRouting.Core/Guard/ClaudeSettingsGuard.cs` — `ClaudeSettingsGuard`, `ClaudeEnvValues`, backup machinery
+- `src/PrivateNetRouting.Core/Guard/BackupSlots.cs` — the numbered backup-slot contract shared by the C# writers and the WSL bash helpers
 - `src/PrivateNetRouting.Core/Guard/CodexSettingsGuard.cs` - the `[features]` flags, privacy switches, managed network-proxy block and managed requirements editor
 - `src/PrivateNetRouting.Core/Guard/CodexEnvFile.cs` - the `.env` merge (shared with the Codex launcher)
 - `src/PrivateNetRouting.Core/Guard/CodexRequirementsStore.cs` - the elevated machine-wide Codex requirements store
@@ -122,7 +123,9 @@ refreshes the Windows form back before every launch.
 three numbered slots; a free slot first, else the oldest-mtime slot is reused. A state already
 present among the backups is not copied again — that copy is mtime-touched instead (so mtime
 order mirrors preserved states). After every sync `PruneBackups` keeps the 3 newest and deletes
-legacy `<name>.bak-<timestamp>` copies.
+legacy `<name>.bak-<timestamp>` copies. The slot contract (`BackupSlots`) is shared by the C#
+writers and the bash `pnr_bak`/`pnr_prune` helpers embedded in the WSL sync scripts, so both
+sides keep the same slot count, naming, deduplication and pruning rules.
 
 **App gating**: `claude.enabled=false` / `codex.enabled=false` — the app's files are never
 written or created, its status reads `Off` with "not synced", and its half has no vote.

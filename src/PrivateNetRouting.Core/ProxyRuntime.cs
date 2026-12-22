@@ -91,101 +91,217 @@ public sealed class ProxyRuntime : IAsyncDisposable
     /// (the help-menu item and the one-time start check).</summary>
     public AppUpdateChecker AppUpdate { get; }
 
-    private readonly FileLog _chainLog;
-
-    private readonly FileLog _launcherLog;
-
-    private readonly FileLog _codexLauncherLog;
-
-    private readonly FileLog _browserLog;
-
-    private readonly FileLog _watchdogLog;
-
-    private readonly FileLog _updaterLog;
-
-    private readonly FileLog _codexUpdaterLog;
-
-    private readonly FileLog _codexWslLog;
-
-    private readonly FileLog _guardLog;
-
     private readonly HttpClient _updaterHttp;
 
-    private readonly FileLog _appUpdateLog;
+    private readonly IReadOnlyList<FileLog> _allLogs;
 
-    private readonly List<FileLog> _allLogs;
-
-    private ProxyRuntime(ProfileContext profile, AppConfig config, FileLog log, DohEndpointPool? pool, ForwardProxyService? proxy, ForwardProxySupervisor proxyControl, ChainSupervisor chain, FileLog chainLog, ClaudeLauncher launcher, FileLog launcherLog, CodexLauncher codexLauncher, FileLog codexLauncherLog, AppStopper appStopper, BrowserLauncher browser, BrowserProfileService browserProfile, FileLog browserLog, WatchdogService watchdog, FileLog watchdogLog, WatchdogSupervisor watchdogControl, ClaudeUpdater updater, FileLog updaterLog, CodexUpdater codexUpdater, FileLog codexUpdaterLog, CodexWslUpdater codexWsl, FileLog codexWslLog, HttpClient updaterHttp, GuardService guard, FileLog guardLog, DiagnosticsService diagnostics, LogStore logs, AppUpdateChecker appUpdate, FileLog appUpdateLog, List<FileLog> allLogs)
+    private ProxyRuntime(RuntimeParts parts)
     {
-        Profile = profile;
-        Config = config;
-        Log = log;
-        DohPool = pool;
-        ProxyService = proxy;
-        ProxyControl = proxyControl;
-        Chain = chain;
-        _chainLog = chainLog;
-        Launcher = launcher;
-        _launcherLog = launcherLog;
-        CodexLauncher = codexLauncher;
-        _codexLauncherLog = codexLauncherLog;
-        AppStopper = appStopper;
-        Browser = browser;
-        _browserLog = browserLog;
-        BrowserProfile = browserProfile;
-        Watchdog = watchdog;
-        _watchdogLog = watchdogLog;
-        WatchdogControl = watchdogControl;
-        Updater = updater;
-        _updaterLog = updaterLog;
-        CodexUpdater = codexUpdater;
-        _codexUpdaterLog = codexUpdaterLog;
-        CodexWsl = codexWsl;
-        _codexWslLog = codexWslLog;
-        _updaterHttp = updaterHttp;
-        Guard = guard;
-        _guardLog = guardLog;
-        Diagnostics = diagnostics;
-        Logs = logs;
-        AppUpdate = appUpdate;
-        _appUpdateLog = appUpdateLog;
-        _allLogs = allLogs;
+        Profile = parts.Profile;
+        Config = parts.Config;
+        Log = parts.Log;
+        DohPool = parts.DohPool;
+        ProxyService = parts.ProxyService;
+        ProxyControl = parts.ProxyControl;
+        Chain = parts.Chain;
+        Launcher = parts.Launcher;
+        CodexLauncher = parts.CodexLauncher;
+        AppStopper = parts.AppStopper;
+        Browser = parts.Browser;
+        BrowserProfile = parts.BrowserProfile;
+        Watchdog = parts.Watchdog;
+        WatchdogControl = parts.WatchdogControl;
+        Updater = parts.Updater;
+        CodexUpdater = parts.CodexUpdater;
+        CodexWsl = parts.CodexWsl;
+        Guard = parts.Guard;
+        Diagnostics = parts.Diagnostics;
+        Logs = parts.Logs;
+        AppUpdate = parts.AppUpdate;
+        _updaterHttp = parts.UpdaterHttp;
+        _allLogs = parts.AllLogs;
     }
 
-    public static ProxyRuntime FromConfig(AppConfig config, string logFileName = "forward-proxy.log", ProfileContext? profile = null)
+    public static ProxyRuntime FromConfig(AppConfig config, string logFileName = "forward-proxy.log", ProfileContext? profile = null) =>
+        new RuntimeBuilder(config, profile ?? ProfileContext.Default, logFileName).Build();
+
+    /// <summary>The composed object graph of <see cref="ProxyRuntime"/>, one cohesive boundary per subsystem.</summary>
+    private sealed class RuntimeParts
     {
-        profile ??= ProfileContext.Default;
-        var fp = config.ForwardProxy;
-        FileLog NewLog(string fileName) =>
-            new(Path.Combine(config.Logging.Directory, fileName), config.Logging.EffectiveLevel, config.Logging.MaxBytes, config.Logging.Keep);
-        var log = NewLog(logFileName);
+        public required ProfileContext Profile { get; init; }
 
-        var mode = config.Chain.EffectiveMode;
-        // the external-upstream modes (socks5, http): the trusted upstream resolves the names
-        // carried by the CONNECT — nothing in this process resolves anything
-        var external = mode is ChainMode.Socks5 or ChainMode.Http;
-        var (upstream, upstreamUser, upstreamPassword) = ResolveUpstream(config);
-        // the http mode has no SOCKS5 dialer at all: the provided HTTP upstream is the clients'
-        // endpoint and nothing in this process dials through it — the tailscale section may stay
-        // empty there, so building a client from its empty listener would fail the composition
-        Socks5Client? socks = mode == ChainMode.Http
-            ? null
-            : new Socks5Client(upstream, upstreamUser, upstreamPassword);
+        public required AppConfig Config { get; init; }
 
-        // The DoH machinery is a tailscale-mode tool: the sidecar's own resolution is poisoned by
-        // the bans, so names resolve through the tailnet DoH (discovered from the netmap or taken
-        // from the seed set). In the external-upstream modes the trusted upstream resolves the
-        // name carried by the CONNECT — no pool is built and no probes run.
-        DohEndpointPool? pool = null;
-        CachingDnsResolver? resolver = null;
-        if (external)
+        public required FileLog Log { get; init; }
+
+        public required IReadOnlyList<FileLog> AllLogs { get; init; }
+
+        public required HttpClient UpdaterHttp { get; init; }
+
+        public DohEndpointPool? DohPool { get; init; }
+
+        public ForwardProxyService? ProxyService { get; init; }
+
+        public required ForwardProxySupervisor ProxyControl { get; init; }
+
+        public required ChainSupervisor Chain { get; init; }
+
+        public required ClaudeLauncher Launcher { get; init; }
+
+        public required CodexLauncher CodexLauncher { get; init; }
+
+        public required AppStopper AppStopper { get; init; }
+
+        public required BrowserLauncher Browser { get; init; }
+
+        public required BrowserProfileService BrowserProfile { get; init; }
+
+        public required WatchdogService Watchdog { get; init; }
+
+        public required WatchdogSupervisor WatchdogControl { get; init; }
+
+        public required ClaudeUpdater Updater { get; init; }
+
+        public required CodexUpdater CodexUpdater { get; init; }
+
+        public required CodexWslUpdater CodexWsl { get; init; }
+
+        public required GuardService Guard { get; init; }
+
+        public required DiagnosticsService Diagnostics { get; init; }
+
+        public required LogStore Logs { get; init; }
+
+        public required AppUpdateChecker AppUpdate { get; init; }
+    }
+
+    /// <summary>
+    /// Builds the object graph subsystem by subsystem from the config. The mode-specific pieces
+    /// (the SOCKS5 dialer, the DoH pool and the forward proxy) are decided in one place each;
+    /// the shared OS adapters and log set are created once and handed to the factories.
+    /// </summary>
+    private sealed class RuntimeBuilder
+    {
+        private readonly AppConfig _config;
+        private readonly ProfileContext _profile;
+        private readonly string _logFileName;
+        private readonly ChainMode _mode;
+        private readonly bool _external;
+        private readonly bool _skipProxy;
+        private readonly TcpPortProbe _ports = new();
+        private readonly WmiProcessFinder _processes = new();
+        private readonly TcpConnectionTable _tcpTable = new();
+        private readonly WslProcessRunner _wsl = new();
+        private readonly List<FileLog> _allLogs = [];
+
+        public RuntimeBuilder(AppConfig config, ProfileContext profile, string logFileName)
         {
-            log.Info(mode == ChainMode.Http
-                ? "doh: not used in the http mode: names go to the HTTP upstream with the CONNECT"
-                : "doh: not used in the socks5 mode: names go to the upstream with the CONNECT");
+            _config = config;
+            _profile = profile;
+            _logFileName = logFileName;
+            _mode = config.Chain.EffectiveMode;
+            // the external-upstream modes (socks5, http): the trusted upstream resolves the names
+            // carried by the CONNECT — nothing in this process resolves anything
+            _external = _mode is ChainMode.Socks5 or ChainMode.Http;
+            // the skipped shapes (the http mode, or socks5 with forwardProxy.enabled=false): no local
+            // proxy at all — the applications point at the external upstream itself, the supervisor is
+            // a no-op
+            _skipProxy = AppProxyEndpoint.IsSkipped(config);
         }
-        else
+
+        public ProxyRuntime Build()
         {
+            var config = _config;
+            var log = NewLog(_logFileName);
+            var socks = BuildSocksClient();
+            var (pool, resolver) = BuildDoh(log, socks);
+            var marker = new ActivityMarker(
+                config.ForwardProxy.ActivityMarkerPath,
+                TimeSpan.FromSeconds(config.ForwardProxy.ActivityTouchIntervalSeconds));
+            var proxy = BuildProxy(log, socks, resolver, marker);
+            var proxyControl = BuildProxyControl(log, proxy);
+
+            var watchdogLog = NewLog("watchdog.log");
+            var watchdogControl = new WatchdogSupervisor(config.Watchdog, _processes, watchdogLog, profile: _profile);
+            var chain = BuildChain(NewLog("chain.log"), socks, proxyControl, watchdogControl);
+
+            var powershell = new PowerShellRunner(config.PowerShellPath);
+            var (launcher, codexLauncher, appStopper) = BuildLaunchers(chain, powershell);
+            var (browser, browserProfile) = BuildBrowser(chain);
+            var watchdog = BuildWatchdog(chain, watchdogLog);
+
+            var updaterHttp = CreateUpdaterHttp(config);
+            var (updater, codexUpdater, codexWsl) = BuildUpdaters(chain, marker, updaterHttp, powershell);
+            var guard = BuildGuard(chain, powershell);
+            var (appUpdate, diagnostics, logs) = BuildHostServices(chain, proxyControl, guard);
+
+            return new ProxyRuntime(new RuntimeParts
+            {
+                Profile = _profile,
+                Config = config,
+                Log = log,
+                AllLogs = _allLogs,
+                UpdaterHttp = updaterHttp,
+                DohPool = pool,
+                ProxyService = proxy,
+                ProxyControl = proxyControl,
+                Chain = chain,
+                Launcher = launcher,
+                CodexLauncher = codexLauncher,
+                AppStopper = appStopper,
+                Browser = browser,
+                BrowserProfile = browserProfile,
+                Watchdog = watchdog,
+                WatchdogControl = watchdogControl,
+                Updater = updater,
+                CodexUpdater = codexUpdater,
+                CodexWsl = codexWsl,
+                Guard = guard,
+                Diagnostics = diagnostics,
+                Logs = logs,
+                AppUpdate = appUpdate,
+            });
+        }
+
+        private FileLog NewLog(string fileName)
+        {
+            var log = new FileLog(
+                Path.Combine(_config.Logging.Directory, fileName),
+                _config.Logging.EffectiveLevel,
+                _config.Logging.MaxBytes,
+                _config.Logging.Keep);
+            _allLogs.Add(log);
+            return log;
+        }
+
+        private Socks5Client? BuildSocksClient()
+        {
+            var (upstream, upstreamUser, upstreamPassword) = ResolveUpstream(_config);
+            // the http mode has no SOCKS5 dialer at all: the provided HTTP upstream is the clients'
+            // endpoint and nothing in this process dials through it — the tailscale section may stay
+            // empty there, so building a client from its empty listener would fail the composition
+            return _mode == ChainMode.Http
+                ? null
+                : new Socks5Client(upstream, upstreamUser, upstreamPassword);
+        }
+
+        /// <summary>
+        /// The DoH machinery is a tailscale-mode tool: the sidecar's own resolution is poisoned by
+        /// the bans, so names resolve through the tailnet DoH (discovered from the netmap or taken
+        /// from the seed set). In the external-upstream modes the trusted upstream resolves the
+        /// name carried by the CONNECT — no pool is built and no probes run.
+        /// </summary>
+        private (DohEndpointPool? Pool, CachingDnsResolver? Resolver) BuildDoh(FileLog log, Socks5Client? socks)
+        {
+            if (_external)
+            {
+                log.Info(_mode == ChainMode.Http
+                    ? "doh: not used in the http mode: names go to the HTTP upstream with the CONNECT"
+                    : "doh: not used in the socks5 mode: names go to the upstream with the CONNECT");
+                return (null, null);
+            }
+
+            var fp = _config.ForwardProxy;
             var seed = fp.DohSeed
                 .Select(s => DohEndpoint.TryParse(s, out var ep) && ep is not null ? ep : null)
                 .OfType<DohEndpoint>()
@@ -199,13 +315,14 @@ public sealed class ProxyRuntime : IAsyncDisposable
             // netmap discovery reads the tailnet config through the sidecar pipe; disabled — the
             // pool lives on the seed set alone
             IDohEndpointSource? source = fp.DohDiscovery.Enabled
-                ? new TailscaleNetmapDohSource(config.Chain.Tailscale, log)
+                ? new TailscaleNetmapDohSource(_config.Chain.Tailscale, log)
                 : null;
             if (source is null && seed.Count == 0)
             {
                 log.Warn("doh: discovery is off and the seed set is empty — name resolution will not work");
             }
-            pool = new DohEndpointPool(
+
+            var pool = new DohEndpointPool(
                 socks!,
                 seed,
                 log,
@@ -214,248 +331,277 @@ public sealed class ProxyRuntime : IAsyncDisposable
                 TimeSpan.FromSeconds(fp.DohDeadCooldownSeconds),
                 fp.DohProbeName,
                 source);
-
-            resolver = new CachingDnsResolver(
+            var resolver = new CachingDnsResolver(
                 new DohResolver(socks!, pool, TimeSpan.FromSeconds(fp.DohTimeoutSeconds)),
                 TimeSpan.FromSeconds(fp.CacheTtlMinSeconds),
                 TimeSpan.FromSeconds(fp.CacheTtlMaxSeconds));
+            return (pool, resolver);
         }
 
-        var marker = new ActivityMarker(
-            fp.ActivityMarkerPath,
-            TimeSpan.FromSeconds(fp.ActivityTouchIntervalSeconds));
-
-        // the skipped shapes (the http mode, or socks5 with forwardProxy.enabled=false): no local
-        // proxy at all — the applications point at the external upstream itself, the supervisor is
-        // a no-op
-        var skipProxy = AppProxyEndpoint.IsSkipped(config);
-        if (skipProxy)
+        private ForwardProxyService? BuildProxy(FileLog log, Socks5Client? socks, CachingDnsResolver? resolver, ActivityMarker marker)
         {
-            log.Info(mode == ChainMode.Http
-                ? $"forward-proxy: the http mode runs no local proxy — the applications point at {config.Chain.Http.Upstream}"
-                : $"forward-proxy: skipped in the socks5 mode (forwardProxy.enabled=false) — the applications point at {config.Chain.Socks5.Upstream}");
-            if (mode == ChainMode.Http && config.ForwardProxy.Enabled)
+            if (_skipProxy)
             {
-                log.Warn("forward-proxy: forwardProxy.enabled=true is ignored in the http mode — the provided HTTP upstream is the applications endpoint");
-            }
-        }
+                log.Info(_mode == ChainMode.Http
+                    ? $"forward-proxy: the http mode runs no local proxy — the applications point at {_config.Chain.Http.Upstream}"
+                    : $"forward-proxy: skipped in the socks5 mode (forwardProxy.enabled=false) — the applications point at {_config.Chain.Socks5.Upstream}");
+                if (_mode == ChainMode.Http && _config.ForwardProxy.Enabled)
+                {
+                    log.Warn("forward-proxy: forwardProxy.enabled=true is ignored in the http mode — the provided HTTP upstream is the applications endpoint");
+                }
 
-        ForwardProxyService? proxy = skipProxy
-            ? null
-            : new ForwardProxyService(
-                fp, resolver, socks!, marker, log,
-                passHostNameToUpstream: mode == ChainMode.Socks5,
+                return null;
+            }
+
+            return new ForwardProxyService(
+                _config.ForwardProxy, resolver, socks!, marker, log,
+                passHostNameToUpstream: _mode == ChainMode.Socks5,
                 // the bypass zones leave this machine directly, whichever chain mode is running;
                 // the providers read the live config so a reload updates the route without a restart
                 direct: new DirectRoute(
-                    () => config.BypassDomains,
-                    () => config.AllBanNames,
+                    () => _config.BypassDomains,
+                    () => _config.AllBanNames,
                     new SystemDnsResolver(),
                     new TcpDirectDialer()));
+        }
 
-        var ports = new TcpPortProbe();
-        var processes = new WmiProcessFinder();
-        var tcpTable = new TcpConnectionTable();
-        var proxyControl = new ForwardProxySupervisor(fp, proxy, ports, tcpTable, processes, log,
-            skipped: skipProxy,
-            skippedAppsEndpoint: skipProxy ? AppProxyEndpoint.Address(config) : null,
-            skippedReason: skipProxy ? SkipReason(config) : null,
-            stopChannel: new NamedEventProxyStopChannel(),
-            profile: profile);
-        var watchdogLog = NewLog("watchdog.log");
-        var watchdogControl = new WatchdogSupervisor(config.Watchdog, processes, watchdogLog, profile: profile);
-        var chainLog = NewLog("chain.log");
-        var elevated = new ElevatedRunner(config.Chain.Tailscale, chainLog, configPath: profile.ConfigPath);
-        var chain = new ChainSupervisor(
-            config.Chain,
-            proxyControl,
-            new SidecarDaemon(config.Chain.Tailscale, ports, processes, chainLog, elevated,
-                new TailscaleVersionProbe(config.Chain.Tailscale.TailscaledPath)),
-            new SidecarKeeper(config.Chain.Tailscale, processes, chainLog),
-            new SidecarCli(config.Chain.Tailscale),
-            chainLog,
-            ct => ChainHealthAsync(config, ct),
-            // after every successful raise the idle stopper re-arms itself (watchdog.autoStart);
-            // fire and forget: the raise result must not wait for the worker spawn — the pending
-            // task is tracked on the supervisor so a CLI process can await it before exiting
-            watchdogControl.TrackAutoStart,
-            // a completed stop takes the idle stopper down with the chain (awaited: "chain down"
-            // means no stoppers either — the GUI and `pnr chain down` return to a clean state)
-            ct => watchdogControl.StopAsync(ct),
-            config.Chain.EffectiveMode is ChainMode.Socks5 or ChainMode.Http
-                ? ct => EgressCheckAsync(config, socks, chainLog, ct)
-                : null,
-            // the first node login picks up the control server of the machine's system tailscale
-            // when the config names none
-            new SystemControlUrlFinder(config.Chain.Tailscale, chainLog).FindAsync,
-            proxyDisabled: !config.ForwardProxy.Enabled);
+        private ForwardProxySupervisor BuildProxyControl(FileLog log, ForwardProxyService? proxy) =>
+            new(_config.ForwardProxy, proxy, _ports, _tcpTable, _processes, log,
+                skipped: _skipProxy,
+                skippedAppsEndpoint: _skipProxy ? AppProxyEndpoint.Address(_config) : null,
+                skippedReason: _skipProxy ? SkipReason(_config) : null,
+                stopChannel: new NamedEventProxyStopChannel(),
+                profile: _profile);
 
-        var launcherLog = NewLog("launcher.log");
-        var launcher = new ClaudeLauncher(
-            config,
-            chain,
-            ct => ChainHealthAsync(config, ct),
-            processes,
-            launcherLog);
-
-        var codexLauncherLog = NewLog("codex-launcher.log");
-        var codexLauncher = new CodexLauncher(
-            config,
-            chain,
-            ct => ChainHealthAsync(config, ct),
-            processes,
-            codexLauncherLog,
-            new PowerShellRunner(config.PowerShellPath));
-
-        // the owner's manual stop: the launchers' running-copy close plus the idle stopper's WSL
-        // script for exactly one app (the script is the same; only its pass flags differ)
-        var appStopper = new AppStopper(config, launcher, codexLauncher);
-
-        var browserLog = NewLog("browser.log");
-        var browser = new BrowserLauncher(
-            config,
-            chain,
-            browserLog,
-            processes);
-        var browserProfile = new BrowserProfileService(
-            config,
-            new WScriptShortcutFactory(),
-            browserLog,
-            persist: mutate => AppConfigStore.Update(mutate, profile.ConfigPath));
-
-        IWslAppHost? wslHost = config.Wsl.Distros.Count == 0
-            ? null
-            : new WslAppHostStopper(
-                config.Wsl.Distros,
-                config.Claude.Enabled,
-                config.Codex.Enabled,
-                new WslProcessRunner());
-        // The idle stopper also reads the chain's egress listener: the browser profile goes straight
-        // there (mitigating the application proxy), so its live connections are what keeps the chain
-        // from being stopped under an open browser. In the external-upstream modes the egress is
-        // external — stopping the chain does not cut the browser, and the port means nothing (0).
-        // The proxy port is the applications proxy endpoint: the local listener's port in the
-        // default shape, the external endpoint's in a skipped one (the clients connect there all
-        // the same).
-        var egressPort = mode == ChainMode.Tailscale
-            ? Socks5Client.ParseEndPoint(config.Chain.Tailscale.SocksListen).Port
-            : 0;
-        var usage = new ClaudeUsageProbe(
-            processes,
-            new TcpEstablishedConnectionCounter(),
-            AppProxyEndpoint.Port(config),
-            skipProxy ? null : fp.ActivityMarkerPath,
-            config.Codex.ProcessName,
-            egressPort,
-            RunningApp.PackageInstallMarker(config.Codex.PackageName),
-            // an external endpoint is told apart by its address too (the port alone would match
-            // any connection to the same port number elsewhere); a loopback one is ours by port
-            skipProxy && !IPAddress.IsLoopback(AppProxyEndpoint.EndPoint(config).Address)
-                ? AppProxyEndpoint.EndPoint(config).Address
-                : null,
-            // a profile owns one app: the other app's processes belong to the other profile's
-            // chain and must not keep this one alive (or vice versa)
-            countClaude: config.Claude.Enabled,
-            countCodex: config.Codex.Enabled);
-        var watchdog = new WatchdogService(config.Watchdog, usage, wslHost, chain, watchdogLog);
-
-        var updaterLog = NewLog("updater.log");
-        // the download goes through the applications proxy endpoint (the local CONNECT proxy, or
-        // the external mixed inbound in the skipped shape); the global HttpClient timeout is
-        // disabled — the limit is set per fragment (chunkTimeoutSeconds)
-        var updaterHttp = new HttpClient(new SocketsHttpHandler
+        private ChainSupervisor BuildChain(
+            FileLog chainLog,
+            Socks5Client? socks,
+            ForwardProxySupervisor proxyControl,
+            WatchdogSupervisor watchdogControl)
         {
-            Proxy = new WebProxy(AppProxyEndpoint.Url(config)),
-            UseProxy = true,
-            // a redirect could silently steer the download off the package host; the size query
-            // and the range requests fail on a non-2xx/206 answer instead of following it
-            AllowAutoRedirect = false,
-        })
+            var config = _config;
+            var elevated = new ElevatedRunner(config.Chain.Tailscale, chainLog, configPath: _profile.ConfigPath);
+            return new ChainSupervisor(
+                config.Chain,
+                proxyControl,
+                new SidecarDaemon(config.Chain.Tailscale, _ports, _processes, chainLog, elevated,
+                    new TailscaleVersionProbe(config.Chain.Tailscale.TailscaledPath)),
+                new SidecarKeeper(config.Chain.Tailscale, _processes, chainLog),
+                new SidecarCli(config.Chain.Tailscale),
+                chainLog,
+                ct => ChainHealthAsync(config, ct),
+                // after every successful raise the idle stopper re-arms itself (watchdog.autoStart);
+                // fire and forget: the raise result must not wait for the worker spawn — the pending
+                // task is tracked on the supervisor so a CLI process can await it before exiting
+                watchdogControl.TrackAutoStart,
+                // a completed stop takes the idle stopper down with the chain (awaited: "chain down"
+                // means no stoppers either — the GUI and `pnr chain down` return to a clean state)
+                ct => watchdogControl.StopAsync(ct),
+                _external
+                    ? ct => EgressCheckAsync(config, socks, chainLog, ct)
+                    : null,
+                // the first node login picks up the control server of the machine's system tailscale
+                // when the config names none
+                new SystemControlUrlFinder(config.Chain.Tailscale, chainLog).FindAsync,
+                proxyDisabled: !config.ForwardProxy.Enabled);
+        }
+
+        private (ClaudeLauncher Launcher, CodexLauncher CodexLauncher, AppStopper AppStopper) BuildLaunchers(
+            ChainSupervisor chain,
+            PowerShellRunner powershell)
         {
-            Timeout = Timeout.InfiniteTimeSpan,
-        };
-        var powershell = new PowerShellRunner(config.PowerShellPath);
-        var updater = new ClaudeUpdater(
-            config,
-            chain,
-            ct => ChainHealthAsync(config, ct),
-            new PowerShellAppxPackageSource(powershell, updaterLog),
-            new PowerShellJournalUrlFinder(config.Claude.Update, powershell, updaterLog),
-            new UpdateFeedUrlFinder(updaterHttp, config.Claude.Update, updaterLog),
-            new FragmentDownloader(updaterHttp, config.Claude.Update, updaterLog),
-            marker,
-            // the native Claude Code CLI is a claude.exe too: only the MSIX app's own processes
-            // (by the install path) may be closed and killed for the update
-            new RunningClaudeProcessSource(RunningApp.PackageInstallMarker(config.Claude.Update.PackageName)),
-            updaterLog);
+            var config = _config;
+            var launcher = new ClaudeLauncher(
+                config,
+                chain,
+                ct => ChainHealthAsync(config, ct),
+                _processes,
+                NewLog("launcher.log"));
 
-        // the Codex update goes through the Microsoft Store: the check and the install do not
-        // touch the proxy chain at all (the Store CDN is not a banned domain); the offered
-        // version is named by OpenAI's manifest under a banned host — it is asked only when the
-        // chain is already alive, through the same proxied client the Claude feed uses
-        var codexUpdaterLog = NewLog("codex-updater.log");
-        var codexUpdater = new CodexUpdater(
-            config,
-            new PowerShellAppxPackageSource(powershell, codexUpdaterLog),
-            new StoreUpdateSource(),
-            // the OpenAI ChatGPT app shares the executable name: only the Codex package's own
-            // processes (by the install path) may be closed and killed for the update
-            new RunningClaudeProcessSource(RunningApp.PackageInstallMarker(config.Codex.PackageName)),
-            new CodexVersionManifest(updaterHttp, config.Codex.Update, codexUpdaterLog),
-            codexUpdaterLog);
+            var codexLauncher = new CodexLauncher(
+                config,
+                chain,
+                ct => ChainHealthAsync(config, ct),
+                _processes,
+                NewLog("codex-launcher.log"),
+                powershell);
 
-        // the WSL Codex runtime: the desktop app provisions it once and never refreshes it; the
-        // Linux package comes from OpenAI's release CDN through the same proxied client (the host
-        // is under the ban — a direct fetch cannot even resolve)
-        var codexWslLog = NewLog("codex-wsl.log");
-        var codexWsl = new CodexWslUpdater(
-            config,
-            new PowerShellAppxPackageSource(powershell, codexWslLog),
-            new WindowsCodexCli(config.Codex.Wsl),
-            new WslProcessRunner(),
-            updaterHttp,
-            chain,
-            ct => ChainHealthAsync(config, ct),
-            codexWslLog);
+            // the owner's manual stop: the launchers' running-copy close plus the idle stopper's WSL
+            // script for exactly one app (the script is the same; only its pass flags differ)
+            var appStopper = new AppStopper(config, launcher, codexLauncher);
+            return (launcher, codexLauncher, appStopper);
+        }
 
-        var guardLog = NewLog("guard.log");
-        var guard = new GuardService(
-            config,
-            new RegistryEgressPolicyStore(),
-            new PowerShellBanSystemOps(config, powershell),
-            new ClaudeSettingsGuard(config),
-            new CodexSettingsGuard(config),
-            new FileCodexRequirementsStore(config.Codex.RequirementsPath),
-            new WslConfigGuard(config, new WslProcessRunner()),
-            new WinInetSystemProxyStore(),
-            new ElevatedRunner(
-                config.Chain.Tailscale,
+        private (BrowserLauncher Browser, BrowserProfileService Profile) BuildBrowser(ChainSupervisor chain)
+        {
+            var config = _config;
+            var browserLog = NewLog("browser.log");
+            var browser = new BrowserLauncher(config, chain, browserLog, _processes);
+            var browserProfile = new BrowserProfileService(
+                config,
+                new WScriptShortcutFactory(),
+                browserLog,
+                persist: mutate => AppConfigStore.Update(mutate, _profile.ConfigPath));
+            return (browser, browserProfile);
+        }
+
+        private WatchdogService BuildWatchdog(ChainSupervisor chain, FileLog watchdogLog)
+        {
+            var config = _config;
+            IWslAppHost? wslHost = config.Wsl.Distros.Count == 0
+                ? null
+                : new WslAppHostStopper(
+                    config.Wsl.Distros,
+                    config.Claude.Enabled,
+                    config.Codex.Enabled,
+                    _wsl);
+            // The idle stopper also reads the chain's egress listener: the browser profile goes straight
+            // there (mitigating the application proxy), so its live connections are what keeps the chain
+            // from being stopped under an open browser. In the external-upstream modes the egress is
+            // external — stopping the chain does not cut the browser, and the port means nothing (0).
+            // The proxy port is the applications proxy endpoint: the local listener's port in the
+            // default shape, the external endpoint's in a skipped one (the clients connect there all
+            // the same).
+            var egressPort = _mode == ChainMode.Tailscale
+                ? Socks5Client.ParseEndPoint(config.Chain.Tailscale.SocksListen).Port
+                : 0;
+            var usage = new ClaudeUsageProbe(
+                _processes,
+                new TcpEstablishedConnectionCounter(),
+                AppProxyEndpoint.Port(config),
+                _skipProxy ? null : config.ForwardProxy.ActivityMarkerPath,
+                config.Codex.ProcessName,
+                egressPort,
+                RunningApp.PackageInstallMarker(config.Codex.PackageName),
+                // an external endpoint is told apart by its address too (the port alone would match
+                // any connection to the same port number elsewhere); a loopback one is ours by port
+                _skipProxy && !IPAddress.IsLoopback(AppProxyEndpoint.EndPoint(config).Address)
+                    ? AppProxyEndpoint.EndPoint(config).Address
+                    : null,
+                // a profile owns one app: the other app's processes belong to the other profile's
+                // chain and must not keep this one alive (or vice versa)
+                countClaude: config.Claude.Enabled,
+                countCodex: config.Codex.Enabled);
+            return new WatchdogService(config.Watchdog, usage, wslHost, chain, watchdogLog);
+        }
+
+        private static HttpClient CreateUpdaterHttp(AppConfig config)
+        {
+            // the download goes through the applications proxy endpoint (the local CONNECT proxy, or
+            // the external mixed inbound in the skipped shape); the global HttpClient timeout is
+            // disabled — the limit is set per fragment (chunkTimeoutSeconds)
+            return new HttpClient(new SocketsHttpHandler
+            {
+                Proxy = new WebProxy(AppProxyEndpoint.Url(config)),
+                UseProxy = true,
+                // a redirect could silently steer the download off the package host; the size query
+                // and the range requests fail on a non-2xx/206 answer instead of following it
+                AllowAutoRedirect = false,
+            })
+            {
+                Timeout = Timeout.InfiniteTimeSpan,
+            };
+        }
+
+        private (ClaudeUpdater Updater, CodexUpdater CodexUpdater, CodexWslUpdater CodexWsl) BuildUpdaters(
+            ChainSupervisor chain,
+            ActivityMarker marker,
+            HttpClient updaterHttp,
+            PowerShellRunner powershell)
+        {
+            var config = _config;
+            var updaterLog = NewLog("updater.log");
+            var updater = new ClaudeUpdater(
+                config,
+                chain,
+                ct => ChainHealthAsync(config, ct),
+                new PowerShellAppxPackageSource(powershell, updaterLog),
+                new PowerShellJournalUrlFinder(config.Claude.Update, powershell, updaterLog),
+                new UpdateFeedUrlFinder(updaterHttp, config.Claude.Update, updaterLog),
+                new FragmentDownloader(updaterHttp, config.Claude.Update, updaterLog),
+                marker,
+                // the native Claude Code CLI is a claude.exe too: only the MSIX app's own processes
+                // (by the install path) may be closed and killed for the update
+                new RunningClaudeProcessSource(RunningApp.PackageInstallMarker(config.Claude.Update.PackageName)),
+                updaterLog);
+
+            // the Codex update goes through the Microsoft Store: the check and the install do not
+            // touch the proxy chain at all (the Store CDN is not a banned domain); the offered
+            // version is named by OpenAI's manifest under a banned host — it is asked only when the
+            // chain is already alive, through the same proxied client the Claude feed uses
+            var codexUpdaterLog = NewLog("codex-updater.log");
+            var codexUpdater = new CodexUpdater(
+                config,
+                new PowerShellAppxPackageSource(powershell, codexUpdaterLog),
+                new StoreUpdateSource(),
+                // the OpenAI ChatGPT app shares the executable name: only the Codex package's own
+                // processes (by the install path) may be closed and killed for the update
+                new RunningClaudeProcessSource(RunningApp.PackageInstallMarker(config.Codex.PackageName)),
+                new CodexVersionManifest(updaterHttp, config.Codex.Update, codexUpdaterLog),
+                codexUpdaterLog);
+
+            // the WSL Codex runtime: the desktop app provisions it once and never refreshes it; the
+            // Linux package comes from OpenAI's release CDN through the same proxied client (the host
+            // is under the ban — a direct fetch cannot even resolve)
+            var codexWslLog = NewLog("codex-wsl.log");
+            var codexWsl = new CodexWslUpdater(
+                config,
+                new PowerShellAppxPackageSource(powershell, codexWslLog),
+                new WindowsCodexCli(config.Codex.Wsl),
+                _wsl,
+                updaterHttp,
+                chain,
+                ct => ChainHealthAsync(config, ct),
+                codexWslLog);
+            return (updater, codexUpdater, codexWsl);
+        }
+
+        private GuardService BuildGuard(ChainSupervisor chain, PowerShellRunner powershell)
+        {
+            var config = _config;
+            var guardLog = NewLog("guard.log");
+            return new GuardService(
+                config,
+                new RegistryEgressPolicyStore(),
+                new PowerShellBanSystemOps(config, powershell),
+                new ClaudeSettingsGuard(config),
+                new CodexSettingsGuard(config),
+                new FileCodexRequirementsStore(config.Codex.RequirementsPath),
+                new WslConfigGuard(config, _wsl),
+                new WinInetSystemProxyStore(),
+                new ElevatedRunner(
+                    config.Chain.Tailscale,
+                    guardLog,
+                    executor: (command, resultFile) => GuardElevatedCommands.Execute(command, resultFile, _profile.ConfigPath),
+                    configPath: _profile.ConfigPath),
                 guardLog,
-                executor: (command, resultFile) => GuardElevatedCommands.Execute(command, resultFile, profile.ConfigPath),
-                configPath: profile.ConfigPath),
-            guardLog,
-            ct => ChainHealthAsync(config, ct));
+                ct => ChainHealthAsync(config, ct));
+        }
 
-        var appUpdateLog = NewLog("appupdate.log");
-        var appUpdate = new AppUpdateChecker(
-            Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0),
-            new GitHubAppReleaseFeed(),
-            appUpdateLog);
+        private (AppUpdateChecker AppUpdate, DiagnosticsService Diagnostics, LogStore Logs) BuildHostServices(
+            ChainSupervisor chain,
+            ForwardProxySupervisor proxyControl,
+            GuardService guard)
+        {
+            var config = _config;
+            var appUpdate = new AppUpdateChecker(
+                Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0),
+                new GitHubAppReleaseFeed(),
+                NewLog("appupdate.log"));
 
-        var logs = new LogStore(config.Logging.Directory);
-        var allLogs = new List<FileLog> { log, chainLog, launcherLog, codexLauncherLog, browserLog, watchdogLog, updaterLog, codexUpdaterLog, codexWslLog, guardLog, appUpdateLog };
-        var diagnostics = new DiagnosticsService(
-            config,
-            chain,
-            proxyControl,
-            tcpTable,
-            processes,
-            ct => ChainProbeAsync(config, ct),
-            guard.GetCoreStatusAsync,
-            logs,
-            profile: profile);
-
-        return new ProxyRuntime(profile, config, log, pool, proxy, proxyControl, chain, chainLog, launcher, launcherLog, codexLauncher, codexLauncherLog, appStopper, browser, browserProfile, browserLog, watchdog, watchdogLog, watchdogControl, updater, updaterLog, codexUpdater, codexUpdaterLog, codexWsl, codexWslLog, updaterHttp, guard, guardLog, diagnostics, logs, appUpdate, appUpdateLog, allLogs);
+            var logs = new LogStore(config.Logging.Directory);
+            var diagnostics = new DiagnosticsService(
+                config,
+                chain,
+                proxyControl,
+                _tcpTable,
+                _processes,
+                ct => ChainProbeAsync(config, ct),
+                guard.GetCoreStatusAsync,
+                logs,
+                profile: _profile);
+            return (appUpdate, diagnostics, logs);
+        }
     }
 
     private static async Task<bool> ChainHealthAsync(AppConfig config, CancellationToken ct) =>
@@ -611,17 +757,11 @@ public sealed class ProxyRuntime : IAsyncDisposable
         }
 
         DohPool?.Dispose();
-        _chainLog.Dispose();
-        _launcherLog.Dispose();
-        _codexLauncherLog.Dispose();
-        _browserLog.Dispose();
-        _watchdogLog.Dispose();
-        _updaterLog.Dispose();
-        _codexUpdaterLog.Dispose();
-        _codexWslLog.Dispose();
-        _guardLog.Dispose();
-        _appUpdateLog.Dispose();
+        foreach (var log in _allLogs)
+        {
+            log.Dispose();
+        }
+
         _updaterHttp.Dispose();
-        Log.Dispose();
     }
 }

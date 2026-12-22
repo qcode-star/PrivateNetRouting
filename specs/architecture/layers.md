@@ -42,7 +42,9 @@ everything that would reach Windows.
 
 Dependency direction: **hosts -> Core -> system interfaces**. Core never references
 `PrivateNetRouting.App` or `PrivateNetRouting.Cli`. Within Core, modules are wired by
-`ProxyRuntime` (`src/PrivateNetRouting.Core/ProxyRuntime.cs`); a module reaches another's
+`ProxyRuntime` (`src/PrivateNetRouting.Core/ProxyRuntime.cs`); `ProxyRuntime.FromConfig` builds
+the graph through subsystem factories (proxy/DoH, chain, launchers, browser, watchdog, updaters,
+guard, host services) and assembles the facade from a parts object. A module reaches another's
 behavior through constructor-injected interfaces or delegates, never through static calls
 into a sibling module's internals.
 

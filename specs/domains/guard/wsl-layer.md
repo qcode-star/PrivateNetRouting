@@ -94,6 +94,9 @@ not-installed/not-running distros with a reason and isolates per-distro failures
 
 - Every WSL-bound text is LF-normalized at the boundary (`NormalizeLf`) — a CRLF checkout can
   never break a distro script.
+- A distro's status is evaluated in one structured pass (`Evaluate`): the verdict flags and the
+  mismatch text are produced together; the bash `pnr_url_host` helper brackets IPv6 hosts with
+  the same rule as `ClaudeEnvValues.UrlHost`.
 - Temp files inside the distro have unique names (pid-suffixed for the boot script's settings
   write, `mktemp` files for the sync scripts) and are removed on exit (a concurrent sync and boot
   pass cannot tear each other's writes).

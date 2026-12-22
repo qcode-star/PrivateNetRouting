@@ -323,11 +323,7 @@ public sealed class GuardService(
             return policy.Detail;
         }
 
-        var requirements = policy.CodexRequirements is { } req
-            ? req.UpToDate
-                ? "Codex requirements up to date"
-                : $"Codex requirements: in_app_updates={Word(req.InAppUpdates)}, daemon_updates={Word(req.DaemonUpdates)}, feedback.enabled={Word(req.FeedbackEnabled)}, check_for_update_on_startup={Word(req.CheckForUpdate)} (expected false)"
-            : null;
+        var requirements = policy.CodexRequirements is { } req ? req.Describe() : null;
         if (policy.CodexRequirementsError is { } error)
         {
             requirements = $"Codex requirements unreadable: {error}";
@@ -395,30 +391,9 @@ public sealed class GuardService(
         [
             new(GuardKind.LocalBan, ban.State, ban.Detail ?? $"hosts: {ban.HostsEntries} names{(ban.HostsCurrent || ban.HostsEntries == 0 ? "" : " (stale list)")}; NRPT: {ban.NrptRules} rule(s) on {ban.NrptNamespaces.Count} namespaces{(ban.NrptCurrent ? "" : " (stale list)")}; firewall: {ban.FirewallRules} rule(s) on {ban.FirewallSubnets.Count} subnets{(ban.FirewallCurrent ? "" : " (stale list)")}"),
             new(GuardKind.EgressPolicy, policy.Managed ? policy.State : GuardState.Off, PolicyDetailText(policy)),
-            new(GuardKind.ClaudeSettings, settings.State, settings.FileMissing
-                ? "settings.json not found"
-                : settings.Detail ?? (settings.State == GuardState.On
-                    ? $"env proxy {settings.ExpectedProxy}, NO_PROXY, privacy and attribution keys up to date"
-                    : string.Join("; ", new[]
-                    {
-                        settings.CurrentProxy == settings.ExpectedProxy && settings.CurrentNoProxy == settings.ExpectedNoProxy
-                            ? null
-                            : $"HTTPS_PROXY={settings.CurrentProxy ?? "<none>"}, NO_PROXY={settings.CurrentNoProxy ?? "<none>"} (expected {settings.ExpectedProxy})",
-                        settings.Drift is { Count: > 0 } drift
-                            ? "settings.json keys not set: " + string.Join(", ", drift)
-                            : null,
-                    }.Where(part => part is not null)))),
-            new(GuardKind.CodexSettings, codex.State, codex.Detail ?? (codex.State switch
-            {
-                GuardState.On => "respect_system_proxy = false (the proxy env is the transport), system_proxy_fallback = false, network_proxy block up to date, analytics/feedback off, update check off, .env proxy env up to date",
-                GuardState.Off => "config.toml and .env not found",
-                _ => $"respect_system_proxy={Word(codex.Enabled)}, system_proxy_fallback={Word(codex.SystemProxyFallback)}, network_proxy={(codex.NetworkProxyUpToDate ? "up to date" : "not set")}, privacy={(codex.PrivacyUpToDate ? "off" : "not set")}, .env proxy env {(codex.EnvUpToDate ? "up to date" : "stale or missing")}",
-            })),
-            new(GuardKind.WslConfig, wsl.State, wsl.Distros.Count == 0
-                ? wsl.Reason
-                : string.Join("; ", wsl.Distros.Select(d =>
-                    $"{d.Distro}: {Word(d.State)}{(d.Sync ? "" : " (sync off)")} (claude script {(d.ScriptPort?.ToString() ?? "-")}, codex proxy env {(d.ProxyEnvPresent ? d.ProxyEnvPort?.ToString() ?? "present" : "missing")}){(d.Reason.Length > 0 ? $" - {d.Reason}" : "")}"))
-                + (wsl.Warning is null ? "" : (wsl.Distros.Count == 0 && wsl.Reason.Length > 0 ? "; " : "") + wsl.Warning)),
+            new(GuardKind.ClaudeSettings, settings.State, ClaudeSettingsGuard.DescribeStatus(settings)),
+            new(GuardKind.CodexSettings, codex.State, CodexSettingsGuard.DescribeStatus(codex)),
+            new(GuardKind.WslConfig, wsl.State, wsl.Describe()),
             new(GuardKind.SystemProxy,
                 !sysProxy.Managed
                     ? GuardState.Off
@@ -439,22 +414,6 @@ public sealed class GuardService(
 
     /// <summary>What the owner does about a PAC script or automatic detection (the app never touches them).</summary>
     internal const string OverrideHint = "WinINET applications follow that instead; turn it off in the Windows proxy settings to route them through this proxy";
-
-    private static string Word(bool? value) => value switch
-    {
-        true => "true",
-        false => "false",
-        _ => "<unset>",
-    };
-
-
-    internal static string Word(GuardState state) => state switch
-    {
-        GuardState.On => "on",
-        GuardState.Off => "off",
-        GuardState.Partial => "partial",
-        _ => "unknown",
-    };
 
     /// <summary>Enabling/disabling the three ban layers (UAC) with live checks after applying.</summary>
     public async Task<BanApplyResult> BanAsync(bool enable, CancellationToken ct)

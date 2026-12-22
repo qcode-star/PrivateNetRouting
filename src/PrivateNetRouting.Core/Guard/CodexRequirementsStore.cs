@@ -14,6 +14,12 @@ public sealed record CodexRequirementsValues(
     public bool UpToDate => InAppUpdates == false && DaemonUpdates == false && FeedbackEnabled == false && CheckForUpdate == false;
 
     public static CodexRequirementsValues Missing => new(false, null, null, null, null);
+
+    /// <summary>The requirements line of the egress-policy status text.</summary>
+    public string Describe() =>
+        UpToDate
+            ? "Codex requirements up to date"
+            : $"Codex requirements: in_app_updates={GuardText.Bool(InAppUpdates)}, daemon_updates={GuardText.Bool(DaemonUpdates)}, feedback.enabled={GuardText.Bool(FeedbackEnabled)}, check_for_update_on_startup={GuardText.Bool(CheckForUpdate)} (expected false)";
 }
 
 /// <summary>
