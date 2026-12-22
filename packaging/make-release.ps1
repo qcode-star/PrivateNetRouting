@@ -43,7 +43,10 @@ if (-not $AllowDirty -and (Test-Path (Join-Path $repoRoot ".git")))
     }
 }
 
-Remove-Item $artifacts -Recurse -Force -ErrorAction SilentlyContinue
+# clean only what this script produces; other files in artifacts/ are the owner's working files
+Remove-Item $staging -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $artifacts "PrivateNetRouting-*") -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $artifacts "SHA256SUMS") -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path $staging -Force | Out-Null
 
 # Both exes live in one directory: the GUI and pnr.exe share the bundled runtime.
