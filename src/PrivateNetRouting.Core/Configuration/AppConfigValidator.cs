@@ -249,6 +249,11 @@ public static class AppConfigValidator
     private static void CheckTimings(AppConfig config, List<string> errors)
     {
         BoundedPositive("restartGraceSeconds", config.RestartGraceSeconds, MaxTimerSeconds, errors);
+        // their consumers raise zero and negative values to 1 themselves: only the top is checked
+        NotAbove("claude.update.feedTimeoutSeconds", config.Claude.Update.FeedTimeoutSeconds, MaxTimerSeconds, errors);
+        NotAbove("codex.update.updateTimeoutSeconds", config.Codex.Update.UpdateTimeoutSeconds, MaxTimerSeconds, errors);
+        NotAbove("codex.wsl.timeoutSeconds", config.Codex.Wsl.TimeoutSeconds, MaxTimerSeconds, errors);
+        NotAbove("browser.probeTimeoutSeconds", config.Browser.ProbeTimeoutSeconds, MaxTimerSeconds, errors);
         NotNegative("closeWaitSeconds", config.CloseWaitSeconds, errors);
         NotNegative("killSettleSeconds", config.KillSettleSeconds, errors);
         BoundedPositive("watchdog.checkSeconds", config.Watchdog.CheckSeconds, MaxTimerSeconds, errors);
@@ -292,6 +297,14 @@ public static class AppConfigValidator
 
         Positive("logging.maxBytes", config.Logging.MaxBytes, errors);
         Positive("logging.keep", config.Logging.Keep, errors);
+    }
+
+    private static void NotAbove(string key, long value, long max, List<string> errors)
+    {
+        if (value > max)
+        {
+            errors.Add($"{key}: {value} must not exceed {max}");
+        }
     }
 
     private static void BoundedPositive(string key, long value, long max, List<string> errors)
