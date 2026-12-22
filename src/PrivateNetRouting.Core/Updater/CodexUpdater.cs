@@ -119,7 +119,7 @@ public sealed class CodexUpdater(
         var timeoutSeconds = Math.Max(1, config.Codex.Update.UpdateTimeoutSeconds);
         var deadline = DateTimeOffset.UtcNow.AddSeconds(timeoutSeconds);
         var nextInstalledCheck = DateTimeOffset.UtcNow + _installedRecheckInterval;
-        var statusAnswers = true;
+        var statusPoller = new StatusPoller(handle, _statusReadTimeout, log);
         var itemSettled = false;
         try
         {
@@ -127,16 +127,9 @@ public sealed class CodexUpdater(
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
-                var status = statusAnswers ? await ReadStatusAsync(handle, ct).ConfigureAwait(false) : null;
-                if (status is null && statusAnswers)
-                {
-                    // the item stopped answering: a poll that may never return cannot be the only
-                    // progress source, so from now on the installed version is the one to follow
-                    statusAnswers = false;
-                    log.Warn("codex-updater: the Store item stopped answering status queries — "
-                        + "following the installed version instead");
-                }
-
+                // null - no answer yet: a poll that may never return cannot be the only progress
+                // source, so meanwhile the installed version below is the one to follow
+                var status = await statusPoller.ReadAsync(ct).ConfigureAwait(false);
                 if (status is not null)
                 {
                     Report(progress, status);
@@ -223,24 +216,6 @@ public sealed class CodexUpdater(
             }
 
             throw;
-        }
-    }
-
-    /// <summary>
-    /// One status query with a bound: the synchronous WinRT call can block while the Store
-    /// service is busy with the install, and such a call must not freeze the update window past
-    /// its deadline. Null — the item did not answer within the timeout (the call is left to
-    /// finish on its own).
-    /// </summary>
-    private async Task<StoreInstallStatus?> ReadStatusAsync(IStoreInstallHandle handle, CancellationToken ct)
-    {
-        try
-        {
-            return await Task.Run(handle.GetStatus, ct).WaitAsync(_statusReadTimeout, ct).ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            return null;
         }
     }
 
@@ -342,4 +317,56 @@ public sealed class CodexUpdater(
             config.KillSettleSeconds,
             log,
             ct);
+
+    /// <summary>
+    /// Status queries with a bound: the synchronous WinRT call can block while the Store service is
+    /// busy with the install, and such a call must not freeze the update window past its deadline.
+    /// An overdue query stays the only one in flight: blocked calls do not pile up, and the polling
+    /// resumes once it returns, so a later Store error is still seen.
+    /// </summary>
+    private sealed class StatusPoller(IStoreInstallHandle handle, TimeSpan timeout, FileLog log)
+    {
+        private Task<StoreInstallStatus>? _overdue;
+        private bool _warned;
+
+        /// <summary>The current status; null — the item has not answered (yet).</summary>
+        public async Task<StoreInstallStatus?> ReadAsync(CancellationToken ct)
+        {
+            if (_overdue is { } overdue)
+            {
+                if (!overdue.IsCompleted)
+                {
+                    return null;
+                }
+
+                _overdue = null;
+                if (overdue.IsCompletedSuccessfully)
+                {
+                    log.Debug("codex-updater: the Store item answers status queries again");
+                    return await overdue.ConfigureAwait(false);
+                }
+
+                // a query that hung first says little by failing: a fresh one decides
+                log.Debug($"codex-updater: the overdue status query failed: {overdue.Exception?.GetBaseException().Message}");
+            }
+
+            var query = Task.Run(handle.GetStatus, ct);
+            try
+            {
+                return await query.WaitAsync(timeout, ct).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                _overdue = query;
+                if (!_warned)
+                {
+                    _warned = true;
+                    log.Warn("codex-updater: the Store item does not answer a status query — "
+                        + "following the installed version until it does");
+                }
+
+                return null;
+            }
+        }
+    }
 }

@@ -514,6 +514,48 @@ public class CodexTests : IDisposable
 
         Assert.Contains("did not finish within 1 s", ex.Message);
         Assert.True(store.Handle.CancelCalled);
+        Assert.Equal(1, store.Handle.StatusQueries); // blocked calls do not pile up
+    }
+
+    /// <summary>One slow answer must not blind the run: the Store's later error ends it at once,
+    /// not at the update deadline.</summary>
+    [Fact]
+    public async Task ASlowStatusAnswerDoesNotStopTheStatusPolling()
+    {
+        var (updater, store, appx) = CreateUpdaterWithShortStatusTimeout();
+        appx.Installed = Package("26.1007.2314.0", "OpenAI.Codex_2p2nqsd0c76g0");
+        store.Handle.FirstQuery = () =>
+        {
+            Thread.Sleep(1500); // far past the query timeout, even on a busy machine
+            return new StoreInstallStatus(StoreInstallPhase.Downloading, 100, 30, 30, null);
+        };
+        store.Handle.StatusSequence = [
+            new StoreInstallStatus(StoreInstallPhase.Error, 0, 0, 0, "0x80073D02: package in use"),
+        ];
+
+        var ex = await Assert.ThrowsAsync<IOException>(() => updater.UpdateAsync(null, CancellationToken.None));
+
+        Assert.Contains("0x80073D02", ex.Message);
+    }
+
+    /// <summary>A query that already timed out tells nothing by failing later: the next one decides.</summary>
+    [Fact]
+    public async Task ALateFailureOfATimedOutStatusQueryIsNotFatal()
+    {
+        var (updater, store, appx) = CreateUpdaterWithShortStatusTimeout();
+        appx.Installed = Package("26.1007.2314.0", "OpenAI.Codex_2p2nqsd0c76g0");
+        appx.AfterInstall = Package("26.1101.0.0", "OpenAI.Codex_2p2nqsd0c76g0");
+        store.Handle.FirstQuery = () =>
+        {
+            Thread.Sleep(1500); // far past the query timeout, even on a busy machine
+            throw new InvalidOperationException("the Store service restarted");
+        };
+
+        var update = await updater.UpdateAsync(null, CancellationToken.None);
+
+        Assert.True(update.VersionChanged);
+        Assert.Equal(2, store.Handle.StatusQueries);
+        Assert.False(store.Handle.CancelCalled);
     }
 
     [Fact]
@@ -641,13 +683,24 @@ public class CodexTests : IDisposable
         Assert.Equal("claude processes: 1", probe.GetInUseReason(TimeSpan.FromMinutes(10)));
     }
 
-    private (CodexUpdater Updater, FakeStoreSource Store, FakeAppxSource Appx, FakeProcessSource Processes, FakeManifest Manifest) CreateUpdater(
-        TimeSpan? installedRecheckInterval = null,
-        TimeSpan? statusReadTimeout = null)
+    /// <summary>A short query timeout and a deadline that only a run blind to the status reaches.</summary>
+    private (CodexUpdater Updater, FakeStoreSource Store, FakeAppxSource Appx) CreateUpdaterWithShortStatusTimeout()
     {
-        // a status query that gets no thread in time makes the updater follow the installed version
-        // until the update deadline (30 minutes by default): on a busy machine that would look like a
-        // hung test run, so the fakes get a generous query timeout and a short deadline
+        var config = DefaultConfig();
+        config.Codex.Update.UpdateTimeoutSeconds = 15;
+        var appx = new FakeAppxSource { AdvanceOnSecondRead = true };
+        var store = new FakeStoreSource();
+        var updater = new CodexUpdater(
+            config, appx, store, new FakeProcessSource(), new FakeManifest(), _log,
+            installedRecheckInterval: TimeSpan.FromMinutes(1),
+            statusReadTimeout: TimeSpan.FromMilliseconds(100));
+        return (updater, store, appx);
+    }
+
+    private (CodexUpdater Updater, FakeStoreSource Store, FakeAppxSource Appx, FakeProcessSource Processes, FakeManifest Manifest) CreateUpdater(
+        TimeSpan? installedRecheckInterval = null)
+    {
+        // the default deadline is 30 minutes: a run that goes wrong must fail, not look like a hang
         var config = DefaultConfig();
         config.Codex.Update.UpdateTimeoutSeconds = 60;
         var appx = new FakeAppxSource { AdvanceOnSecondRead = true };
@@ -655,7 +708,7 @@ public class CodexTests : IDisposable
         var processes = new FakeProcessSource();
         var manifest = new FakeManifest();
         var updater = new CodexUpdater(
-            config, appx, store, processes, manifest, _log, installedRecheckInterval, statusReadTimeout ?? TimeSpan.FromSeconds(30));
+            config, appx, store, processes, manifest, _log, installedRecheckInterval);
         return (updater, store, appx, processes, manifest);
     }
 
@@ -697,6 +750,7 @@ public class CodexTests : IDisposable
     private sealed class FakeStoreHandle : IStoreInstallHandle
     {
         private int _index;
+        private int _statusQueries;
 
         public StoreInstallStatus[] StatusSequence { get; set; } =
             [new StoreInstallStatus(StoreInstallPhase.Completed, 0, 0, 100, null)];
@@ -704,12 +758,22 @@ public class CodexTests : IDisposable
         /// <summary>The status query never returns (the Store service stopped answering).</summary>
         public bool Blocks { get; set; }
 
+        /// <summary>Answers the first status query instead of the sequence.</summary>
+        public Func<StoreInstallStatus>? FirstQuery { get; set; }
+
+        public int StatusQueries => _statusQueries;
+
         public Exception? StatusError { get; set; }
 
         public bool CancelCalled { get; private set; }
 
         public StoreInstallStatus GetStatus()
         {
+            if (Interlocked.Increment(ref _statusQueries) == 1 && FirstQuery is not null)
+            {
+                return FirstQuery();
+            }
+
             if (StatusError is not null)
             {
                 throw StatusError;

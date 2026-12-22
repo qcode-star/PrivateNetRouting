@@ -33,9 +33,10 @@ button cancels the Store item) -> poll `GetStatus()` every 1 s until `Completed`
 advanced is **NoChange** (CLI non-zero — Codex has no force-reinstall). Caller
 cancellation cancels the Store item then rethrows; timeout cancels then throws.
 
-The Store item is not the only progress source. Each status query is bounded (3 s): a query
-that stops answering marks the item unresponsive (Warn) and is not repeated — the run follows
-the installed version instead. While the item is in flight the installed package is re-read
+The Store item is not the only progress source. Each status query is bounded (3 s). An overdue
+query stays the only one in flight (Warn once per run): the run follows the installed version
+until it returns, takes its answer and resumes the polling; if it returns with a failure, a
+fresh query decides. While the item is in flight the installed package is re-read
 every 10 s (`Get-AppxPackage`); a version that advanced past the one seen before the update is
 the update having happened (Done, Info), because the Store installs and registers the package
 itself and its item can keep reporting a stale percentage long after the registration. Both
@@ -48,8 +49,8 @@ bounds are constructor options with those defaults (the tests shrink them).
 
 - Store/catalog failure -> `StoreUnavailable`, never a crashed check.
 - No queued install item -> `IOException` naming the reason (the check may be stale).
-- An unresponsive status query -> the installed-version checks carry the run (Warn, not an
-  error).
+- An unresponsive status query -> the installed-version checks carry the run until it returns
+  (Warn, not an error).
 - Timeout -> the installed version is re-read first (a silent Store install is a success),
   then the Store item is cancelled and the error surfaces.
 - User cancel -> the Store item is cancelled (best effort, bounded) first, then the
