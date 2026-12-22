@@ -253,9 +253,18 @@ public partial class CodexUpdateWindow : Window
     /// </summary>
     private void OnInstallHandle(IStoreInstallHandle handle)
     {
-        _installHandle = handle;
-        _installQueued = true;
-        BtnClose.IsEnabled = false;
+        // the updater invokes the callback on a thread-pool thread: touch the window only through its dispatcher
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_terminal)
+            {
+                return;
+            }
+
+            _installHandle = handle;
+            _installQueued = true;
+            BtnClose.IsEnabled = false;
+        });
     }
 
     private void OnUpdateProgress(UpdateProgress p)

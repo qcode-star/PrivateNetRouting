@@ -84,9 +84,10 @@ public sealed class CodexUpdater(
     /// <summary>
     /// Full update: close the app, queue the Store update, poll until the Store reports the
     /// new package registered. The queued install item is handed to <paramref name="onHandle"/>
-    /// as soon as it exists (the caller can cancel it); the poll continues until the Store
-    /// finishes. Returns the package after the update and whether its version advanced (a Store
-    /// item that completes without registering a new version is NoChange, not a success).
+    /// as soon as it exists (the caller can cancel it); the callback runs on a thread-pool
+    /// thread, so a UI caller must marshal its work to the dispatcher. The poll continues until
+    /// the Store finishes. Returns the package after the update and whether its version advanced
+    /// (a Store item that completes without registering a new version is NoChange, not a success).
     /// </summary>
     public async Task<UpdateInstallResult> UpdateAsync(
         IProgress<UpdateProgress>? progress,
