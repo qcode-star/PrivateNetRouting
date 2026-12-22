@@ -148,6 +148,7 @@ public partial class ChainSupervisorTests
         await supervisor.EnsureRunningAsync(null, CancellationToken.None);
 
         Assert.Empty(_calls); // no action at all, everything is skipped
+        Assert.False(supervisor.RaisedByThisProcess.Any);
         var state = await supervisor.GetStateAsync(CancellationToken.None);
         Assert.True(state.IsFullyUp);
     }

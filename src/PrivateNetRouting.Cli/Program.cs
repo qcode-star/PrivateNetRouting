@@ -317,6 +317,11 @@ internal static class Program
         {
             await AwaitAutoStartQuietlyAsync(runtime);
             await HandOverProxyAsync(runtime, ChainLeftUpMessage);
+            if (runtime.Chain.RaisedByThisProcess.Any)
+            {
+                Console.Error.WriteLine($"what this command raised stays up; take it down with \"{PnrCommand("chain down")}\"");
+            }
+
             throw;
         }
     }

@@ -102,6 +102,15 @@ public sealed class ChainRaisedLinks
     internal void MarkNode() => _node = true;
 
     internal void MarkProxy() => _proxy = true;
+
+    internal void Add(ChainRaisedLinks other)
+    {
+        _started |= other._started;
+        _daemon |= other._daemon;
+        _keeper |= other._keeper;
+        _node |= other._node;
+        _proxy |= other._proxy;
+    }
 }
 
 /// <summary>Proxy control on the orchestrator side (implementation — ForwardProxyService).</summary>
@@ -270,6 +279,9 @@ public sealed class ChainSupervisor(
     /// </summary>
     private readonly SemaphoreSlim _operation = new(1, 1);
 
+    /// <summary>Every link the bring-ups of this process started, failed and cancelled ones included.</summary>
+    public ChainRaisedLinks RaisedByThisProcess { get; } = new();
+
     /// <summary>
     /// Bring-up and stop hop to the thread pool before touching anything: the synchronous prefix
     /// (elevation probe, pipe connect, WMI) must not run on a UI thread, and the awaits inside
@@ -287,8 +299,16 @@ public sealed class ChainSupervisor(
         try
         {
             using var crossProcess = await AcquireOperationLockAsync(progress, ct).ConfigureAwait(false);
-            raised?.MarkStarted();
-            await EnsureRunningCoreAsync(progress, raised, ct).ConfigureAwait(false);
+            var links = raised ?? new ChainRaisedLinks();
+            links.MarkStarted();
+            try
+            {
+                await EnsureRunningCoreAsync(progress, links, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                RaisedByThisProcess.Add(links);
+            }
         }
         finally
         {

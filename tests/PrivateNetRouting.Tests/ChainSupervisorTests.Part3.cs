@@ -51,6 +51,21 @@ public partial class ChainSupervisorTests
         Assert.Empty(_calls);
     }
 
+    [Fact]
+    public async Task TheSupervisorRemembersWhatAFailedBringUpStarted()
+    {
+        var supervisor = Create(
+            proxy: new FakeProxy(_calls) { StartThrows = new OperationCanceledException() },
+            daemon: new FakeDaemon(_calls) { IsHttpListening = false, IsProcessAlive = false },
+            keeper: new FakeKeeper(_calls) { IsRunning = false },
+            cli: new FakeCli(_calls) { BackendState = "Running" });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            supervisor.EnsureRunningAsync(null, CancellationToken.None));
+
+        Assert.True(supervisor.RaisedByThisProcess.Daemon);
+    }
+
     /// <summary>A stale daemon (alive without its listener) is killed and started anew by the bring-up: it is the bring-up's to roll back.</summary>
     [Fact]
     public async Task AStaleDaemonRestartedByTheBringUpIsRecordedAsRaised()
