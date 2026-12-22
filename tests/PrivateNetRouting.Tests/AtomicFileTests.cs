@@ -26,6 +26,64 @@ public class AtomicFileTests : IDisposable
         Directory.CreateDirectory(_dir);
     }
 
+    [Theory]
+    [InlineData(0x80070020)] // sharing violation
+    [InlineData(0x80070497)] // ReplaceFile: the replaced file could not be removed
+    [InlineData(0x80070498)] // ReplaceFile: the replacement could not be renamed
+    [InlineData(0x80070050)] // the target appeared between the check and the move
+    [InlineData(0x800700B7)]
+    public void ATransientReplaceFailureIsRetried(long code)
+    {
+        var path = Path.Combine(_dir, "retried.json");
+        File.WriteAllText(path, "old");
+        var calls = 0;
+
+        AtomicFile.Write(path, "new", (temp, target) =>
+        {
+            if (calls++ == 0)
+            {
+                throw new IOException("transient", unchecked((int)code));
+            }
+
+            File.Replace(temp, target, destinationBackupFileName: null);
+        });
+
+        Assert.Equal(2, calls);
+        Assert.Equal("new", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void AHalfDoneReplaceIsNotRetried()
+    {
+        var path = Path.Combine(_dir, "half.json");
+        File.WriteAllText(path, "old");
+        var calls = 0;
+
+        Assert.Throws<IOException>(() => AtomicFile.Write(path, "new", (_, _) =>
+        {
+            calls++;
+            throw new IOException("renamed away", unchecked((int)0x80070499));
+        }));
+
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public void TheTempFileSurvivesWhenItIsTheOnlyCopyLeft()
+    {
+        var path = Path.Combine(_dir, "lost.json");
+        File.WriteAllText(path, "old");
+
+        Assert.Throws<IOException>(() => AtomicFile.Write(path, "new", (_, target) =>
+        {
+            File.Delete(target); // the state ReplaceFile can leave behind (error 1176)
+            throw new IOException("access denied", unchecked((int)0x80070005));
+        }));
+
+        var temp = Assert.Single(Directory.GetFiles(_dir, "lost.json.*.tmp"));
+        Assert.Equal("new", File.ReadAllText(temp));
+    }
+
     public void Dispose()
     {
         try

@@ -10,7 +10,7 @@ layout survive (`JsonTextPatch`), and reload into a running composition with an 
 
 - `src/PrivateNetRouting.Core/Configuration/AppConfigStore.cs` — `LoadOrCreate`, `Update`/`UpdateAsync`, `ReloadInto`, `GetDefaultConfigPath`
 - `src/PrivateNetRouting.Core/Configuration/JsonTextPatch.cs` — the byte-level surgical editor
-- `src/PrivateNetRouting.Core/SystemOps/AtomicFile.cs` — one-step replace (temp + `File.Replace`/`Move`, symlink resolution, brief sharing-violation retry, move fallback when the target vanished)
+- `src/PrivateNetRouting.Core/SystemOps/AtomicFile.cs` — one-step replace (temp + `File.Replace`/`Move`, symlink resolution, brief retry of momentary failures — a sharing violation, a replace Windows left unfinished with both names usable, a target that appeared meanwhile — move fallback when the target vanished; the temp file is kept when a failed replace left no target)
 
 ## Behavior
 
