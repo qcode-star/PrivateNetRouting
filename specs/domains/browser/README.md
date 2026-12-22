@@ -35,7 +35,9 @@ launch (every):   whose folder? -> probe of the egress -> dead? ask -> start
 
 - Only the profile folder is touched, never the browser's system settings or the everyday profile.
 - A browser's real data folder is refused at creation and at launch —
-  `ARealChromiumUserDataDirIsRefused`, `ARealFirefoxProfileIsRefused`.
+  `ARealChromiumUserDataDirIsRefused`, `ARealFirefoxProfileIsRefused`,
+  `ChromeLaunchRefusesOnlyAnEverydayDataFolder`. A merely non-empty foreign folder stops a launch for
+  Firefox only: Chromium writes nothing into it at launch.
 - One instance per profile — `ASecondLaunchOnTheSameLauncherDoesNotStartTheBrowserTwice`,
   `IsOurBrowserRunningMatchesTheWholeProfilePathOnly`.
 - The launch opens no URL of its own — `PrivateAndUrlOptionsOnlyComeFromTheCaller`.

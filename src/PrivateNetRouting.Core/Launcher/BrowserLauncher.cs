@@ -106,7 +106,8 @@ public sealed class BrowserLauncher(
     FileLog log,
     IProcessFinder processFinder,
     Func<ProcessStartInfo, Process?>? startProcess = null,
-    Func<string, bool>? fileExists = null)
+    Func<string, bool>? fileExists = null,
+    IReadOnlyList<string>? everydayRoots = null)
 {
     private readonly Func<ProcessStartInfo, Process?> _startProcess = startProcess ?? (psi => Process.Start(psi));
     private readonly Func<string, bool> _fileExists = fileExists ?? File.Exists;
@@ -323,18 +324,20 @@ public sealed class BrowserLauncher(
     /// the creation dialog's rule first: only an absent/empty folder or one this application wrote
     /// is written into. A hand-edited config (or an older build's record) pointing at an everyday
     /// profile, or at any other folder, is refused before the egress probe or a chain raise.
-    /// Chromium carries everything on the command line; only a fresh (absent/empty) folder gets
-    /// the WebRTC policy seed at launch, a non-empty folder is left untouched.
+    /// Chromium carries everything on the command line, but over the everyday data a running
+    /// browser would swallow the launch and open a window without the proxy, so that folder is
+    /// refused too. Only a fresh (absent/empty) folder gets the WebRTC policy seed at launch, a
+    /// non-empty folder is left untouched.
     /// </summary>
     private void EnsureProfileFolderIsOurs()
     {
-        if (config.Browser.Kind != BrowserKind.Firefox)
-        {
-            return;
-        }
-
-        var folder = BrowserProfileFiles.ClassifyFolder(config.Browser.ProfileDir);
-        if (folder is BrowserProfileFolderKind.BrowserUserData or BrowserProfileFolderKind.Foreign)
+        // Chromium: the configured path is passed so that a profile from before the marker, which
+        // carries browser data of its own, stays trusted outside the everyday locations
+        var firefox = config.Browser.Kind == BrowserKind.Firefox;
+        var folder = BrowserProfileFiles.ClassifyFolder(
+            config.Browser.ProfileDir, firefox ? null : config.Browser.ProfileDir, everydayRoots);
+        if (folder == BrowserProfileFolderKind.BrowserUserData
+            || (firefox && folder == BrowserProfileFolderKind.Foreign))
         {
             log.Warn($"browser: {config.Browser.ProfileDir} is not a profile this application created ({folder}) - launch refused, nothing written");
             throw new InvalidOperationException(

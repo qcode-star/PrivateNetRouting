@@ -436,6 +436,44 @@ public class BrowserLauncherTests : IDisposable
         Assert.Empty(_started);
     }
 
+    [Theory]
+    [InlineData(true)] // the everyday data itself, recorded in the config by hand
+    [InlineData(false)] // our own profile from before the marker: it carries browser data too
+    public async Task ChromeLaunchRefusesOnlyAnEverydayDataFolder(bool everyday)
+    {
+        using var listener = StartListener(out var port);
+        var config = ConfiguredConfig(BrowserKind.Chrome, port);
+        Directory.CreateDirectory(Path.Combine(_profileDir, "Default"));
+        File.WriteAllText(Path.Combine(_profileDir, "Local State"), "{}");
+        File.WriteAllText(Path.Combine(_profileDir, "Default", "Preferences"), "{}");
+        var everydayRoot = everyday ? _profileDir : _profileDir + "-everyday";
+        var launcher = new BrowserLauncher(
+            config,
+            _chain,
+            _log,
+            _processes,
+            psi =>
+            {
+                _started.Add(psi);
+                return null;
+            },
+            path => path == config.Browser.ExecutablePath,
+            [everydayRoot]);
+
+        var launch = () => launcher.LaunchAsync(BrowserLauncherOptions.Default, null, CancellationToken.None);
+
+        if (everyday)
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(launch);
+            Assert.Empty(_started);
+        }
+        else
+        {
+            await launch();
+            Assert.Single(_started);
+        }
+    }
+
     // ----- a dead egress -----
 
     [Fact]
