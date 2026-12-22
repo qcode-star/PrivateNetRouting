@@ -14,12 +14,12 @@ public static class ExclusiveFile
         {
             return new FileStream(path, FileMode.OpenOrCreate, access, FileShare.None, 1, options);
         }
-        catch (IOException ex) when (IsHeld(ex))
+        catch (IOException ex) when (IsSharingViolation(ex))
         {
             return null;
         }
     }
 
     /// <summary>ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION: another handle holds the file.</summary>
-    private static bool IsHeld(IOException ex) => (ex.HResult & 0xFFFF) is 32 or 33;
+    internal static bool IsSharingViolation(Exception ex) => ex is IOException && (ex.HResult & 0xFFFF) is 32 or 33;
 }

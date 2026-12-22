@@ -1,3 +1,4 @@
+using PrivateNetRouting.Core.SystemOps;
 using System.Text;
 using PrivateNetRouting.Core.Logging;
 
@@ -134,7 +135,7 @@ public sealed class LogStore(string directory)
             return new LogRotationResult(
                 name,
                 false,
-                IsSharingViolation(ex)
+                ExclusiveFile.IsSharingViolation(ex)
                     ? $"locked by another process ({ex.Message})"
                     : $"rotation failed ({ex.GetType().Name}: {ex.Message})");
         }
@@ -170,8 +171,4 @@ public sealed class LogStore(string directory)
         var suffix = index >= 0 ? name.AsSpan(index + 5) : default;
         return suffix.Length > 0 && suffix.IndexOfAnyExceptInRange('0', '9') < 0;
     }
-
-    /// <summary>ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION — the file is held by another process.</summary>
-    private static bool IsSharingViolation(Exception ex) =>
-        ex is IOException && (ex.HResult & 0xFFFF) is 32 or 33;
 }

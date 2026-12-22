@@ -1,3 +1,4 @@
+using PrivateNetRouting.Core.SystemOps;
 using System.Text;
 
 namespace PrivateNetRouting.Core.Guard;
@@ -130,7 +131,7 @@ public static class HostsFileBlock
 
                 return [.. lines];
             }
-            catch (IOException ex) when (attempt < attempts - 1 && IsSharingViolation(ex))
+            catch (IOException ex) when (attempt < attempts - 1 && ExclusiveFile.IsSharingViolation(ex))
             {
                 Thread.Sleep(delayMs);
             }
@@ -311,14 +312,10 @@ public static class HostsFileBlock
                 File.Move(temp, path);
                 return;
             }
-            catch (IOException ex) when (attempt < attempts - 1 && IsSharingViolation(ex))
+            catch (IOException ex) when (attempt < attempts - 1 && ExclusiveFile.IsSharingViolation(ex))
             {
                 Thread.Sleep(delayMs);
             }
         }
     }
-
-    /// <summary>ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION — another process holds the file.</summary>
-    private static bool IsSharingViolation(IOException ex) =>
-        ex.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021);
 }
