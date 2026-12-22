@@ -317,7 +317,8 @@ public sealed class BrowserLauncher(
     /// the creation dialog's rule first: only an absent/empty folder or one this application wrote
     /// is written into. A hand-edited config (or an older build's record) pointing at an everyday
     /// profile, or at any other folder, is refused before the egress probe or a chain raise.
-    /// Chromium carries everything on the command line and writes nothing at launch.
+    /// Chromium carries everything on the command line; only a fresh (absent/empty) folder gets
+    /// the WebRTC policy seed at launch, a non-empty folder is left untouched.
     /// </summary>
     private void EnsureProfileFolderIsOurs()
     {
@@ -354,6 +355,21 @@ public sealed class BrowserLauncher(
                 endpoint.Port,
                 BuildFirefoxNoProxies());
             log.Info($"browser: user.js refreshed (egress {EgressUrl}, bypass list rewritten)");
+        }
+        else if (BrowserProfileFiles.ClassifyFolder(profileDir) == BrowserProfileFolderKind.Fresh)
+        {
+            // a browser-created fresh profile would have no WebRTC policy and could leak the real
+            // address: seed it the same way the creation dialog does; a non-empty folder is the
+            // owner's data and is never written into
+            var endpoint = BrowserEgress.ResolveEndpoint(config);
+            BrowserProfileFiles.Create(
+                kind,
+                profileDir,
+                BrowserEgress.Scheme(config),
+                endpoint.Address.ToString(),
+                endpoint.Port,
+                BuildFirefoxNoProxies());
+            log.Info($"browser: WebRTC policy seeded in the fresh Chromium profile {profileDir}");
         }
 
         var args = BrowserProfileCommandLine.Build(

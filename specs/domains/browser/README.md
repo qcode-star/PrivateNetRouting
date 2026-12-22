@@ -40,7 +40,8 @@ creation (once):  dialog -> ClassifyFolder -> write family files -> optional sho
 launch (every):   classify folder (refuse foreign/browser-data) -> TCP probe of the egress
                   -> dead egress? (ConfirmDeadEgress contract, see launch.md)
                   -> start executable with the family's command line
-                  -> Firefox: user.js refreshed first; Chromium: nothing written
+                  -> Firefox: user.js refreshed first; Chromium: WebRTC policy seeded only when
+                     the profile folder is fresh (absent/empty)
 ```
 
 Egress modes (`browser.egress`):

@@ -20,7 +20,8 @@ launch(options):
        answers false              -> Cancelled
        answers true + chain owns the egress -> raise the chain (rail draws it), re-probe
        answers true + external endpoint    -> launch over the dead upstream anyway
-  4. Firefox: refresh user.js + marker first; Chromium: write nothing
+  4. Firefox: refresh user.js + marker first; Chromium: seed the WebRTC policy in a fresh
+     (absent/empty) folder, leave a non-empty folder untouched
   5. start the executable with the family's command line
 ```
 
@@ -47,6 +48,8 @@ within the last 5 s also counts as already running (the WMI visibility grace).
 
 - The probe is a plain TCP connect — no traffic is generated beyond the handshake.
 - A refused launch (classification) happens before any probe or process start.
+- Chromium never launches from a fresh folder without the WebRTC policy seeded; a non-empty
+  folder is never written into at launch.
 - The dead-egress chain raise is drawn in the chain card exactly like a manual bring-up.
 - The browser never starts twice for one profile.
 

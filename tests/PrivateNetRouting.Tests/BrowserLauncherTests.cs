@@ -308,13 +308,52 @@ public class BrowserLauncherTests : IDisposable
                 ],
                 psi.ArgumentList);
 
-            // Chromium has no user.js; the profile files are written by the creation dialog alone
+            // Chromium has no user.js; a fresh profile gets the WebRTC policy seed at launch
             Assert.False(File.Exists(Path.Combine(_profileDir, "user.js")));
         }
         finally
         {
             listener.Stop();
         }
+    }
+
+    [Theory]
+    [InlineData(false)] // the folder does not exist yet
+    [InlineData(true)] // the folder exists but is empty
+    public async Task ChromeLaunchSeedsTheWebRtcPolicyInAFreshProfile(bool emptyFolderExists)
+    {
+        using var listener = StartListener(out var port);
+        if (emptyFolderExists)
+        {
+            Directory.CreateDirectory(_profileDir);
+        }
+
+        var result = await Create(ConfiguredConfig(BrowserKind.Chrome, port))
+            .LaunchAsync(BrowserLauncherOptions.Default, null, CancellationToken.None);
+
+        Assert.Equal(BrowserLaunchOutcome.Launched, result.Outcome);
+        Assert.Equal(BrowserProfileFolderKind.Ours, BrowserProfileFiles.ClassifyFolder(_profileDir));
+        var preferences = await File.ReadAllTextAsync(
+            Path.Combine(_profileDir, BrowserProfileFiles.ChromiumPreferencesRelativePath));
+        Assert.Contains(BrowserProfileFiles.ChromiumWebRtcPolicy, preferences);
+        Assert.False(File.Exists(Path.Combine(_profileDir, BrowserProfileFiles.FirefoxUserJsName)));
+    }
+
+    [Fact]
+    public async Task ChromeLaunchLeavesANonEmptyProfileFolderUntouched()
+    {
+        using var listener = StartListener(out var port);
+        Directory.CreateDirectory(_profileDir);
+        var existing = Path.Combine(_profileDir, "notes.txt");
+        await File.WriteAllTextAsync(existing, "owner data");
+
+        var result = await Create(ConfiguredConfig(BrowserKind.Chrome, port))
+            .LaunchAsync(BrowserLauncherOptions.Default, null, CancellationToken.None);
+
+        Assert.Equal(BrowserLaunchOutcome.Launched, result.Outcome);
+        Assert.Equal("owner data", await File.ReadAllTextAsync(existing));
+        Assert.False(File.Exists(Path.Combine(_profileDir, BrowserProfileFiles.MarkerFileName)));
+        Assert.False(File.Exists(Path.Combine(_profileDir, BrowserProfileFiles.ChromiumPreferencesRelativePath)));
     }
 
     [Fact]
