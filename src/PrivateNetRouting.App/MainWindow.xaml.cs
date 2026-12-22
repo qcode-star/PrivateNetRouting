@@ -1257,11 +1257,30 @@ public partial class MainWindow : Window
 
         if (await RunChainBusy(bringUp: false, ct => _runtime.Chain.StopAsync(new Progress<ChainStep>(OnChainStep), ct)))
         {
-            _viewModel.SetCheckResult("Main.Chain.DownDone");
+            ReportChainStopped();
         }
 
         // a cancelled or failed operation leaves the rail mid-picture — redraw from the real state
         await RefreshChainAsync();
+    }
+
+    /// <summary>
+    /// The result of a manual stop. With the system proxy left on the stopped chain it is a warning
+    /// with the way out, repeated as a tray notice when the stop came from the tray of a hidden window.
+    /// </summary>
+    private void ReportChainStopped()
+    {
+        if (_runtime.SystemProxyLeftOnCommand() is not { } command)
+        {
+            _viewModel.SetCheckResult("Main.Chain.DownDone");
+            return;
+        }
+
+        _viewModel.SetCheckResult("Main.Chain.SystemProxyLeftFmt", command);
+        if (!IsVisible)
+        {
+            _tray?.ShowNotice(Loc.F("Main.Chain.SystemProxyLeftFmt", command));
+        }
     }
 
     /// <summary>

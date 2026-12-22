@@ -1,4 +1,6 @@
 using System.Net;
+using PrivateNetRouting.Core.Configuration;
+using PrivateNetRouting.Core.Guard;
 using PrivateNetRouting.Core.SystemOps;
 using PrivateNetRouting.Core.Watchdog;
 
@@ -126,6 +128,55 @@ public class UsageProbeEdgeTests
             File.Delete(marker);
         }
     }
+
+    /// <summary>
+    /// With the system proxy on and pointing at the local proxy, other Windows programs depend on
+    /// the chain: stopping it on idle would leave them without a network.
+    /// </summary>
+    [Theory]
+    [InlineData(true, "127.0.0.1:18081", true)]
+    [InlineData(true, "http=127.0.0.1:18081;https=127.0.0.1:18081", true)]
+    [InlineData(true, "localhost:18081", true)]
+    [InlineData(true, "192.0.2.10:18081", false)]
+    [InlineData(true, "127.0.0.1:8080", false)]
+    [InlineData(false, "127.0.0.1:18081", false)]
+    public void TheSystemProxyPointingAtTheLocalProxyKeepsTheChain(bool enabled, string server, bool inUse)
+    {
+        var store = new FakeSystemProxyStore { Status = new SystemProxyStatus(enabled, server, null) };
+
+        var reason = SystemProxyProbe(new AppConfig(), store).GetInUseReason(TimeSpan.FromMinutes(10));
+
+        Assert.Equal(inUse ? "the system proxy points at the local proxy" : null, reason);
+    }
+
+    [Fact]
+    public void TheSystemProxyMeansNothingWithoutALocalProxy()
+    {
+        var config = new AppConfig();
+        config.Chain.Mode = "http";
+        config.Chain.Http.Upstream = "192.0.2.10:8080";
+        var store = new FakeSystemProxyStore { Status = new SystemProxyStatus(true, "192.0.2.10:8080", null) };
+
+        Assert.Null(SystemProxyProbe(config, store).GetInUseReason(TimeSpan.FromMinutes(10)));
+    }
+
+    [Fact]
+    public void AnUnreadableSystemProxyCountsAsInUse()
+    {
+        var store = new FakeSystemProxyStore { ReadError = new IOException("registry") };
+
+        var reason = SystemProxyProbe(new AppConfig(), store).GetInUseReason(TimeSpan.FromMinutes(10));
+
+        Assert.Equal("probe failed (system proxy), assuming in use", reason);
+    }
+
+    private static ClaudeUsageProbe SystemProxyProbe(AppConfig config, ISystemProxyStore store) =>
+        new(
+            new NamedFinder(),
+            new Counter(0, 0),
+            proxyPort: 18081,
+            activityMarkerPath: null,
+            systemProxyUsesUs: () => SystemProxyRoute.UsesLocalProxy(config, store));
 
     private sealed class NamedFinder(params FoundProcess[] named) : IProcessFinder
     {

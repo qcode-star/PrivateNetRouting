@@ -39,7 +39,8 @@ public sealed class TcpEstablishedConnectionCounter : IEstablishedConnectionCoun
 /// <summary>
 /// A sign that Claude is busy, or null when idle. Checked in order: claude*/codex processes ->
 /// established connections to the proxy -> established connections to the chain's egress listener
-/// -> freshness of the activity marker (covers Claude Code in WSL, which has no claude.exe).
+/// -> freshness of the activity marker (covers Claude Code in WSL, which has no claude.exe)
+/// -> the system proxy pointing at the local proxy (other Windows programs depend on the chain).
 /// The codex process name keeps the chain alive while the Codex desktop app is up (its traffic
 /// also counts through the connection check, but an idle open app must not let the chain die under
 /// it). The egress listener carries the browser profile: it goes straight to the chain's egress,
@@ -60,6 +61,7 @@ public interface IClaudeUsageProbe
 /// <param name="egressPort">Local port of the chain's own egress listener (chain.tailscale.socksListen); 0 — the mode has no local egress to guard (socks5).</param>
 /// <param name="countClaude">Whether Claude processes keep the chain alive (claude.enabled); a profile owns one app, and the other app's processes are the other profile's business.</param>
 /// <param name="countCodex">Whether Codex processes keep the chain alive (codex.enabled).</param>
+/// <param name="systemProxyUsesUs">Whether Windows is routed through this chain's local proxy (see SystemProxyRoute); null — not asked.</param>
 public sealed class ClaudeUsageProbe(
     IProcessFinder processes,
     IEstablishedConnectionCounter connections,
@@ -70,7 +72,8 @@ public sealed class ClaudeUsageProbe(
     string codexCommandLineMarker = "",
     IPAddress? externalProxyAddress = null,
     bool countClaude = true,
-    bool countCodex = true) : IClaudeUsageProbe
+    bool countCodex = true,
+    Func<bool>? systemProxyUsesUs = null) : IClaudeUsageProbe
 {
     internal static readonly TimeSpan FutureMarkerTolerance = TimeSpan.FromMinutes(5);
 
@@ -141,6 +144,21 @@ public sealed class ClaudeUsageProbe(
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // marker unavailable — simply no signal
+            }
+        }
+
+        if (systemProxyUsesUs is not null)
+        {
+            try
+            {
+                if (systemProxyUsesUs())
+                {
+                    return "the system proxy points at the local proxy";
+                }
+            }
+            catch (Exception)
+            {
+                failures.Add("system proxy");
             }
         }
 

@@ -38,8 +38,9 @@ either present the state is `Partial` and `sysproxy on` warns.
 - The record is written before the values: a crash in between never leaves our address without an
   owner.
 - PAC and auto-detection stay untouched in every operation.
-- The switch does not follow the chain: with it on and the local proxy stopped (a manual or an idle
-  stop), Windows applications that use the system proxy have no route until the chain is raised or
+- The switch does not follow the chain, and a stop never touches it. While it points at the local
+  proxy the idle stopper keeps the chain ([Usage probe](../watchdog/usage-probe.md)); a manual stop
+  goes on at once and warns that Windows applications have no route until the chain is raised or
   `pnr guard sysproxy off` is run.
 - One profile owns the switch (`guard.manageSystemProxy`); the others report it and refuse to change
   it ([Profiles](../configuration/profiles.md)).

@@ -94,6 +94,7 @@
     <!-- Operation results -->
     <s:String x:Key="Main.Chain.UpDone">chain is up</s:String>
     <s:String x:Key="Main.Chain.DownDone">chain is stopped</s:String>
+    <s:String x:Key="Main.Chain.SystemProxyLeftFmt">chain is stopped, but the Windows system proxy still points at it: other programs have no network until you raise the chain or run: {0}</s:String>
     <s:String x:Key="Main.Chain.Cancelled">bring-up cancelled — chain is stopped</s:String>
     <s:String x:Key="Main.Chain.Busy">operation in progress (confirm UAC if prompted)...</s:String>
     <s:String x:Key="Main.Chain.StateUnknownFmt">state unknown: {0}</s:String>

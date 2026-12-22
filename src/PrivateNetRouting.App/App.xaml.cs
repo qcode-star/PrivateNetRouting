@@ -419,6 +419,15 @@ public partial class App : Application
                 if (stopChain)
                 {
                     await runtime.Chain.StopAsync(null, CancellationToken.None);
+                    if (runtime.SystemProxyLeftOnCommand() is { } command)
+                    {
+                        // the window and the tray are gone by now: only a dialog can say it
+                        MessageBox.Show(
+                            Loc.F("Main.Chain.SystemProxyLeftFmt", command),
+                            runtime.Profile.DisplayName(runtime.Config),
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                    }
                 }
                 else
                 {

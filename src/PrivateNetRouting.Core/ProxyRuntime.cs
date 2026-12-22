@@ -498,7 +498,8 @@ public sealed class ProxyRuntime : IAsyncDisposable
                 // a profile owns one app: the other app's processes belong to the other profile's
                 // chain and must not keep this one alive (or vice versa)
                 countClaude: config.Claude.Enabled,
-                countCodex: config.Codex.Enabled);
+                countCodex: config.Codex.Enabled,
+                systemProxyUsesUs: () => SystemProxyRoute.UsesLocalProxy(config, new WinInetSystemProxyStore()));
             return new WatchdogService(config.Watchdog, usage, wslHost, chain, watchdogLog);
         }
 
@@ -702,6 +703,26 @@ public sealed class ProxyRuntime : IAsyncDisposable
     /// </summary>
     public Task HandOverProxyAsync(CancellationToken ct) =>
         Chain.HandOverProxyAsync(ProxyControl.DetachAsync, TimeSpan.FromSeconds(Config.ForwardProxy.HandoverLockWaitSeconds), ct);
+
+    /// <summary>
+    /// For the warning after a manual stop: the command that switches the system proxy off, when
+    /// Windows still points at this chain's local proxy; null — nothing to warn about. A warning
+    /// only, so an unreadable registry is logged and says nothing.
+    /// </summary>
+    public string? SystemProxyLeftOnCommand()
+    {
+        try
+        {
+            return SystemProxyRoute.UsesLocalProxy(Config, new WinInetSystemProxyStore())
+                ? SystemProxyRoute.OffCommand(Profile)
+                : null;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"chain stop: the system proxy state cannot be read: {ex.Message}");
+            return null;
+        }
+    }
 
     /// <summary>Re-reads the user config into the shared AppConfig object (the chain card "Reload" button).</summary>
     public void ReloadConfig()

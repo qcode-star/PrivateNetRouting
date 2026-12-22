@@ -25,6 +25,10 @@ dropped, so it never repaints a live operation.
 **"Stop" while something is coming up** means "cancel it": only the links this operation raised are
 rolled back. "Stop" during a stop waits.
 
+**Stopping under the system proxy** is not asked about: the chain stops and the result is a warning
+with the command that switches the proxy off ([System proxy](../guard/system-proxy.md)). From the tray
+with the window hidden it is repeated as a notice, and on "Exit with full chain stop" as a dialog.
+
 **Collapsed card**: an operation expands it and collapses it again on success; after a failure it stays
 open. Only the user's own choice is saved.
 

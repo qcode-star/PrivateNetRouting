@@ -3,7 +3,8 @@
 ## Role
 
 `ClaudeUsageProbe` — decide whether anything is using the chain: processes, connections to the
-proxy, connections to the chain egress listener, and the activity marker's freshness.
+proxy, connections to the chain egress listener, the activity marker's freshness, and the system
+proxy.
 
 ## Key Files
 
@@ -21,6 +22,10 @@ The first signal that hits names the reason:
    straight to it, past the proxy, and would be cut off.
 4. **The activity marker**: covers Claude Code in WSL, which has no Windows process. A stamp far in the future
    proves nothing. Without a local proxy there is no marker, and the signal is absent, not "idle".
+5. **The system proxy** pointing at the local proxy: other Windows programs depend on the chain, and
+   stopping it would leave them without a network. The address decides, not `guard.manageSystemProxy`;
+   without a local proxy the signal is absent — `TheSystemProxyPointingAtTheLocalProxyKeepsTheChain`,
+   `TheSystemProxyMeansNothingWithoutALocalProxy`.
 
 ## Error Handling
 
@@ -43,3 +48,4 @@ The first signal that hits names the reason:
 - [Watchdog](README.md) — the loop consuming this verdict
 - [Activity marker](../activity-marker.md) — the freshness source
 - [Forward proxy](../forward-proxy/README.md) — the proxy connection source
+- [System proxy](../guard/system-proxy.md) — the switch behind the last signal

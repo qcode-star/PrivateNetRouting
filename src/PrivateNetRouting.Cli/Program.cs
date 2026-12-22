@@ -275,6 +275,12 @@ internal static class Program
             case "down":
                 await runtime.Chain.StopAsync(progress, Interrupt.Token);
                 Console.WriteLine("chain is stopped");
+                if (runtime.SystemProxyLeftOnCommand() is { } off)
+                {
+                    Console.Error.WriteLine("warning: the Windows system proxy still points at this chain: other programs have "
+                        + $"no network until you raise it or run: {off}");
+                }
+
                 return 0;
 
             default:

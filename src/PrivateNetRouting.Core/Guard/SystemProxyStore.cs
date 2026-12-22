@@ -1,3 +1,4 @@
+using System.Net;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using PrivateNetRouting.Core.Configuration;
@@ -251,6 +252,45 @@ public sealed class WinInetSystemProxyStore : ISystemProxyStore
     [DllImport("wininet.dll", SetLastError = true, CharSet = CharSet.Auto)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool InternetSetOption(IntPtr hInternet, int dwOption, IntPtr lpBuffer, int dwBufferLength);
+}
+
+/// <summary>
+/// Whether Windows itself is routed through this config's local proxy. Stopping the chain then
+/// leaves every program that follows the system proxy without a network: the idle stopper counts it
+/// as use, a manual stop warns. The address decides, not guard.manageSystemProxy — what matters is
+/// whose port Windows looks at.
+/// </summary>
+public static class SystemProxyRoute
+{
+    /// <summary>Throws when the registry cannot be read; false in the shapes without a local proxy.</summary>
+    public static bool UsesLocalProxy(AppConfig config, ISystemProxyStore store)
+    {
+        if (AppProxyEndpoint.IsSkipped(config))
+        {
+            return false;
+        }
+
+        var status = store.Read();
+        if (!status.Enabled || status.Server is not { } server)
+        {
+            return false;
+        }
+
+        var ours = AppProxyEndpoint.EndPoint(config);
+        // the value is one "host:port" or a per-protocol list "http=host:port;https=..."
+        return server
+            .Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(entry => entry[(entry.IndexOf('=') + 1)..])
+            .Any(address => string.Equals(address, ours.ToString(), StringComparison.OrdinalIgnoreCase)
+                || (IPAddress.IsLoopback(ours.Address)
+                    && string.Equals(address, $"localhost:{ours.Port}", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>The command that switches the system proxy off for this profile.</summary>
+    public static string OffCommand(ProfileContext profile) =>
+        profile.IsDefault
+            ? "pnr guard sysproxy off"
+            : $"pnr {AppProfile.Option} {profile.Name} guard sysproxy off";
 }
 
 /// <summary>Builds the ProxyOverride value from base entries, the bypass zones and the direct TLDs.</summary>

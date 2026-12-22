@@ -94,6 +94,7 @@
     <!-- Operation results -->
     <s:String x:Key="Main.Chain.UpDone">цепочка поднята</s:String>
     <s:String x:Key="Main.Chain.DownDone">цепочка остановлена</s:String>
+    <s:String x:Key="Main.Chain.SystemProxyLeftFmt">цепочка остановлена, но системный прокси Windows всё ещё указывает на неё: у других программ не будет сети, пока вы не поднимете цепочку или не выполните: {0}</s:String>
     <s:String x:Key="Main.Chain.Cancelled">поднятие отменено — цепочка остановлена</s:String>
     <s:String x:Key="Main.Chain.Busy">выполняется операция (подтверди UAC, если появится)...</s:String>
     <s:String x:Key="Main.Chain.StateUnknownFmt">состояние неизвестно: {0}</s:String>
