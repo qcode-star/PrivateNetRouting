@@ -262,6 +262,7 @@ public partial class CodexUpdateWindow : Window
         }
         catch (OperationCanceledException)
         {
+            MarkActiveStepStopped();
             SetHintDirect(""); // a UAC or login request of the stopped bring-up
             SetDetailKey("Update.Done.Stopped");
             Finish(success: false);
@@ -489,6 +490,16 @@ public partial class CodexUpdateWindow : Window
         for (var i = 1; i < StepOrder.Length; i++)
         {
             _rows[i].SetLinkFrom(_states[i - 1]);
+        }
+    }
+
+    /// <summary>A stopped run: the step in progress did not finish, the finished ones keep their marks.</summary>
+    private void MarkActiveStepStopped()
+    {
+        var index = Array.IndexOf(_states, ChainStepStatus.Active);
+        if (index >= 0)
+        {
+            SetStep(index, ChainStepStatus.Failed);
         }
     }
 

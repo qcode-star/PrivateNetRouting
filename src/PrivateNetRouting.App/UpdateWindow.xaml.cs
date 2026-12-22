@@ -350,6 +350,7 @@ public partial class UpdateWindow : Window
         }
         catch (OperationCanceledException)
         {
+            MarkActiveStepStopped();
             if (_totalBytes > 0)
             {
                 SetDetailKey("Update.Done.StoppedFmt", ByteSize.Format(_doneBytes), ByteSize.Format(_totalBytes));
@@ -492,6 +493,16 @@ public partial class UpdateWindow : Window
         for (var i = 1; i < StepOrder.Length; i++)
         {
             _rows[i].SetLinkFrom(_states[i - 1]);
+        }
+    }
+
+    /// <summary>A stopped run: the step in progress did not finish, the finished ones keep their marks.</summary>
+    private void MarkActiveStepStopped()
+    {
+        var index = Array.IndexOf(_states, ChainStepStatus.Active);
+        if (index >= 0)
+        {
+            SetStep(index, ChainStepStatus.Failed);
         }
     }
 
