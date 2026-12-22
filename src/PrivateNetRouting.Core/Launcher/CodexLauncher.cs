@@ -44,11 +44,8 @@ public sealed class CodexLauncher(
     IProcessFinder processFinder,
     FileLog log,
     IPowerShellExecutor powershell,
-    Func<ProcessStartInfo, Process?>? startProcess = null,
     IRunningAppCloser? appCloser = null)
 {
-    private readonly Func<ProcessStartInfo, Process?> _startProcess = startProcess ?? (psi => Process.Start(psi));
-
     /// <summary>
     /// The scan is filtered by the MSIX install path marker in the command line: a bare package
     /// name (or executable name) would also match an unrelated process whose path or arguments

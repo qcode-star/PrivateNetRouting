@@ -56,7 +56,6 @@ public class AppStopTests : IDisposable
             _finder,
             _log,
             new FakePowerShell(),
-            _ => null,
             _codexCloser),
         _wsl);
 
