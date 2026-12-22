@@ -476,6 +476,7 @@ public class UpdaterTests : IDisposable
 
         Assert.All(processes, p => Assert.Equal(1, p.Closes));
         Assert.All(processes, p => Assert.Equal(0, p.Kills));
+        Assert.All(processes, p => Assert.True(p.DisposeCalls > 0)); // every opened process handle is released
     }
 
     [Fact]
@@ -1053,6 +1054,35 @@ public class UpdaterTests : IDisposable
     }
 
     [Fact]
+    public async Task InstallReusesTheVerifiedPackageWithoutReReadingTheInstalledPackage()
+    {
+        var updater = Create();
+        var package = await WritePackageAsync(MatchingPublisher);
+        var verified = await updater.VerifyWithInstalledAsync(package, CancellationToken.None);
+        var readsAfterVerify = _appx.GetInstalledCalls;
+
+        await updater.InstallAsync(package, UpdateOptions.Default, null, CancellationToken.None, verified);
+
+        Assert.Equal(readsAfterVerify + 1, _appx.GetInstalledCalls); // only the post-install read
+    }
+
+    [Fact]
+    public void DiscardDownloadedRemovesThePartsDirectoryToo()
+    {
+        var updater = Create();
+        var file = Path.Combine(_config.Claude.Update.CacheDir, "Claude-partial.msix");
+        var parts = file + ".parts";
+        Directory.CreateDirectory(parts);
+        File.WriteAllText(file, "partial");
+        File.WriteAllText(Path.Combine(parts, "part0000"), "chunk");
+
+        updater.DiscardDownloaded(file);
+
+        Assert.False(File.Exists(file));
+        Assert.False(Directory.Exists(parts));
+    }
+
+    [Fact]
     public void MsixWithoutManifestYieldsNullIdentity()
     {
         var path = Path.Combine(_root, "empty.msix");
@@ -1137,8 +1167,13 @@ public class UpdaterTests : IDisposable
 
         public Exception? AddFailure { get; set; }
 
-        public Task<InstalledPackage?> GetInstalledAsync(string packageName, CancellationToken ct) =>
-            Task.FromResult(Installed);
+        public int GetInstalledCalls { get; private set; }
+
+        public Task<InstalledPackage?> GetInstalledAsync(string packageName, CancellationToken ct)
+        {
+            GetInstalledCalls++;
+            return Task.FromResult(Installed);
+        }
 
         public Task AddPackageAsync(string packageFile, bool forceApplicationShutdown, CancellationToken ct)
         {
@@ -1193,6 +1228,8 @@ public class UpdaterTests : IDisposable
         /// <summary>The process exits between the find and the kill (the kill throws).</summary>
         public bool KillThrows { get; set; }
 
+        public int DisposeCalls { get; private set; }
+
         public bool CloseMainWindow()
         {
             Closes++;
@@ -1209,6 +1246,8 @@ public class UpdaterTests : IDisposable
 
             Kills++;
         }
+
+        public void Dispose() => DisposeCalls++;
     }
 
     private sealed class FakeClaudeSource : IClaudeProcessSource

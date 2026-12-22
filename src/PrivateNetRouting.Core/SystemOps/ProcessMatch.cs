@@ -176,7 +176,7 @@ public static class ProcessMatch
                 return false; // exited between the lookup and the open
             }
 
-            if (!finder.StillCarriesArgument(found, value))
+            if (process.HasExited || !finder.StillCarriesArgument(found, value))
             {
                 return false;
             }

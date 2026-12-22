@@ -325,6 +325,17 @@ public class WatchdogTests : IDisposable
     }
 
     [Fact]
+    public void StopScriptRunsTheClaudeRpcStopAsTheConfiguredUser()
+    {
+        var script = WslAppHostStopper.Script(stopClaude: true, stopCodex: false, user: "alice");
+
+        Assert.Contains("EXPECTED_USER='alice'", script);
+        Assert.Contains("runuser -u \"$EXPECTED_USER\" -- timeout 20 \"$exe\" --stop --socket \"$sock\"", script);
+        Assert.Contains("owner_uid=$(awk '/^Uid:/{print $2; exit}' \"/proc/$p/status\"", script);
+        Assert.Contains("\"${exe#\"$EXPECTED_HOME\"/.claude/remote/srv/}\" = \"$exe\"", script);
+    }
+
+    [Fact]
     public async Task ListingFailureIsARunFailureNotNothingRunning()
     {
         var stopper = new WslAppHostStopper(["d1"], stopClaude: true, stopCodex: false, new FailingListingWsl());

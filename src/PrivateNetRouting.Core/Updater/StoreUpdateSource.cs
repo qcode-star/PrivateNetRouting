@@ -65,10 +65,43 @@ public sealed class StoreUpdateSource : IStoreUpdateSource
 
     public async Task<IStoreInstallHandle?> StartUpdateAsync(string packageFamilyName, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         var manager = new AppInstallManager();
-        // the WinRT call answers null when the Store has nothing to queue for the family
-        var item = await manager.UpdateAppByPackageFamilyNameAsync(packageFamilyName).AsTask(ct).ConfigureAwait(false);
-        return item is null ? null : new StoreInstallHandle(item);
+        // the WinRT call answers null when the Store has nothing to queue for the family; the
+        // operation itself is not cancelled with the token: if the caller gives up between the
+        // queue call and the answer, the queued item is cancelled as soon as it is known
+        var task = manager.UpdateAppByPackageFamilyNameAsync(packageFamilyName).AsTask();
+        try
+        {
+            var item = await task.WaitAsync(ct).ConfigureAwait(false);
+            return item is null ? null : new StoreInstallHandle(item);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            _ = task.ContinueWith(
+                completed =>
+                {
+                    if (completed.IsCompletedSuccessfully && completed.Result is { } item)
+                    {
+                        try
+                        {
+                            item.Cancel();
+                        }
+                        catch (Exception)
+                        {
+                            // best effort: the caller has already left
+                        }
+                    }
+                    else if (completed.IsFaulted)
+                    {
+                        _ = completed.Exception;
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            throw;
+        }
     }
 
     private sealed class StoreInstallHandle(AppInstallItem item) : IStoreInstallHandle

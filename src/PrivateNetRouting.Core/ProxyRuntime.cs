@@ -326,7 +326,7 @@ public sealed class ProxyRuntime : IAsyncDisposable
         IWslAppHost? wslHost = config.Wsl.Distros.Count == 0
             ? null
             : new WslAppHostStopper(
-                config.Wsl.Distros.Select(distro => distro.Name).ToList(),
+                config.Wsl.Distros,
                 config.Claude.Enabled,
                 config.Codex.Enabled,
                 new WslProcessRunner());

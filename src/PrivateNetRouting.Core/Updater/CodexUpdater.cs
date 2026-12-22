@@ -115,13 +115,14 @@ public sealed class CodexUpdater(
                 + "Codex was closed for the update, start it again");
         }
 
-        onHandle?.Invoke(handle);
         var timeoutSeconds = Math.Max(1, config.Codex.Update.UpdateTimeoutSeconds);
         var deadline = DateTimeOffset.UtcNow.AddSeconds(timeoutSeconds);
         var nextInstalledCheck = DateTimeOffset.UtcNow + _installedRecheckInterval;
         var statusAnswers = true;
+        var itemSettled = false;
         try
         {
+            onHandle?.Invoke(handle);
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
@@ -155,6 +156,7 @@ public sealed class CodexUpdater(
                             progress?.Report(changed
                                 ? new UpdateProgress(UpdatePhase.Done, 0, 0, $"installed {installed.Version} -> {after.Version}")
                                 : new UpdateProgress(UpdatePhase.Done, 0, 0, $"installed {installed.Version}: the version did not change"));
+                            itemSettled = true;
                             return new UpdateInstallResult(after, changed);
 
                         case StoreInstallPhase.Error:
@@ -173,6 +175,7 @@ public sealed class CodexUpdater(
                     var advanced = await ReadAdvancedAsync(installed, ct).ConfigureAwait(false);
                     if (advanced is not null)
                     {
+                        itemSettled = true;
                         return FinishObserved(progress, installed, advanced);
                     }
                 }
@@ -184,27 +187,42 @@ public sealed class CodexUpdater(
 
                 await Task.Delay(PollInterval, ct).ConfigureAwait(false);
             }
+
+            // the deadline passed, but the Store may have installed the package without reporting
+            // it: look at the registered version before canceling the queued item
+            var late = await ReadAdvancedAsync(installed, ct).ConfigureAwait(false);
+            if (late is not null)
+            {
+                itemSettled = true;
+                return FinishObserved(progress, installed, late);
+            }
+
+            itemSettled = true;
+            await CancelItemAsync(handle).ConfigureAwait(false);
+            log.Warn("codex-updater: the timed-out Store update was canceled");
+            throw new IOException($"the Store update did not finish within {timeoutSeconds} s — check the Store app");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             // the caller gave up (Stop, or the window closed): the Store item is queued in the
             // system and would keep downloading and installing without anyone watching
-            await CancelItemAsync(handle).ConfigureAwait(false);
+            if (!itemSettled)
+            {
+                await CancelItemAsync(handle).ConfigureAwait(false);
+            }
+
             log.Info("codex-updater: the Store update was canceled");
             throw;
         }
-
-        // the deadline passed, but the Store may have installed the package without reporting
-        // it: look at the registered version before canceling the queued item
-        var late = await ReadAdvancedAsync(installed, ct).ConfigureAwait(false);
-        if (late is not null)
+        catch
         {
-            return FinishObserved(progress, installed, late);
-        }
+            if (!itemSettled)
+            {
+                await CancelItemAsync(handle).ConfigureAwait(false);
+            }
 
-        await CancelItemAsync(handle).ConfigureAwait(false);
-        log.Warn("codex-updater: the timed-out Store update was canceled");
-        throw new IOException($"the Store update did not finish within {timeoutSeconds} s — check the Store app");
+            throw;
+        }
     }
 
     /// <summary>
@@ -299,49 +317,22 @@ public sealed class CodexUpdater(
             $"{status.Phase.ToString().ToLowerInvariant()} {status.Percent:0}%"));
     }
 
-    /// <summary>Closing Codex: a polite CloseMainWindow to the windows, a wait, killing the remnants.</summary>
-    private async Task CloseCodexAsync(IProgress<UpdateProgress>? progress, CancellationToken ct)
-    {
-        var running = processes.Find(config.Codex.ProcessName);
-        if (running.Count == 0)
-        {
-            log.Info("codex-updater: Codex is not running");
-            return;
-        }
-
-        // preparation, not the Install phase: the window moves to its install step on the first
-        // Install report and from then on ignores the Store's download progress
-        progress?.Report(new UpdateProgress(UpdatePhase.Check, 0, 0, "closing Codex"));
-        log.Info($"codex-updater: closing Codex ({running.Count} processes)");
-        foreach (var process in running)
-        {
-            process.CloseMainWindow();
-        }
-
-        var waits = Math.Max(1, config.CloseWaitSeconds);
-        for (var i = 0; i < waits; i++)
-        {
-            await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
-            if (processes.Find(config.Codex.ProcessName).Count == 0)
-            {
-                return;
-            }
-        }
-
-        log.Warn("codex-updater: Codex did not close on its own — killing the process");
-        foreach (var process in processes.Find(config.Codex.ProcessName))
-        {
-            try
-            {
-                process.Kill();
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or AggregateException)
-            {
-                // the process exited between the find and the kill — that was the goal anyway
-                log.Debug($"codex-updater: a Codex process was already gone when the kill ran: {ex.Message}");
-            }
-        }
-
-        await Task.Delay(TimeSpan.FromSeconds(Math.Max(0, config.KillSettleSeconds)), ct).ConfigureAwait(false);
-    }
+    /// <summary>
+    /// Closing Codex: the shared close contract (window close, wait, tree kill, settle). Reported as
+    /// the Check phase deliberately: the window moves to its install step on the first Install
+    /// report and from then on ignores the Store's download progress.
+    /// </summary>
+    private Task CloseCodexAsync(IProgress<UpdateProgress>? progress, CancellationToken ct) =>
+        ProcessCloser.CloseAsync(
+            "Codex",
+            "codex-updater",
+            processes,
+            config.Codex.ProcessName,
+            UpdatePhase.Check,
+            "closing Codex",
+            progress,
+            config.CloseWaitSeconds,
+            config.KillSettleSeconds,
+            log,
+            ct);
 }

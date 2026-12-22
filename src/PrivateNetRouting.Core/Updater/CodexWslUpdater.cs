@@ -85,33 +85,82 @@ public sealed class WindowsCodexCli(CodexWslConfig config) : IWindowsCodexCli
         info.ArgumentList.Add("--version");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(ProbeTimeout);
-        using var process = Process.Start(info);
-        if (process is null)
-        {
-            return null;
-        }
-
+        Process? process = null;
+        Task<string>? stdoutTask = null;
+        Task<string>? stderrTask = null;
         try
         {
-            var stdoutTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
-            var stderrTask = process.StandardError.ReadToEndAsync(timeout.Token);
+            process = Process.Start(info);
+            if (process is null)
+            {
+                return null;
+            }
+
+            stdoutTask = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            stderrTask = process.StandardError.ReadToEndAsync(timeout.Token);
             await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
             var stdout = await stdoutTask.ConfigureAwait(false);
             var stderr = await stderrTask.ConfigureAwait(false);
             return CodexWslUpdater.ParseVersion(stdout) ?? CodexWslUpdater.ParseVersion(stderr);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
-            try
+            KillQuietly(process);
+            await ObserveQuietlyAsync(stdoutTask, stderrTask).ConfigureAwait(false);
+            if (ct.IsCancellationRequested)
             {
-                process.Kill(entireProcessTree: true);
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-                // already gone
+                throw;
             }
 
             return null;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            KillQuietly(process);
+            await ObserveQuietlyAsync(stdoutTask, stderrTask).ConfigureAwait(false);
+            return null;
+        }
+        finally
+        {
+            process?.Dispose();
+        }
+    }
+
+    private static void KillQuietly(Process? process)
+    {
+        if (process is null)
+        {
+            return;
+        }
+
+        try
+        {
+            process.Kill(entireProcessTree: true);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // already gone
+        }
+    }
+
+    /// <summary>Observes the reader tasks of a killed process: a fault or cancellation is not the caller's problem.</summary>
+    private static async Task ObserveQuietlyAsync(Task<string>? stdoutTask, Task<string>? stderrTask)
+    {
+        foreach (var task in new[] { stdoutTask, stderrTask })
+        {
+            if (task is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                await task.WaitAsync(TimeSpan.FromMilliseconds(500)).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // cancelled, faulted, or slow to finish after the kill: abandoned on purpose
+            }
         }
     }
 }
@@ -133,10 +182,13 @@ public sealed class CodexWslUpdater(
     HttpClient http,
     IChainSupervisor chain,
     Func<CancellationToken, Task<bool>> healthCheck,
-    FileLog log)
+    FileLog log,
+    TimeSpan? manifestTimeout = null)
 {
     /// <summary>The release manifest is small; a slow one is a failure, not a download to wait out.</summary>
-    private static readonly TimeSpan ManifestTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan DefaultManifestTimeout = TimeSpan.FromSeconds(30);
+
+    private readonly TimeSpan _manifestTimeout = manifestTimeout ?? DefaultManifestTimeout;
 
     /// <summary>The archive entries the distro runtime consists of (the app's layout).</summary>
     private static readonly string[] NeededEntries =
@@ -286,9 +338,26 @@ public sealed class CodexWslUpdater(
             }
 
             var after = await CheckAsync(timeout.Token).ConfigureAwait(false);
-            foreach (var status in after.Distros.Where(d => stale.Any(s =>
-                         string.Equals(s.Distro, d.Distro, StringComparison.OrdinalIgnoreCase))))
+            if (after.WindowsVersion is null)
             {
+                throw new IOException(
+                    after.Detail ?? "cannot determine the Windows Codex CLI version after the update");
+            }
+
+            foreach (var expected in stale)
+            {
+                var status = after.Distros.FirstOrDefault(d =>
+                    string.Equals(d.Distro, expected.Distro, StringComparison.OrdinalIgnoreCase));
+                if (status is null)
+                {
+                    throw new IOException($"the distro {expected.Distro} is not reported after the update");
+                }
+
+                if (!status.Running)
+                {
+                    throw new IOException($"the distro {status.Distro} stopped during the update");
+                }
+
                 if (!status.Matches(before.WindowsVersion))
                 {
                     throw new IOException(
@@ -387,8 +456,16 @@ public sealed class CodexWslUpdater(
         string manifest;
         using (var manifestTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
-            manifestTimeout.CancelAfter(ManifestTimeout);
-            manifest = await http.GetStringAsync(releaseUrl, manifestTimeout.Token).ConfigureAwait(false);
+            manifestTimeout.CancelAfter(_manifestTimeout);
+            try
+            {
+                manifest = await http.GetStringAsync(releaseUrl, manifestTimeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new IOException(
+                    $"the release manifest did not arrive within {_manifestTimeout.TotalSeconds:0} s");
+            }
         }
 
         var sha256 = FindPackageDigest(manifest, version, fileName)
@@ -563,11 +640,16 @@ public sealed class CodexWslUpdater(
             cp -- "$stage/codex-resources/bwrap" "$install_dir/codex-resources/bwrap"
             cp -- "$stage/codex-path/rg" "$install_dir/rg"
             chmod 755 -- "$install_dir/codex" "$install_dir/codex-code-mode-host" "$install_dir/codex-exec-server" "$install_dir/codex-resources/bwrap" "$install_dir/rg"
+            version=$("$install_dir/codex" --version)
+            if [ -z "$version" ]; then
+                echo "the installed codex reported no version" >&2
+                exit 1
+            fi
             ln -s -- "$install_dir" "$install_dir/current"
             mv -Tf -- "$install_dir/current" "$root/current"
             trap - EXIT
             ls -1dt -- "$root"/runtime-* 2>/dev/null | tail -n +3 | while IFS= read -r old; do rm -rf -- "$old"; done
-            printf 'PNR-OK %s\n' "$("$install_dir/codex" --version)"
+            printf 'PNR-OK %s\n' "$version"
             """);
     }
 

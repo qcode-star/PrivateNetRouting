@@ -38,11 +38,14 @@ public sealed class WatchdogSupervisor(
     private readonly Func<string, string?, string, int?> _spawnWorker =
         spawnWorker ?? ((commandLine, stdoutPath, stderrPath) => ProcessOps.StartViaCmd(commandLine, stdoutPath, stderrPath)?.Id ?? 0);
 
-    private readonly Action<int> _killProcess =
-        killProcess ?? (pid => Process.GetProcessById(pid).Kill());
+    /// <summary>Test seam; null in production — the stop pins the OS process handle instead.</summary>
+    private readonly Action<int>? _killProcess = killProcess;
 
     private readonly Func<string?> _currentExePath =
         currentExePath ?? (() => Environment.ProcessPath);
+
+    /// <summary>How often a start looks for the freshly spawned worker.</summary>
+    private static readonly TimeSpan StartPollInterval = TimeSpan.FromMilliseconds(500);
 
     private readonly Func<TimeSpan, CancellationToken, Task> _delay = delay ?? Task.Delay;
 
@@ -62,15 +65,42 @@ public sealed class WatchdogSupervisor(
         FindStoppers(finder, ourDirectory, profile).Select(stopper => stopper.Pid).ToList();
 
     /// <summary>The running stoppers (as FindStopperPids) with their form: the foreground `pnr watchdog` or a detached worker.</summary>
-    public static IReadOnlyList<RunningStopper> FindStoppers(IProcessFinder finder, string? ourDirectory = null, string? profile = null) =>
-        WorkerHostNames.SelectMany(name => finder.Find(name, WorkerMarker).Select(p => (Name: name, Process: p)))
-            .Concat(finder.Find(CliProcessName, CliCommand).Select(p => (Name: CliProcessName, Process: p)))
-            .Where(found => IsStopperCommandLine(found.Name, found.Process.CommandLine))
-            .Where(found => IsOurInstallation(found.Process.CommandLine, ourDirectory ?? Path.GetDirectoryName(Environment.ProcessPath)))
-            .Where(found => BelongsToProfile(found.Process.CommandLine, profile))
-            .DistinctBy(found => found.Process.Id)
-            .Select(found => new RunningStopper(found.Process.Id, IsForegroundCommandLine(found.Name, found.Process.CommandLine)))
-            .ToList();
+    public static IReadOnlyList<RunningStopper> FindStoppers(IProcessFinder finder, string? ourDirectory = null, string? profile = null)
+    {
+        var names = WorkerHostNames.Append(CliProcessName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var directory = ourDirectory ?? Path.GetDirectoryName(Environment.ProcessPath);
+        var stoppers = new List<RunningStopper>();
+        foreach (var process in finder.FindByNames(names))
+        {
+            var name = ProcessNameOf(process.CommandLine);
+            if (name is null
+                || !IsStopperCommandLine(name, process.CommandLine)
+                || !IsOurInstallation(process.CommandLine, directory)
+                || !BelongsToProfile(process.CommandLine, profile)
+                || stoppers.Any(stopper => stopper.Pid == process.Id))
+            {
+                continue;
+            }
+
+            stoppers.Add(new RunningStopper(process.Id, IsForegroundCommandLine(name, process.CommandLine)));
+        }
+
+        return stoppers;
+    }
+
+    private static string? ProcessNameOf(string commandLine)
+    {
+        var arguments = SplitArguments(commandLine);
+        if (arguments.Count == 0)
+        {
+            return null;
+        }
+
+        var name = Path.GetFileName(arguments[0]);
+        return name.Length > 0 && !name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            ? name + ".exe"
+            : name;
+    }
 
     /// <summary>
     /// The stopper belongs to the profile: its command line names them (a worker spawned by a
@@ -190,7 +220,7 @@ public sealed class WatchdogSupervisor(
                 return;
             }
 
-            await _delay(TimeSpan.FromMilliseconds(250), ct).ConfigureAwait(false);
+            await _delay(StartPollInterval, ct).ConfigureAwait(false);
         }
 
         throw new IOException($"watchdog worker did not start within {config.WorkerStartWaitSeconds}s; log: {workerErrorLog}");
@@ -288,31 +318,38 @@ public sealed class WatchdogSupervisor(
         }
 
         var self = Environment.ProcessId;
-        var pids = FindStopperPids().Where(pid => pid != self).ToList();
-        if (pids.Count == 0)
+        // one snapshot per stop: the identity of each found process is re-checked against the
+        // process table only when that process is about to be killed
+        var stoppers = FindStoppers().Where(stopper => stopper.Pid != self).ToList();
+        if (stoppers.Count == 0)
         {
             return;
         }
 
-        foreach (var pid in pids)
+        foreach (var stopper in stoppers)
         {
-            // the pid may have exited (and been reused) between the find and the kill: the
-            // identity is re-checked right before the kill, a process that is no longer a stopper
-            // is left alone
-            if (FindStopperPids().All(found => found != pid))
+            if (!IsStillStopper(stopper))
             {
-                log.Debug($"watchdog: stopper pid={pid} is already gone");
+                log.Debug($"watchdog: stopper pid={stopper.Pid} is already gone");
                 continue;
             }
 
             try
             {
-                _killProcess(pid);
-                log.Info($"watchdog: stopped stopper pid={pid}");
+                if (_killProcess is { } kill)
+                {
+                    kill(stopper.Pid);
+                }
+                else
+                {
+                    KillPinned(stopper);
+                }
+
+                log.Info($"watchdog: stopped stopper pid={stopper.Pid}");
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
             {
-                log.Warn($"watchdog: failed to stop stopper pid={pid}: {ex.Message}");
+                log.Warn($"watchdog: failed to stop stopper pid={stopper.Pid}: {ex.Message}");
             }
         }
 
@@ -332,6 +369,59 @@ public sealed class WatchdogSupervisor(
         log.Warn($"watchdog: stoppers are still alive {config.WorkerStopWaitSeconds}s after the kill: {string.Join(", ", OtherStopperPids())}");
 
         List<int> OtherStopperPids() => FindStopperPids().Where(pid => pid != self).ToList();
+    }
+
+    /// <summary>
+    /// Pins the OS process handle, re-checks the identity of THAT handle (the command line is read
+    /// again while the handle keeps the PID from being reused), and kills the same process object.
+    /// </summary>
+    private void KillPinned(RunningStopper stopper)
+    {
+        Process process;
+        try
+        {
+            process = Process.GetProcessById(stopper.Pid);
+        }
+        catch (ArgumentException)
+        {
+            return; // gone already
+        }
+
+        using (process)
+        {
+            try
+            {
+                ProcessOps.PinHandle(process);
+            }
+            catch (InvalidOperationException)
+            {
+                return; // exited between the lookup and the open
+            }
+
+            if (process.HasExited || !IsStillStopper(stopper))
+            {
+                return;
+            }
+
+            process.Kill(entireProcessTree: true);
+        }
+    }
+
+    /// <summary>The pid still carries a stopper command line of this installation and profile in the same form.</summary>
+    private bool IsStillStopper(RunningStopper stopper)
+    {
+        var current = processes.FindById(stopper.Pid);
+        if (current is null)
+        {
+            return false;
+        }
+
+        var name = ProcessNameOf(current.CommandLine);
+        return name is not null
+            && IsForegroundCommandLine(name, current.CommandLine) == stopper.Foreground
+            && IsStopperCommandLine(name, current.CommandLine)
+            && IsOurInstallation(current.CommandLine, Path.GetDirectoryName(_currentExePath()))
+            && BelongsToProfile(current.CommandLine, _profile.Name);
     }
 }
 

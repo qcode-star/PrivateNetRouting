@@ -34,6 +34,10 @@ public interface IProcessFinder
     /// <summary>Search by a substring in the process name (WQL LIKE); the command line is not filtered.</summary>
     IReadOnlyList<FoundProcess> FindByNameContains(string namePart);
 
+    /// <summary>The processes with any of the exact image names, in one query where the implementation allows it.</summary>
+    IReadOnlyList<FoundProcess> FindByNames(IReadOnlyList<string> processNames) =>
+        processNames.SelectMany(name => Find(name, "")).DistinctBy(process => process.Id).ToList();
+
     /// <summary>Process by PID with its command line; null — the process is gone.</summary>
     FoundProcess? FindById(int processId);
 }
@@ -45,6 +49,18 @@ public sealed class WmiProcessFinder : IProcessFinder
         using var searcher = new ManagementObjectSearcher(
             new SelectQuery("Win32_Process", $"Name = '{processName.Replace("'", "''")}'"));
         return Search(searcher, commandLineContains);
+    }
+
+    public IReadOnlyList<FoundProcess> FindByNames(IReadOnlyList<string> processNames)
+    {
+        if (processNames.Count == 0)
+        {
+            return [];
+        }
+
+        var filter = string.Join(" OR ", processNames.Select(name => $"Name = '{name.Replace("'", "''")}'"));
+        using var searcher = new ManagementObjectSearcher(new SelectQuery("Win32_Process", filter));
+        return Search(searcher, commandLineContains: string.Empty);
     }
 
     public IReadOnlyList<FoundProcess> FindByNameContains(string namePart)

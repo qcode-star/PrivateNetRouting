@@ -98,6 +98,93 @@ public class CodexWslTests : IDisposable
         Assert.DoesNotContain("xargs", script); // spaces in the runtime root must survive the cleanup
         Assert.Contains("chmod 755", script);
         Assert.Contains("printf 'PNR-OK %s\\n'", script);
+        // the new runtime is proven to start before `current` switches; a failure keeps the old one
+        var versionCheck = script.IndexOf("version=$(\"$install_dir/codex\" --version)", StringComparison.Ordinal);
+        var switchCurrent = script.IndexOf("mv -Tf -- \"$install_dir/current\" \"$root/current\"", StringComparison.Ordinal);
+        var clearTrap = script.IndexOf("trap - EXIT", StringComparison.Ordinal);
+        Assert.True(versionCheck >= 0 && versionCheck < switchCurrent);
+        Assert.True(clearTrap > switchCurrent);
+        Assert.Contains("if [ -z \"$version\" ]; then", script);
+    }
+
+    [Fact]
+    public async Task UpdateFailsWhenTheWindowsCliCannotBeReadAfterTheInstall()
+    {
+        var package = BuildPackage("0.177.1", Target);
+        var http = new HttpClient(new ReleaseHandler(package, "0.177.1", Target));
+        var wsl = new FakeWsl { DistroVersion = "0.171.0-alpha.13.2" };
+        var updater = new CodexWslUpdater(
+            CreateConfig(),
+            new FakeAppxSource { Installed = Package() },
+            new FakeWindowsCli("0.177.1", null),
+            wsl,
+            http,
+            new FakeChain(),
+            _ => Task.FromResult(true),
+            _log);
+
+        var error = await Assert.ThrowsAsync<IOException>(() =>
+            updater.UpdateAsync(null, chainProgress: null, CancellationToken.None));
+
+        Assert.Contains("cannot read the CLI version", error.Message);
+    }
+
+    [Fact]
+    public async Task UpdateFailsWhenADistroStoppedDuringTheInstall()
+    {
+        var package = BuildPackage("0.177.1", Target);
+        var http = new HttpClient(new ReleaseHandler(package, "0.177.1", Target));
+        var wsl = new FakeWsl
+        {
+            DistroVersion = "0.171.0-alpha.13.2",
+            RunningAfterInstall = "",
+        };
+        var updater = CreateUpdater(http, wsl, windowsVersion: "0.177.1");
+
+        var error = await Assert.ThrowsAsync<IOException>(() =>
+            updater.UpdateAsync(null, chainProgress: null, CancellationToken.None));
+
+        Assert.Contains("stopped during the update", error.Message);
+    }
+
+    [Fact]
+    public async Task AManifestTimeoutIsReportedAsTheManifestTimeoutNotTheWholeUpdateTimeout()
+    {
+        var wsl = new FakeWsl { DistroVersion = "0.171.0-alpha.13.2" };
+        var updater = CreateUpdater(
+            new HttpClient(new SlowManifestHandler()), wsl, windowsVersion: "0.177.1", manifestTimeout: TimeSpan.FromMilliseconds(50));
+
+        var error = await Assert.ThrowsAsync<IOException>(() =>
+            updater.UpdateAsync(null, chainProgress: null, CancellationToken.None));
+
+        Assert.Contains("release manifest", error.Message);
+        Assert.DoesNotContain("did not finish within", error.Message);
+    }
+
+    [Fact]
+    public async Task WindowsCliStartFailureReturnsNullInsteadOfThrowing()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"pnr-codex-cli-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            await File.WriteAllBytesAsync(Path.Combine(directory, "codex.exe"), [1, 2, 3, 4]);
+            var cli = new WindowsCodexCli(new CodexWslConfig { WindowsCliPath = "codex.exe" });
+
+            var version = await cli.ReadVersionAsync(Package() with { InstallLocation = directory }, CancellationToken.None);
+
+            Assert.Null(version);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
     }
 
     // --- update ---
@@ -217,7 +304,11 @@ public class CodexWslTests : IDisposable
 
     // --- helpers ---
 
-    private CodexWslUpdater CreateUpdater(HttpClient http, FakeWsl wsl, string? windowsVersion) =>
+    private CodexWslUpdater CreateUpdater(
+        HttpClient http,
+        FakeWsl wsl,
+        string? windowsVersion,
+        TimeSpan? manifestTimeout = null) =>
         new(
             CreateConfig(),
             new FakeAppxSource { Installed = Package() },
@@ -226,7 +317,8 @@ public class CodexWslTests : IDisposable
             http,
             new FakeChain(),
             _ => Task.FromResult(true),
-            _log);
+            _log,
+            manifestTimeout);
 
     private AppConfig CreateConfig()
     {
@@ -283,10 +375,24 @@ public class CodexWslTests : IDisposable
         public void Report(T value) => Items.Add(value);
     }
 
-    private sealed class FakeWindowsCli(string? version) : IWindowsCodexCli
+    private sealed class FakeWindowsCli : IWindowsCodexCli
     {
+        private readonly Queue<string?> _versions;
+
+        public FakeWindowsCli(params string?[] versions) =>
+            _versions = new Queue<string?>(versions.Length > 0 ? versions : [null]);
+
         public Task<string?> ReadVersionAsync(InstalledPackage package, CancellationToken ct) =>
-            Task.FromResult(version);
+            Task.FromResult(_versions.Count > 1 ? _versions.Dequeue() : _versions.Peek());
+    }
+
+    private sealed class SlowManifestHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }
     }
 
     private sealed class FakeAppxSource : IAppxPackageSource
@@ -307,6 +413,9 @@ public class CodexWslTests : IDisposable
         public string Running { get; set; } = "debian-12\n";
 
         public string DistroVersion { get; set; } = "0.171.0";
+
+        /// <summary>Replaces <see cref="Running"/> once the install script ran.</summary>
+        public string? RunningAfterInstall { get; set; }
 
         public List<string> InstallScripts { get; } = [];
 
@@ -338,6 +447,11 @@ public class CodexWslTests : IDisposable
 
             InstallScripts.Add(script);
             _installed = true;
+            if (RunningAfterInstall is not null)
+            {
+                Running = RunningAfterInstall;
+            }
+
             return Task.FromResult("PNR-OK codex-cli 0.177.1\n");
         }
     }

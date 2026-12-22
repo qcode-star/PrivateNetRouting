@@ -77,14 +77,13 @@ public sealed class AppStopper(
     /// <summary>The WSL pass for exactly one app; null — no distro is configured, the step is skipped.</summary>
     private async Task<WslHostStopResult?> StopWslAsync(AppStopTarget target, CancellationToken ct)
     {
-        var distros = config.Wsl.Distros.Select(distro => distro.Name).ToList();
-        if (distros.Count == 0)
+        if (config.Wsl.Distros.Count == 0)
         {
             return null;
         }
 
         var stopper = new WslAppHostStopper(
-            distros,
+            config.Wsl.Distros,
             stopClaude: target == AppStopTarget.Claude,
             stopCodex: target == AppStopTarget.Codex,
             _wsl);

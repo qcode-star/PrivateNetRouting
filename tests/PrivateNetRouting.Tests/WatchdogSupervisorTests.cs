@@ -97,8 +97,7 @@ public class WatchdogSupervisorTests : IDisposable
         ];
 
         Assert.Equal([61, 64], WatchdogSupervisor.FindStopperPids(finder, @"C:\app"));
-        // the marker pass of pnr.exe comes first, so 66 precedes the CLI-form 65
-        Assert.Equal([62, 63, 66, 65], WatchdogSupervisor.FindStopperPids(finder, @"C:\app", "codex"));
+        Assert.Equal([62, 63, 65, 66], WatchdogSupervisor.FindStopperPids(finder, @"C:\app", "codex"));
     }
 
     [Fact]

@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Text;
+using PrivateNetRouting.Core.Configuration;
+using PrivateNetRouting.Core.Guard;
 
 namespace PrivateNetRouting.Core.Watchdog;
 
@@ -161,12 +163,27 @@ public sealed class WslProcessRunner : IWslProcessRunner
 /// enabled in the config, the owner's manual stop passes exactly the app of its button.
 /// </summary>
 public sealed class WslAppHostStopper(
-    IReadOnlyList<string> distros,
+    IReadOnlyList<WslDistroConfig> distros,
     bool stopClaude,
     bool stopCodex,
     IWslProcessRunner wsl,
     TimeSpan? distroTimeout = null) : IWslAppHost
 {
+    /// <summary>Name-only construction (tests and callers that carry no users): the script then skips the RPC stop.</summary>
+    public WslAppHostStopper(
+        IReadOnlyList<string> names,
+        bool stopClaude,
+        bool stopCodex,
+        IWslProcessRunner wsl,
+        TimeSpan? distroTimeout = null)
+        : this(
+            names.Select(name => new WslDistroConfig { Name = name, User = "" }).ToList(),
+            stopClaude,
+            stopCodex,
+            wsl,
+            distroTimeout)
+    {
+    }
     /// <summary>
     /// Worst case of the stop script (RPC stops, SIGTERM and SIGKILL waits of both passes) with a
     /// margin; a wedged wsl.exe or app host must not hold the idle stop — and with it the chain
@@ -191,12 +208,20 @@ public sealed class WslAppHostStopper(
                 throw new IOException($"wsl.exe --list did not answer within {ListTimeout.TotalSeconds:0} s");
             }
         }
-        var targets = distros
-            .Where(distro => !string.IsNullOrWhiteSpace(distro))
-            .Where(distro => running.Contains(distro.Trim(), StringComparer.OrdinalIgnoreCase))
-            .Select(distro => distro.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var targets = new List<WslDistroConfig>();
+        foreach (var distro in distros)
+        {
+            var name = distro.Name?.Trim() ?? "";
+            if (name.Length == 0
+                || !running.Contains(name, StringComparer.OrdinalIgnoreCase)
+                || targets.Any(target => string.Equals(target.Name, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            targets.Add(new WslDistroConfig { Name = name, User = distro.User?.Trim() ?? "" });
+        }
+
         if (targets.Count == 0)
         {
             return new WslHostStopResult(WslHostState.None, "SKIP=no configured distro is running");
@@ -214,7 +239,11 @@ public sealed class WslAppHostStopper(
             WslHostStopResult result;
             try
             {
-                var output = await wsl.RunAsync(["-d", distro, "-u", "root", "--", "bash", "-s"], Script(stopClaude, stopCodex), Encoding.UTF8, distroCts.Token);
+                var output = await wsl.RunAsync(
+                    ["-d", distro.Name, "-u", "root", "--", "bash", "-s"],
+                    Script(stopClaude, stopCodex, distro.User),
+                    Encoding.UTF8,
+                    distroCts.Token);
                 result = Parse(output);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -224,7 +253,7 @@ public sealed class WslAppHostStopper(
                 result = new WslHostStopResult(WslHostState.Stuck, $"timed out after {limit.TotalSeconds:0} s");
             }
 
-            details.Add($"[{distro}] {result.State}: {result.Detail}");
+            details.Add($"[{distro.Name}] {result.State}: {result.Detail}");
             if (result.State == WslHostState.Stuck || (result.State == WslHostState.Stopped && state == WslHostState.None))
             {
                 state = result.State;
@@ -261,11 +290,14 @@ public sealed class WslAppHostStopper(
     /// at a codex app-server whose environment carries CODEX_HOME (what the desktop app passes to
     /// its WSL processes), SIGTERM → SIGKILL; CODEX_HOME alone marks no target.
     /// </summary>
-    internal static string Script(bool stopClaude, bool stopCodex) => $$"""
+    internal static string Script(bool stopClaude, bool stopCodex, string user = "") => $$"""
         set -u
 
         STOP_CLAUDE={{(stopClaude ? 1 : 0)}}
         STOP_CODEX={{(stopCodex ? 1 : 0)}}
+        EXPECTED_USER={{WslConfigGuard.BashQuote(user)}}
+        EXPECTED_UID=$(id -u -- "$EXPECTED_USER" 2>/dev/null || true)
+        EXPECTED_HOME=$(getent passwd "$EXPECTED_USER" 2>/dev/null | cut -d: -f6 || true)
 
         # --- codex: the process trees of the desktop app's core (codex app-server + CODEX_HOME) ---
         # A root is a process whose environment carries CODEX_HOME (what the desktop app passes to
@@ -400,11 +432,24 @@ public sealed class WslAppHostStopper(
                 for p in $daemons; do
                     exe=$(readlink -f "/proc/$p/exe" 2>/dev/null || echo "")
                     sock=$(tr '\0' '\n' < "/proc/$p/cmdline" 2>/dev/null | awk '/^--socket$/{getline; print; exit}')
-                    if [ -z "$exe" ] || [ -z "$sock" ] || [ ! -S "$sock" ]; then
+                    owner_uid=$(awk '/^Uid:/{print $2; exit}' "/proc/$p/status" 2>/dev/null || echo "")
+                    # the RPC binary comes from the user's home: never run it as root, only as
+                    # the configured user and only after the process and socket belong to them
+                    if [ -z "$EXPECTED_UID" ] || [ -z "$EXPECTED_HOME" ] || [ "$owner_uid" != "$EXPECTED_UID" ]; then
+                        echo "SKIP pid=$p (not a process of user '$EXPECTED_USER')"
+                        continue
+                    fi
+                    if [ -z "$exe" ] || [ "${exe#"$EXPECTED_HOME"/.claude/remote/srv/}" = "$exe" ] \
+                        || [ -z "$sock" ] || [ "${sock#/}" = "$sock" ] || [ ! -S "$sock" ] \
+                        || [ "$(stat -c %u -- "$sock" 2>/dev/null)" != "$EXPECTED_UID" ]; then
                         echo "SKIP pid=$p (exe='$exe' socket='$sock')"
                         continue
                     fi
-                    out=$(timeout 20 "$exe" --stop --socket "$sock" 2>&1 | head -n 1)
+                    if ! command -v runuser >/dev/null 2>&1; then
+                        echo "SKIP pid=$p (runuser is not available)"
+                        continue
+                    fi
+                    out=$(runuser -u "$EXPECTED_USER" -- timeout 20 "$exe" --stop --socket "$sock" 2>&1 | head -n 1)
                     echo "STOP pid=$p -> ${out:-<no output>}"
                 done
 

@@ -1,10 +1,11 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using PrivateNetRouting.Core.Launcher;
 
 namespace PrivateNetRouting.Core.Updater;
 
-/// <summary>A Claude process that can be asked to close or be killed.</summary>
-public interface IClaudeProcessHandle
+/// <summary>A Claude process that can be asked to close or be killed. Disposing releases the OS handle.</summary>
+public interface IClaudeProcessHandle : IDisposable
 {
     bool CloseMainWindow();
 
@@ -59,8 +60,13 @@ public sealed class RunningClaudeProcessSource(string? imagePathMarker = null) :
 
     private sealed record SystemProcess(Process Process) : IClaudeProcessHandle
     {
-        public bool CloseMainWindow() => Process.CloseMainWindow();
+        // WM_CLOSE to every top-level window reaches an Electron app hidden to the tray too,
+        // where Process.CloseMainWindow only finds a visible, unowned main window
+        public bool CloseMainWindow() =>
+            WindowCloser.PostClose(Process.Id) > 0 || Process.CloseMainWindow();
 
         public void Kill() => Process.Kill(entireProcessTree: true);
+
+        public void Dispose() => Process.Dispose();
     }
 }

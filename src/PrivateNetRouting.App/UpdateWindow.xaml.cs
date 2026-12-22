@@ -255,7 +255,8 @@ public partial class UpdateWindow : Window
             SetHintDirect("");
 
             // Package verification: manifest and Publisher
-            var identity = await _runtime.Updater.VerifyAsync(_packageFile, ct);
+            var verified = await _runtime.Updater.VerifyWithInstalledAsync(_packageFile, ct);
+            var identity = verified.Identity;
             if (ClaudeUpdater.IsInstalledVersion(identity, check.Installed.Version))
             {
                 // the address named no version the check could compare: the package itself is the
@@ -298,7 +299,7 @@ public partial class UpdateWindow : Window
             SetPhase(UpdatePhase.Install);
             SetStep(3, ChainStepStatus.Active);
             SetProgressUnknown();
-            var install = await _runtime.Updater.InstallAsync(_packageFile, UpdateOptions.Default, updateProgress, ct);
+            var install = await _runtime.Updater.InstallAsync(_packageFile, UpdateOptions.Default, updateProgress, ct, verified);
             var after = install.Package;
             if (!install.VersionChanged)
             {

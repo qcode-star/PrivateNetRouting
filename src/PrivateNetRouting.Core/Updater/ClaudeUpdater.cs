@@ -104,6 +104,9 @@ public sealed record UpdateRunResult(
     string? PackageUrl,
     bool Reinstall = false);
 
+/// <summary>A package that passed the manifest checks together with the installed package it was checked against.</summary>
+public sealed record VerifiedPackage(MsixIdentity Identity, InstalledPackage Installed);
+
 /// <summary>
 /// What an install pass left behind: the package seen afterwards and whether its version really
 /// advanced. The outcome is derived from the observation, not from "the command returned", so a
@@ -293,7 +296,11 @@ public sealed class ClaudeUpdater(
     /// <paramref name="keepFile"/>): the next run downloads it anew instead of failing on the same
     /// file again; a file the user pointed at is never touched.
     /// </summary>
-    public async Task<MsixIdentity> VerifyAsync(string file, CancellationToken ct, bool keepFile = false)
+    public async Task<MsixIdentity> VerifyAsync(string file, CancellationToken ct, bool keepFile = false) =>
+        (await VerifyWithInstalledAsync(file, ct, keepFile)).Identity;
+
+    /// <summary>As <see cref="VerifyAsync"/>, also returning the installed package the manifest was checked against.</summary>
+    public async Task<VerifiedPackage> VerifyWithInstalledAsync(string file, CancellationToken ct, bool keepFile = false)
     {
         try
         {
@@ -306,7 +313,7 @@ public sealed class ClaudeUpdater(
         }
     }
 
-    private async Task<MsixIdentity> VerifyPackageAsync(string file, CancellationToken ct)
+    private async Task<VerifiedPackage> VerifyPackageAsync(string file, CancellationToken ct)
     {
         var identity = MsixPackage.TryReadIdentity(file)
             ?? throw new PackageVerificationException("no AppxManifest.xml in the package — this is not a standalone MSIX; it cannot be installed manually");
@@ -353,7 +360,7 @@ public sealed class ClaudeUpdater(
         }
 
         log.Info($"updater: package verified Name={identity.Name} Version={identity.Version} Arch={identity.Architecture}");
-        return identity;
+        return new VerifiedPackage(identity, installed);
     }
 
     /// <summary>
@@ -363,11 +370,33 @@ public sealed class ClaudeUpdater(
     /// whether its version advanced. A package of the installed version is a reinstall only with
     /// Force; otherwise nothing is closed or installed and the result is AlreadyInstalled.
     /// </summary>
-    public async Task<UpdateInstallResult> InstallAsync(string file, UpdateOptions options, IProgress<UpdateProgress>? progress, CancellationToken ct)
+    public Task<UpdateInstallResult> InstallAsync(string file, UpdateOptions options, IProgress<UpdateProgress>? progress, CancellationToken ct) =>
+        InstallAsync(file, options, progress, ct, verified: null);
+
+    /// <summary>
+    /// As the public overload, reusing a package already verified by this run (and the installed
+    /// state read with it) instead of verifying and reading it a second time.
+    /// </summary>
+    public async Task<UpdateInstallResult> InstallAsync(
+        string file,
+        UpdateOptions options,
+        IProgress<UpdateProgress>? progress,
+        CancellationToken ct,
+        VerifiedPackage? verified)
     {
-        var identity = await VerifyAsync(file, ct, options.KeepFile);
-        var before = await appx.GetInstalledAsync(config.Claude.Update.PackageName, ct)
-            ?? throw new IOException("Claude Desktop is not installed as an MSIX package");
+        MsixIdentity identity;
+        InstalledPackage before;
+        if (verified is null)
+        {
+            var checkedPackage = await VerifyWithInstalledAsync(file, ct, options.KeepFile);
+            identity = checkedPackage.Identity;
+            before = checkedPackage.Installed;
+        }
+        else
+        {
+            identity = verified.Identity;
+            before = verified.Installed;
+        }
 
         if (IsInstalledVersion(identity, before.Version) && !options.Force)
         {
@@ -517,7 +546,8 @@ public sealed class ClaudeUpdater(
 
         await EnsureChainAsync(chainProgress, progress, ct);
         var file = await DownloadAsync(packageUrl, progress, ct);
-        var identity = await VerifyAsync(file, ct, options.KeepFile);
+        var verified = await VerifyWithInstalledAsync(file, ct, options.KeepFile);
+        var identity = verified.Identity;
         if (IsInstalledVersion(identity, check.Installed.Version) && !options.Force)
         {
             // the address named no version (or one the parser does not know): the package itself
@@ -537,57 +567,27 @@ public sealed class ClaudeUpdater(
             return new UpdateRunResult(UpdateOutcome.Downloaded, check.Installed, check.Installed, file, packageUrl);
         }
 
-        var install = await InstallAsync(file, options, progress, ct);
+        var install = await InstallAsync(file, options, progress, ct, verified);
         progress?.Report(install.VersionChanged
             ? new UpdateProgress(UpdatePhase.Done, 0, 0, $"installed {check.Installed.Version} -> {install.Package.Version}")
             : new UpdateProgress(UpdatePhase.Done, 0, 0, $"installed {check.Installed.Version}: the version did not change"));
         return new UpdateRunResult(install.Outcome, check.Installed, install.Package, file, packageUrl, install.Reinstall);
     }
 
-    /// <summary>Closing Claude: a polite CloseMainWindow to the windows, a wait, killing the remnants.</summary>
-    private async Task CloseClaudeAsync(IProgress<UpdateProgress>? progress, CancellationToken ct)
-    {
-        var processes = claudeProcesses.Find(config.Claude.ProcessName);
-        if (processes.Count == 0)
-        {
-            log.Info("updater: Claude is not running");
-            return;
-        }
-
-        progress?.Report(new UpdateProgress(UpdatePhase.Install, 0, 0, "closing Claude"));
-        log.Info("updater: closing Claude");
-        foreach (var process in processes)
-        {
-            process.CloseMainWindow();
-        }
-
-        var waits = Math.Max(1, config.CloseWaitSeconds);
-        for (var i = 0; i < waits; i++)
-        {
-            await Task.Delay(TimeSpan.FromSeconds(1), ct);
-            if (claudeProcesses.Find(config.Claude.ProcessName).Count == 0)
-            {
-                return;
-            }
-        }
-
-        log.Warn("updater: Claude did not close on its own — killing the process");
-        foreach (var process in claudeProcesses.Find(config.Claude.ProcessName))
-        {
-            try
-            {
-                process.Kill();
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or AggregateException)
-            {
-                // the process exited between the find and the kill — that was the goal anyway;
-                // the app is already closed, the install must not fail on it
-                log.Debug($"updater: a Claude process was already gone when the kill ran: {ex.Message}");
-            }
-        }
-
-        await Task.Delay(TimeSpan.FromSeconds(Math.Max(0, config.KillSettleSeconds)), ct);
-    }
+    /// <summary>Closing Claude: the shared close contract (window close, wait, tree kill, settle).</summary>
+    private Task CloseClaudeAsync(IProgress<UpdateProgress>? progress, CancellationToken ct) =>
+        ProcessCloser.CloseAsync(
+            "Claude",
+            "updater",
+            claudeProcesses,
+            config.Claude.ProcessName,
+            UpdatePhase.Install,
+            "closing Claude",
+            progress,
+            config.CloseWaitSeconds,
+            config.KillSettleSeconds,
+            log,
+            ct);
 
     private static long GetFreeSpace(string directory)
     {

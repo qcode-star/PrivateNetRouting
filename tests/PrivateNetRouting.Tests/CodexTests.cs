@@ -526,6 +526,32 @@ public class CodexTests : IDisposable
     }
 
     [Fact]
+    public async Task AnExceptionFromTheHandleCallbackCancelsTheQueuedStoreItem()
+    {
+        var (updater, store, appx, _, _) = CreateUpdater();
+        appx.Installed = Package("26.1007.2314.0", "OpenAI.Codex_2p2nqsd0c76g0");
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            updater.UpdateAsync(null, CancellationToken.None, _ => throw new InvalidOperationException("handler failed")));
+
+        Assert.Contains("handler failed", error.Message);
+        Assert.True(store.Handle.CancelCalled);
+    }
+
+    [Fact]
+    public async Task ANonCancellationStatusFailureCancelsTheQueuedStoreItem()
+    {
+        var (updater, store, appx, _, _) = CreateUpdater();
+        appx.Installed = Package("26.1007.2314.0", "OpenAI.Codex_2p2nqsd0c76g0");
+        store.Handle.StatusError = new InvalidOperationException("Store status failed");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            updater.UpdateAsync(null, CancellationToken.None));
+
+        Assert.True(store.Handle.CancelCalled);
+    }
+
+    [Fact]
     public async Task UpdateWithoutPackageFamilyNameFails()
     {
         var (updater, _, appx, _, _) = CreateUpdater();
@@ -702,10 +728,17 @@ public class CodexTests : IDisposable
         /// <summary>The status query never returns (the Store service stopped answering).</summary>
         public bool Blocks { get; set; }
 
+        public Exception? StatusError { get; set; }
+
         public bool CancelCalled { get; private set; }
 
         public StoreInstallStatus GetStatus()
         {
+            if (StatusError is not null)
+            {
+                throw StatusError;
+            }
+
             if (Blocks)
             {
                 Thread.Sleep(TimeSpan.FromSeconds(5));
@@ -737,6 +770,10 @@ public class CodexTests : IDisposable
         public bool CloseMainWindow() => CloseMainWindowCalled = true;
 
         public void Kill()
+        {
+        }
+
+        public void Dispose()
         {
         }
     }
