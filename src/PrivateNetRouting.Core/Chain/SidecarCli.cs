@@ -91,7 +91,7 @@ public sealed partial class SidecarCli(ChainTailscaleConfig config) : ISidecarCl
     {
         try
         {
-            var result = await RunAsync(["status", "--json"], ct);
+            var result = await RunAsync(["status", "--json", "--peers=false"], ct); // only the state is read
             var match = BackendStateRegex().Match(result.Output);
             return match.Success ? match.Groups[1].Value : null;
         }

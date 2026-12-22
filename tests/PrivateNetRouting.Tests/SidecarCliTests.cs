@@ -40,6 +40,17 @@ public class SidecarCliTests : IDisposable
     }
 
     [Fact]
+    public async Task BackendStateIsAskedWithoutThePeerList()
+    {
+        // the fake answers with its own arguments in place of the state
+        var cli = Create("@echo off\r\necho \"BackendState\": \"%*\"\r\nexit /b 0\r\n");
+
+        var state = await cli.GetBackendStateAsync(CancellationToken.None);
+
+        Assert.Contains("status --json --peers=false", state);
+    }
+
+    [Fact]
     public async Task AHangingCallFailsWithinTheLimit()
     {
         var cli = Create("@echo off\r\nping -n 30 127.0.0.1 > NUL\r\nexit /b 0\r\n", cliTimeoutSeconds: 1);
