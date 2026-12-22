@@ -235,6 +235,43 @@ public sealed class SidecarDaemon(
     internal static bool VersionNeedsElevation(Version? version) =>
         version is null || version < MinNonElevatedVersion;
 
+    /// <summary>
+    /// Kills every process of this sidecar: tailscaled carrying our statedir and tailscale
+    /// carrying our socket (the keeper). Shared by the daemon kill, the elevated stop and the
+    /// stale-process cleanup of a start. Returns how many processes were killed.
+    /// </summary>
+    internal static int KillOurProcesses(ChainTailscaleConfig config, IProcessFinder finder, FileLog log)
+    {
+        var killed = 0;
+        foreach (var (name, pattern) in new[]
+                 {
+                     ("tailscaled.exe", config.StateDir),
+                     ("tailscale.exe", config.Socket),
+                 })
+        {
+            foreach (var found in finder.FindByArgument(name, pattern))
+            {
+                try
+                {
+                    if (!finder.KillIfStillCarries(found, pattern))
+                    {
+                        log.Debug($"sidecar: {name} pid={found.Id} is gone or no longer ours, not killed");
+                        continue;
+                    }
+
+                    log.Info($"sidecar: killed {name} pid={found.Id}");
+                    killed++;
+                }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    log.Warn($"sidecar: failed to kill {name} pid={found.Id}: {ex.Message}");
+                }
+            }
+        }
+
+        return killed;
+    }
+
     private void KillProcesses()
     {
         foreach (var found in processes.FindByArgument("tailscaled.exe", config.StateDir))

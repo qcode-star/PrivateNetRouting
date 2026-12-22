@@ -679,6 +679,56 @@ public class ElevatedHelperTests : IDisposable
         Assert.StartsWith("fail cancelled before the start", File.ReadAllText(resultFile));
     }
 
+    [Fact]
+    public async Task AMidStartCancellationBeforeTheListenerKillsTheStartedDaemon()
+    {
+        var resultFile = Path.Combine(PinnedDir, "elevated-start-daemon=0a1b2c3d.result");
+        Directory.CreateDirectory(PinnedDir);
+        File.WriteAllText(resultFile + ElevatedRunner.CancelSuffix, string.Empty);
+        var listenerChecked = false;
+        var stopped = 0;
+        using var log = new FileLog(Path.Combine(_dir, "cancel-before-listener.log"));
+
+        var error = await Assert.ThrowsAsync<IOException>(() => Task.Run(() => ElevatedChainCommands.WaitForListener(
+            new AppConfig(),
+            log,
+            resultFile,
+            () =>
+            {
+                listenerChecked = true;
+                return false;
+            },
+            () => stopped++)));
+
+        Assert.Contains("cancelled mid-start", error.Message);
+        Assert.False(listenerChecked); // the cancel marker is checked before the listener probe
+        Assert.Equal(1, stopped);
+    }
+
+    [Fact]
+    public async Task AMidStartCancellationAfterTheListenerAppearsStopsItInsteadOfReportingSuccess()
+    {
+        var resultFile = Path.Combine(PinnedDir, "elevated-start-daemon=0a1b2c3d.result");
+        Directory.CreateDirectory(PinnedDir);
+        var stopped = 0;
+        using var log = new FileLog(Path.Combine(_dir, "cancel-after-listener.log"));
+
+        var error = await Assert.ThrowsAsync<IOException>(() => Task.Run(() => ElevatedChainCommands.WaitForListener(
+            new AppConfig(),
+            log,
+            resultFile,
+            () =>
+            {
+                // the cancel lands right as the listener comes up: the start must not report success
+                File.WriteAllText(resultFile + ElevatedRunner.CancelSuffix, string.Empty);
+                return true;
+            },
+            () => stopped++)));
+
+        Assert.Contains("cancelled mid-start", error.Message);
+        Assert.Equal(1, stopped);
+    }
+
     private string WriteTailscaleConfig(string socket)
     {
         var configPath = Path.Combine(_dir, $"chain-{Guid.NewGuid():N}.json");

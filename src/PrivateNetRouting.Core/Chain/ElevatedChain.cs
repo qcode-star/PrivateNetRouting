@@ -41,7 +41,7 @@ public static class ElevatedChainCommands
                 Directory.CreateDirectory(stateDir);
                 return command switch
                 {
-                    StartDaemon => StartDaemonCore(config, log, resultFile),
+                    StartDaemon => StartDaemonCore(config, log, resultFile, configPath),
                     StopChain => StopChainCore(config, log, resultFile),
                     _ => $"unknown command: {command}",
                 };
@@ -109,7 +109,7 @@ public static class ElevatedChainCommands
     /// </summary>
     internal static bool ElevatedDevMode(Version? pinnedVersion) => !SidecarDaemon.VersionNeedsElevation(pinnedVersion);
 
-    private static string StartDaemonCore(AppConfig config, FileLog log, string resultFile)
+    private static string StartDaemonCore(AppConfig config, FileLog log, string resultFile, string? configPath)
     {
         // the asking side may have cancelled the bring-up while this helper was on its way (the
         // UAC prompt was confirmed before the cancel): starting the daemon now would undo the
@@ -127,7 +127,7 @@ public static class ElevatedChainCommands
             new TcpPortProbe(),
             new WmiProcessFinder(),
             log,
-            new ElevatedRunner(chain.Tailscale, log, elevatedBypass: true),
+            new ElevatedRunner(chain.Tailscale, log, elevatedBypass: true, configPath: configPath),
             new TailscaleVersionProbe(chain.Tailscale.TailscaledPath));
         if (daemon.IsHttpListening && daemon.IsProcessAlive)
         {
@@ -139,22 +139,44 @@ public static class ElevatedChainCommands
         log.Info($"elevated: starting the standard tailscaled {version?.ToString() ?? "(unknown version)"}{(devMode ? " with --windows-mode=dev" : "")}");
         daemon.StartProcess(devMode);
         var httpPort = Socks5Client.ParseEndPoint(chain.Tailscale.HttpListen).Port;
+        return WaitForListener(
+            config,
+            log,
+            resultFile,
+            () => new TcpPortProbe().IsListening(httpPort),
+            () => StopCancelledStartDaemon(config, log));
+    }
+
+    /// <summary>
+    /// Waits for the started daemon's listener within chain.tailscale.daemonWaitSeconds; a cancel
+    /// marker that appears mid-start stops the daemon this helper started and fails the start.
+    /// </summary>
+    internal static string WaitForListener(
+        AppConfig config,
+        FileLog log,
+        string resultFile,
+        Func<bool> isListening,
+        Action stopStarted)
+    {
+        var chain = config.Chain;
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(chain.Tailscale.DaemonWaitSeconds);
         while (DateTime.UtcNow < deadline)
         {
-            if (new TcpPortProbe().IsListening(httpPort))
+            if (IsCancelled(resultFile))
             {
-                log.Info("elevated: daemon listener is up");
-                return "daemon started, listener is up";
+                CancelMidStart(log, stopStarted);
             }
 
-            // a cancel that landed mid-start must not leave a daemon behind: what this helper
-            // started, this helper takes down (it is already elevated)
-            if (File.Exists(resultFile + ElevatedRunner.CancelSuffix))
+            if (isListening())
             {
-                log.Warn("elevated: the bring-up was cancelled mid-start — stopping the daemon it started");
-                daemon.KillAsync(CancellationToken.None).GetAwaiter().GetResult();
-                throw new IOException("the bring-up was cancelled mid-start; the daemon it started was stopped");
+                // the marker may have landed between the check above and the listener probe
+                if (IsCancelled(resultFile))
+                {
+                    CancelMidStart(log, stopStarted);
+                }
+
+                log.Info("elevated: daemon listener is up");
+                return "daemon started, listener is up";
             }
 
             Thread.Sleep(500);
@@ -163,6 +185,34 @@ public static class ElevatedChainCommands
         var errTail = ReadTail(Path.Combine(chain.Tailscale.StateDir, "daemon.err.log"), lines: 15);
         log.Error("elevated: daemon did not bring up the listener");
         throw new IOException($"daemon listener did not come up within {chain.Tailscale.DaemonWaitSeconds}s; daemon.err.log: {errTail}");
+    }
+
+    private static bool IsCancelled(string resultFile) =>
+        File.Exists(resultFile + ElevatedRunner.CancelSuffix);
+
+    private static void CancelMidStart(FileLog log, Action stopStarted)
+    {
+        log.Warn("elevated: the bring-up was cancelled mid-start — stopping the daemon it started");
+        stopStarted();
+        throw new IOException("the bring-up was cancelled mid-start; the daemon it started was stopped");
+    }
+
+    /// <summary>
+    /// A cancel that landed mid-start must not leave a daemon behind: what this helper started,
+    /// this helper takes down (it is already elevated) and waits until it is gone.
+    /// </summary>
+    private static void StopCancelledStartDaemon(AppConfig config, FileLog log)
+    {
+        var chain = config.Chain;
+        SidecarDaemon.KillOurProcesses(chain.Tailscale, new WmiProcessFinder(), log);
+        if (!WaitUntilGone(chain, TimeSpan.FromSeconds(3)))
+        {
+            var detail = $"the daemon started by the cancelled bring-up is still there after 3 s (the pipe {chain.Tailscale.Socket} answers or a tailscaled.exe with the statedir is running)";
+            log.Error($"elevated: {detail}");
+            throw new IOException($"the bring-up was cancelled mid-start; {detail}");
+        }
+
+        log.Info("elevated: stopped the daemon started by the cancelled bring-up");
     }
 
     private static string StopChainCore(AppConfig config, FileLog log, string resultFile)
@@ -188,43 +238,11 @@ public static class ElevatedChainCommands
             }
         }
 
-        var killed = 0;
-        foreach (var (name, pattern) in new[]
-                 {
-                     ("tailscaled.exe", chain.Tailscale.StateDir),
-                     ("tailscale.exe", chain.Tailscale.Socket),
-                 })
-        {
-            var finder = new WmiProcessFinder();
-            foreach (var found in finder.FindByArgument(name, pattern))
-            {
-                try
-                {
-                    if (!finder.KillIfStillCarries(found, pattern))
-                    {
-                        log.Debug($"elevated: {name} pid={found.Id} is gone or no longer ours, not killed");
-                        continue;
-                    }
-
-                    log.Info($"elevated: killed {name} pid={found.Id}");
-                    killed++;
-                }
-                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
-                {
-                    log.Warn($"elevated: failed to kill {name} pid={found.Id}: {ex.Message}");
-                }
-            }
-        }
+        var killed = SidecarDaemon.KillOurProcesses(chain.Tailscale, new WmiProcessFinder(), log);
 
         // the kill count alone proves nothing (a wrong statedir, a WMI blind spot): the stop is
         // only done when nothing of ours answers anymore — the pipe is the daemon's liveness
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(3);
-        while (DateTime.UtcNow < deadline && IsStillThere(chain))
-        {
-            Thread.Sleep(200);
-        }
-
-        if (IsStillThere(chain))
+        if (!WaitUntilGone(chain, TimeSpan.FromSeconds(3)))
         {
             var detail = $"the daemon is still there after the stop (the pipe {chain.Tailscale.Socket} answers or a tailscaled.exe with the statedir is running)";
             log.Error($"elevated stop: {detail}");
@@ -232,6 +250,18 @@ public static class ElevatedChainCommands
         }
 
         return $"processes stopped: {killed}";
+    }
+
+    /// <summary>Waits out the stop window; true — nothing of ours answers or carries our statedir.</summary>
+    private static bool WaitUntilGone(ChainConfig chain, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline && IsStillThere(chain))
+        {
+            Thread.Sleep(200);
+        }
+
+        return !IsStillThere(chain);
     }
 
     /// <summary>Whether the daemon survived the stop: a responsive pipe, or a tailscaled with our statedir.</summary>

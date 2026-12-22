@@ -59,8 +59,9 @@ absolute, no cmd metacharacters/`%`, no trailing backslash, exact names; anythin
 dropped/refused. The helper expands config paths from that map only, so paths resolve as the
 asking user, not as the administrator; a `%VAR%` outside the map is a validation error (never a
 fallback to the process environment). `--config` is the running profile's config path (the
-default profile's `appsettings.json` or `profiles\<name>.json`), so the elevated action applies
-exactly the profile that asked ([Profiles](../domains/configuration/profiles.md)).
+default profile's `appsettings.json` or `profiles\<name>.json`), so the elevated action —
+including a stop requested from a cancelled start — applies exactly the profile that asked
+([Profiles](../domains/configuration/profiles.md)).
 
 **Result file**: under the pinned `%ProgramData%\PrivateNetRouting\elevated` directory, name
 shape `<command>=<8-hex-nonce>.result`; content `ok <detail>` / `fail <message>`, written
@@ -76,8 +77,10 @@ pins the system hosts file and PowerShell (`PinSystemLocations`).
 
 **Command bodies**:
 - `--elevated-start-daemon` — cancel-marker check, binary pinning, dev flag from the pinned
-  binary's version, daemon start, listener wait (`daemonWaitSeconds`); a mid-start cancel kills
-  the daemon it started.
+  binary's version, daemon start, listener wait (`daemonWaitSeconds`); the marker is checked
+  before the listener probe on every iteration and again before reporting success. A mid-start
+  cancel kills our sidecar processes of that profile (the shared `KillOurProcesses`) and waits
+  up to 3 s until they are gone; a survivor fails the start.
 - `--elevated-stop-chain` — optional `tailscale down` via the pinned CLI (skipped with a
   warning when absent), kill by statedir/socket, verify, "still there" -> failure.
 - `--elevated-guard-*` — hosts block apply/remove, NRPT rule, firewall group, DNS cache flush
@@ -94,7 +97,7 @@ pins the system hosts file and PowerShell (`PinSystemLocations`).
 - Cancellation while waiting surfaces as `OperationCanceledException` and drops the `.cancel`
   marker so the helper aborts what it started. A helper aborted by the cancel marker reports a
   failure result (`cancelled before the start`/`cancelled before the stop`, not `ok`); a start
-  cancelled mid-way stops the daemon it started.
+  cancelled mid-way stops the daemon it started and waits until it is gone.
 
 ## Invariants
 
