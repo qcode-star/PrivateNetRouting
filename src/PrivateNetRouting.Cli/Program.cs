@@ -690,8 +690,7 @@ internal static class Program
         var handedOver = await HandOverProxyAsync(runtime);
         if (result.Outcome == LaunchOutcome.CheckOnly)
         {
-            Console.WriteLine(result.ChainRaised ? "OK: chain is up" : "OK: chain healthy");
-            return handedOver ? 0 : 1;
+            return ReportCheckOnly(result.ProxyResponding, runtime.Launcher.ProxyUrl);
         }
 
         Console.WriteLine(result.RestartedExisting
@@ -699,6 +698,23 @@ internal static class Program
             : $"claude launched (proxy {runtime.Launcher.ProxyUrl}, chain raised: {result.ChainRaised})");
         return handedOver ? 0 : 1;
     }
+
+    /// <summary>The verdict of `launch --check-only`: nothing was raised, a dead proxy is exit 1.</summary>
+    private static int ReportCheckOnly(bool responding, string proxyUrl)
+    {
+        if (responding)
+        {
+            Console.WriteLine("OK: chain healthy");
+            return 0;
+        }
+
+        Console.Error.WriteLine($"the chain is not responding (proxy {proxyUrl}); raise it with \"{PnrCommand("chain up")}\"");
+        return 1;
+    }
+
+    /// <summary>A command to suggest to the owner, with this run's profile.</summary>
+    private static string PnrCommand(string command) =>
+        _profile.IsDefault ? $"pnr {command}" : $"pnr {AppProfile.Option} {_profile.Name} {command}";
 
     private static async Task<int> RunBrowserAsync(List<string> rest)
     {
@@ -902,8 +918,7 @@ internal static class Program
         var handedOver = await HandOverProxyAsync(runtime);
         if (result.Outcome == CodexLaunchOutcome.CheckOnly)
         {
-            Console.WriteLine(result.ChainRaised ? "OK: chain is up" : "OK: chain healthy");
-            return handedOver ? 0 : 1;
+            return ReportCheckOnly(result.ProxyResponding, runtime.CodexLauncher.ProxyUrl);
         }
 
         Console.WriteLine(result.RestartedExisting
@@ -1764,6 +1779,8 @@ internal static class Program
             pnr launch [--check-only] [--no-splash] [--restart]
                                  start Claude with --proxy-server/--proxy-bypass-list,
                                  bringing the chain up if needed (splash is GUI-only);
+                                 --check-only only reports whether the chain answers (exit
+                                 code 1 when it does not) and raises nothing;
                                  --restart closes a copy already running without our proxy
                                  and starts it again through the proxy
             pnr browser [--check-only] [--private] [--yes] [--url <url>]
@@ -1780,7 +1797,8 @@ internal static class Program
                                  with --proxy-server/--proxy-bypass-list and the proxy env
                                  (package-context launch, codex.* config), bringing the
                                  chain up if needed; --restart closes a copy already running
-                                 without our proxy and starts it again
+                                 without our proxy and starts it again; --check-only only
+                                 reports whether the chain answers and raises nothing
             pnr codex update [--check]
                                  update the app through the Microsoft Store: the Store catalog
                                  is asked first (no chain, no UAC), a running Codex is closed

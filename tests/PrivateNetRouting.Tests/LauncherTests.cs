@@ -137,14 +137,15 @@ public class LauncherTests : IDisposable
     }
 
     [Fact]
-    public async Task CheckOnlyRaisesChainButDoesNotStartClaude()
+    public async Task CheckOnlyReportsADeadProxyWithoutRaisingOrStartingClaude()
     {
         var launcher = Create(healthy: false);
 
         var result = await launcher.LaunchAsync(new LauncherOptions(CheckOnly: true), null, CancellationToken.None);
 
         Assert.Equal(LaunchOutcome.CheckOnly, result.Outcome);
-        Assert.Equal(1, _chain.EnsureCalls);
+        Assert.False(result.ProxyResponding);
+        Assert.Equal(0, _chain.EnsureCalls);
         Assert.Empty(_started);
         Assert.DoesNotContain("WARN", ReadLog()); // policy/processes are not checked in check-only
     }

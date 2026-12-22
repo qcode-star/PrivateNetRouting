@@ -25,11 +25,16 @@ public enum LaunchOutcome
     /// <summary>Claude Desktop is started with the proxy flags.</summary>
     Launched,
 
-    /// <summary>--check-only mode: the chain is alive, Claude was not started.</summary>
+    /// <summary>--check-only mode: the proxy was probed, nothing was raised and Claude was not started.</summary>
     CheckOnly,
 }
 
-public sealed record LaunchResult(LaunchOutcome Outcome, bool ChainRaised, TimeSpan Elapsed, bool RestartedExisting = false);
+public sealed record LaunchResult(
+    LaunchOutcome Outcome,
+    bool ChainRaised,
+    TimeSpan Elapsed,
+    bool RestartedExisting = false,
+    bool ProxyResponding = true);
 
 /// <summary>
 /// Building --proxy-bypass-list: a fixed base list (localhost and private
@@ -113,6 +118,11 @@ public sealed class ClaudeLauncher(
         if (await healthCheck(ct))
         {
             log.Info($"launcher: proxy {AppProxyEndpoint.Address(config)} responds");
+        }
+        else if (options.CheckOnly)
+        {
+            log.Info("launcher: check-only, the proxy is not responding");
+            return new LaunchResult(LaunchOutcome.CheckOnly, ChainRaised: false, watch.Elapsed, ProxyResponding: false);
         }
         else
         {

@@ -13,11 +13,16 @@ public enum CodexLaunchOutcome
     /// <summary>The Codex desktop app is started with the proxy flags and env.</summary>
     Launched,
 
-    /// <summary>--check-only mode: the chain is alive, Codex was not started.</summary>
+    /// <summary>--check-only mode: the proxy was probed, nothing was raised and Codex was not started.</summary>
     CheckOnly,
 }
 
-public sealed record CodexLaunchResult(CodexLaunchOutcome Outcome, bool ChainRaised, TimeSpan Elapsed, bool RestartedExisting = false);
+public sealed record CodexLaunchResult(
+    CodexLaunchOutcome Outcome,
+    bool ChainRaised,
+    TimeSpan Elapsed,
+    bool RestartedExisting = false,
+    bool ProxyResponding = true);
 
 /// <summary>
 /// Codex desktop app (OpenAI, Microsoft Store MSIX) launcher: checks the chain with a live
@@ -73,6 +78,11 @@ public sealed class CodexLauncher(
         if (await healthCheck(ct))
         {
             log.Info($"codex-launcher: proxy {AppProxyEndpoint.Address(config)} responds");
+        }
+        else if (options.CheckOnly)
+        {
+            log.Info("codex-launcher: check-only, the proxy is not responding");
+            return new CodexLaunchResult(CodexLaunchOutcome.CheckOnly, ChainRaised: false, watch.Elapsed, ProxyResponding: false);
         }
         else
         {

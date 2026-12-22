@@ -44,8 +44,9 @@ started and the exit code is 1.
 - A flag the chosen mode would ignore is an error — `UpdateModesRefuseTheFlagsTheyWouldIgnore`.
 - A malformed command is refused before the config is loaded, so a typo never creates the default
   config file.
-- `--check-only` starts no application, but `launch` and `codex launch` still raise a dead chain (UAC in
-  the tailscale mode); `browser --check-only` changes nothing.
+- `--check-only` changes nothing: no application is started and no chain is raised, a dead one is
+  exit 1 — `CheckOnlyReportsADeadProxyWithoutRaisingOrStartingClaude`,
+  `CheckOnlyReportsADeadProxyWithoutRaisingOrStartingCodex`.
 - A cancelled command leaves the chain links it raised up
   ([Orchestration](chain/orchestration.md)).
 - The hidden markers are the same in both hosts ([Host <-> Core](../contracts/host-core.md)).

@@ -151,7 +151,7 @@ public class CodexTests : IDisposable
     }
 
     [Fact]
-    public async Task CheckOnlyRaisesChainButDoesNotStartCodex()
+    public async Task CheckOnlyReportsADeadProxyWithoutRaisingOrStartingCodex()
     {
         var powershell = new FakePowerShell();
         var launcher = CreateLauncher(healthy: false, powershell: powershell);
@@ -159,7 +159,8 @@ public class CodexTests : IDisposable
         var result = await launcher.LaunchAsync(new LauncherOptions(CheckOnly: true), null, CancellationToken.None);
 
         Assert.Equal(CodexLaunchOutcome.CheckOnly, result.Outcome);
-        Assert.Equal(1, _chain.EnsureCalls);
+        Assert.False(result.ProxyResponding);
+        Assert.Equal(0, _chain.EnsureCalls);
         Assert.Equal(0, powershell.Calls);
     }
 
