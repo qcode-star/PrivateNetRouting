@@ -23,9 +23,11 @@ cross, Skipped drawn as Done. The link left of a stage takes the upstream stage'
 `FormattedRuns`: padded done/total/rate/ETA, ~1 s repaint, a 3-minute stall hint), a breathing
 indeterminate bar otherwise.
 
-**Stop/close rules**: "Stop" is enabled only in the Chain/Download phases (Codex: it also
-cancels the Store item); "Close" is disabled during Install and refused there
-(`Update.Install.NoClose`); closing during Chain/Download asks for confirmation. UpdateWindow
+**Stop/close rules**: "Stop" is enabled only before the installation — the Chain, Download and
+(UpdateWindow) package-verification phases (Codex: it also cancels the Store item); "Close" is
+disabled during Install and refused there (`Update.Install.NoClose`); closing during those
+earlier phases asks for confirmation. The verification belongs to the Download step and turns it
+failed on a refused package. UpdateWindow
 adds a pre-install pause when Claude is running (`Install now`/`Defer`; Stop = defer) and the
 no-address path (manual URL panel + one offer to raise the chain).
 

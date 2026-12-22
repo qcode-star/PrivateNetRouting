@@ -251,7 +251,9 @@ public partial class UpdateWindow : Window
             SetStep(2, ChainStepStatus.Done, ByteSize.Format(_totalBytes));
             SetHintDirect("");
 
-            // Package verification: manifest and Publisher
+            // Package verification: manifest and Publisher. Its own phase: the download clock must
+            // stop repainting the line, the pause message below would be lost under it
+            SetPhase(UpdatePhase.Verify);
             var verified = await _runtime.Updater.VerifyWithInstalledAsync(_packageFile, ct);
             var identity = verified.Identity;
             if (ClaudeUpdater.IsInstalledVersion(identity, check.Installed.Version))
@@ -269,7 +271,9 @@ public partial class UpdateWindow : Window
             SetDetailKey("Update.Verify.OkFmt", identity.Version, identity.Publisher);
 
             // Pause before installation — only if Claude is running (it will be closed)
-            if (await Task.Run(() => _runtime.Updater.IsClaudeRunning()))
+            var claudeRunning = await Task.Run(() => _runtime.Updater.IsClaudeRunning());
+            ct.ThrowIfCancellationRequested(); // "Stop" during the verification
+            if (claudeRunning)
             {
                 ShowProgress(false);
                 SetDetailKey("Update.Pause.Message");
@@ -474,7 +478,7 @@ public partial class UpdateWindow : Window
     private void SetPhase(UpdatePhase phase)
     {
         _phase = phase;
-        BtnStop.IsEnabled = phase is UpdatePhase.Chain or UpdatePhase.Download;
+        BtnStop.IsEnabled = phase is UpdatePhase.Chain or UpdatePhase.Download or UpdatePhase.Verify;
         BtnClose.IsEnabled = phase != UpdatePhase.Install;
     }
 
@@ -505,7 +509,9 @@ public partial class UpdateWindow : Window
             UpdatePhase.Install => 3,
             _ => -1,
         };
-        if (index >= 0 && _states[index] is ChainStepStatus.Pending or ChainStepStatus.Active)
+        // a refused package is a failure of the download step even though its bytes all arrived
+        var refused = _phase == UpdatePhase.Verify && _states[2] == ChainStepStatus.Done;
+        if (index >= 0 && (refused || _states[index] is ChainStepStatus.Pending or ChainStepStatus.Active))
         {
             SetStep(index, ChainStepStatus.Failed);
         }
@@ -650,7 +656,7 @@ public partial class UpdateWindow : Window
                 return;
             }
 
-            if (_phase is UpdatePhase.Chain or UpdatePhase.Download)
+            if (_phase is UpdatePhase.Chain or UpdatePhase.Download or UpdatePhase.Verify)
             {
                 var answer = MessageBox.Show(
                     this,
@@ -658,7 +664,8 @@ public partial class UpdateWindow : Window
                     Loc.S("Update.Title"),
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Question);
-                if (answer == MessageBoxResult.No)
+                // the question pumps the dispatcher: the run may have reached the installation meanwhile
+                if (answer == MessageBoxResult.No || _phase == UpdatePhase.Install)
                 {
                     e.Cancel = true;
                     return;
