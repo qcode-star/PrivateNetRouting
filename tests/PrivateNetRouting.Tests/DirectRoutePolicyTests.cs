@@ -35,34 +35,34 @@ public class DirectRoutePolicyTests
     public void ABanNameInsideABypassZoneStaysOnTheChain()
     {
         // a zone wide enough to cover a ban name: the ban wins, the rest of the zone goes direct
-        Assert.True(DirectRoutePolicy.GoesDirect("anything.example", ["example"], []));
-        Assert.True(DirectRoutePolicy.GoesDirect("other.example", ["example"], Bans));
-        Assert.False(DirectRoutePolicy.GoesDirect("blocked.example", ["example"], Bans));
-        Assert.False(DirectRoutePolicy.GoesDirect("api.blocked.example", ["example"], Bans));
+        Assert.True(GoesDirect("anything.example", ["example"], []));
+        Assert.True(GoesDirect("other.example", ["example"], Bans));
+        Assert.False(GoesDirect("blocked.example", ["example"], Bans));
+        Assert.False(GoesDirect("api.blocked.example", ["example"], Bans));
 
         // a banned host outside every NRPT tree (the hosts list carries such entries too) is no
         // exception: the ban list passed by the runtime is hosts and trees together
-        Assert.False(DirectRoutePolicy.GoesDirect("chatgpt.livekit.cloud", ["cloud"], Bans));
-        Assert.False(DirectRoutePolicy.GoesDirect("a.chatgpt.livekit.cloud", ["cloud"], Bans));
+        Assert.False(GoesDirect("chatgpt.livekit.cloud", ["cloud"], Bans));
+        Assert.False(GoesDirect("a.chatgpt.livekit.cloud", ["cloud"], Bans));
     }
 
     [Fact]
     public void WithoutZonesThereIsNoDirectRoute()
     {
-        Assert.False(DirectRoutePolicy.GoesDirect("corp.example", [], []));
-        Assert.False(DirectRoutePolicy.GoesDirect("corp.example", ["", "  ", "."], [])); // blank entries are nothing
-        Assert.False(DirectRoutePolicy.GoesDirect("corp.example", ["*", "*.", ". ."], []));
+        Assert.False(GoesDirect("corp.example", [], []));
+        Assert.False(GoesDirect("corp.example", ["", "  ", "."], [])); // blank entries are nothing
+        Assert.False(GoesDirect("corp.example", ["*", "*.", ". ."], []));
     }
 
     [Fact]
     public void ZonesAreSpelledAsTheBypassListsSpellThem()
     {
         // leading dot (NO_PROXY), wildcard (Chromium) and spaces name the same zone
-        Assert.True(DirectRoutePolicy.GoesDirect("wiki.corp.example", [".corp.example"], []));
-        Assert.True(DirectRoutePolicy.GoesDirect("wiki.corp.example", ["*.corp.example"], []));
-        Assert.True(DirectRoutePolicy.GoesDirect("corp.example", [" corp.example "], []));
-        Assert.True(DirectRoutePolicy.GoesDirect("corp.example", ["corp.example."], []));
-        Assert.Equal(1, DirectRoutePolicy.ZoneCount(["", "*.corp.example", "."]));
+        Assert.True(GoesDirect("wiki.corp.example", [".corp.example"], []));
+        Assert.True(GoesDirect("wiki.corp.example", ["*.corp.example"], []));
+        Assert.True(GoesDirect("corp.example", [" corp.example "], []));
+        Assert.True(GoesDirect("corp.example", ["corp.example."], []));
+        Assert.Single(BypassZone.NormalizeAll(["", "*.corp.example", "."]));
     }
 
     [Theory]
@@ -81,7 +81,7 @@ public class DirectRoutePolicyTests
     public void ZoneEntriesThatCouldBreakAConsumerAreDropped(string zone)
     {
         Assert.Null(BypassZone.Normalize(zone));
-        Assert.False(DirectRoutePolicy.GoesDirect("wiki.corp.example", [zone], []));
+        Assert.False(GoesDirect("wiki.corp.example", [zone], []));
     }
 
     [Fact]
@@ -105,5 +105,8 @@ public class DirectRoutePolicyTests
         Assert.True(route.GoesDirect("wiki.corp.example"));
     }
 
-    private static bool GoesDirect(string host) => DirectRoutePolicy.GoesDirect(host, Zones, Bans);
+    private static bool GoesDirect(string host) => GoesDirect(host, Zones, Bans);
+
+    private static bool GoesDirect(string host, IEnumerable<string> zones, IEnumerable<string> bans) =>
+        DirectRoutePolicy.GoesDirectNormalized(host, BypassZone.NormalizeAll(zones), BypassZone.NormalizeAll(bans));
 }

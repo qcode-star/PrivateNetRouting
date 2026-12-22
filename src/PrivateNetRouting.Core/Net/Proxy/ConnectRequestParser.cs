@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace PrivateNetRouting.Core.Net.Proxy;
 
 /// <summary>
@@ -26,6 +28,8 @@ public static class ConnectRequestParser
 
     /// <summary>The header our own health probes put on their CONNECT (see <see cref="ProxyHealthCheck"/>).</summary>
     public const string ProbeHeaderName = "X-Pnr-Probe";
+
+    private static readonly byte[] ProbeHeader = Encoding.ASCII.GetBytes(ProbeHeaderName);
 
     public static bool TryParse(ReadOnlySpan<byte> header, out ConnectRequest? request, out string? error)
     {
@@ -177,7 +181,6 @@ public static class ConnectRequestParser
     /// <summary>Whether the header block (the part after the request line) holds the probe marker header.</summary>
     private static bool HasProbeHeader(ReadOnlySpan<byte> headers)
     {
-        ReadOnlySpan<byte> probe = "X-Pnr-Probe"u8;
         var start = 0;
         while (start < headers.Length)
         {
@@ -202,7 +205,7 @@ public static class ConnectRequestParser
                     name = name[..^1];
                 }
 
-                if (EqualsIgnoreCaseAscii(name, probe))
+                if (Ascii.EqualsIgnoreCase(name, ProbeHeader))
                 {
                     return true;
                 }
@@ -219,40 +222,6 @@ public static class ConnectRequestParser
         return false;
     }
 
-    private static bool EqualsIgnoreCaseAscii(ReadOnlySpan<byte> left, ReadOnlySpan<byte> right)
-    {
-        if (left.Length != right.Length)
-        {
-            return false;
-        }
-
-        for (var i = 0; i < left.Length; i++)
-        {
-            var a = left[i];
-            var b = right[i];
-            if (a == b)
-            {
-                continue;
-            }
-
-            if (a is >= (byte)'A' and <= (byte)'Z')
-            {
-                a = (byte)(a + 32);
-            }
-
-            if (b is >= (byte)'A' and <= (byte)'Z')
-            {
-                b = (byte)(b + 32);
-            }
-
-            if (a != b)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
 
     /// <summary>
     /// For error text: cut at a path or query (a URL can carry tokens), replace control
