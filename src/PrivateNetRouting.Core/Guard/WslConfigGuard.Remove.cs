@@ -26,6 +26,12 @@ public sealed partial class WslConfigGuard
     private const string StartupScriptMarker = "Managed by PrivateNetRouting (wsl.startupScriptPath)";
     private const string EnvSnippetMarker = "Managed by PrivateNetRouting (wsl.proxyEnvPath)";
 
+    /// <summary>
+    /// The header as released builds wrote it (the "guard.wsl." key names): their files stay
+    /// ours until a sync rewrites them.
+    /// </summary>
+    private static string ReleasedMarker(string marker) => marker.Replace("(wsl.", "(guard.wsl.", StringComparison.Ordinal);
+
     /// <summary>The files the removal needs beyond the state read of the sync.</summary>
     private sealed record WslRemoveRead(
         bool ScriptOurs,
@@ -319,7 +325,7 @@ public sealed partial class WslConfigGuard
         var envPath = config.Wsl.ProxyEnvPath;
         string Ours(string name, string path, string marker) => string.IsNullOrWhiteSpace(path)
             ? $"echo {name}=no"
-            : $"if grep -qF {BashQuote(marker)} {BashQuote(path)} 2>/dev/null; then echo {name}=yes; else echo {name}=no; fi";
+            : $"if grep -qF -e {BashQuote(marker)} -e {BashQuote(ReleasedMarker(marker))} {BashQuote(path)} 2>/dev/null; then echo {name}=yes; else echo {name}=no; fi";
         string Body(string name, string path) =>
             $"if [ -f {path} ]; then echo {name}=base64; base64 < {path} | tr -d '\\n'; echo; echo {name}=END; fi";
 

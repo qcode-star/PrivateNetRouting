@@ -124,6 +124,28 @@ public sealed partial class GuardTests
         Assert.Contains(B64("FOO=1\n"), user.Script);
     }
 
+    /// <summary>Released builds head the generated files with the "guard.wsl." key names.</summary>
+    [Theory]
+    [InlineData("Managed by PrivateNetRouting (guard.wsl.startupScriptPath)")]
+    [InlineData("Managed by PrivateNetRouting (guard.wsl.proxyEnvPath)")]
+    public async Task WslOffRecognisesFilesWrittenByReleasedBuilds(string header)
+    {
+        var config = WslConfig("on", ("d1", "u1"));
+        var runner = new FakeWslRunner
+        {
+            Installed = ["d1"],
+            Running = ["d1"],
+            ProbeOutput = _ => WslOffProbe(config, otherScripts: 0),
+            WriteOutput = "PNR=ok\n",
+        };
+        var guard = new WslConfigGuard(config, runner, gatewayProvider: () => IPAddress.Parse("192.168.0.1"));
+
+        await guard.RemoveAsync(CancellationToken.None);
+
+        var probe = Assert.Single(runner.Probes, s => s.Script.Contains("OTHERSCRIPTS="));
+        Assert.Contains($"-e '{header}'", probe.Script);
+    }
+
     [Fact]
     public async Task WslOffKeepsTheBootRunnerWhileTheOwnersScriptsNeedIt()
     {
