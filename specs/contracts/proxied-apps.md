@@ -9,7 +9,7 @@ own configuration; every other byte of those files belongs to the app and must s
 
 | Maintained shape | File | Maintained by | Consumed by |
 |---|---|---|---|
-| Claude Code proxy env + privacy + attribution | `~/.claude/settings.json` | `ClaudeSettingsGuard` (sync), WSL startup script (the two proxy keys) | the Claude Code engine |
+| Claude Code proxy env + privacy + attribution | `~/.claude/settings.json` | `ClaudeSettingsGuard` (sync), WSL startup script (all proxy env keys) | the Claude Code engine |
 | Managed egress policy | HKLM `SOFTWARE\Policies\Claude` (`egressProxyUrl`, `disableWslSessions`, `disableAutoUpdates`) | `EgressPolicyStore` (elevated) | Claude Desktop |
 | Managed Codex requirements | `%ProgramData%\OpenAI\Codex\requirements.toml` (`[features] in_app_updates = false`, `[features] daemon_updates = false`, `[feedback] enabled = false`, top-level `check_for_update_on_startup = false`) | `FileCodexRequirementsStore` (elevated, via `ICodexRequirementsStore`) | Codex desktop and CLI |
 | Codex proxy-mode flags + privacy switches + managed network proxy | `~/.codex/config.toml` (`[features] respect_system_proxy = false`, `system_proxy_fallback = false`, `[analytics] enabled = false`, `[feedback] enabled = false`, top-level `check_for_update_on_startup = false`, `[features.network_proxy]` + `.domains`) | `CodexSettingsGuard` | the Codex CLI core |
@@ -60,21 +60,24 @@ If you change X, you MUST also update Y:
   payload where it mirrors the shape, and the tests (`GuardTests`).
 - Change the Codex proxy-mode flags or the network-proxy block -> `CodexSettingsGuard.FindValue`/
   `FindFallbackValue`/`Apply`/`ConfigUpToDate`/`NetworkProxyUpToDate`/`ApplyNetworkProxy`, the WSL copy
-  (`WslConfigGuard`: the read probe, the status comparison and the sync pass), the status wording
-  (`GuardService.BuildItems`, the `Main.Guard.Settings.Codex.*` strings), `docs/codex-proxy.md`
-  (the flag and sandbox paragraphs) and `GuardTests`.
+  (`WslConfigGuard`: the read probe, the `Evaluate` status comparison and the sync pass), the
+  status wording (`CodexSettingsGuard.DescribeStatus`, `GuardService.BuildItems`, the
+  `Main.Guard.Settings.Codex.*` strings), `docs/codex-proxy.md` (the flag and sandbox paragraphs)
+  and `GuardTests`.
 - Change the Codex privacy switches -> `CodexSettingsGuard.PrivacyUpToDate`/`ApplyPrivacy`/
-  `ConfigUpToDate`, the WSL copy (the shared `ConfigUpToDate` and `ApplyPrivacy` call), the status
-  wording (`GuardService.BuildItems`, the GUI strings), `docs/codex-proxy.md` and `GuardTests`.
+  `ConfigUpToDate`, the WSL copy (the shared `ConfigUpToDate` and `ApplyPrivacy` call, the
+  `Evaluate` status comparison), the status wording (`CodexSettingsGuard.DescribeStatus`, the GUI
+  strings), `docs/codex-proxy.md` and `GuardTests`.
 - Change the bypass/NO_PROXY construction -> every consumer spelling (Claude flags, Codex env,
   system proxy bypass, browser prefs/command line), `ClaudeEnvValues`, and `LauncherTests`/
   `BrowserProfileTests`/`GuardTests`.
 - Change the policy value names or shape -> `EgressPolicyStore`, the status wording
-  (`GuardService.BuildItems`, `DiagnosticsService`, the `Main.Guard.Policy.*` strings) and
-  `GuardTests`. The launcher's policy warning reads the URL alone and follows only a change of
-  that value.
+  (`GuardService.PolicyDetailText`/`BuildItems`, `DiagnosticsService`, the
+  `Main.Guard.Policy.*` strings) and `GuardTests`. The launcher's policy warning reads the URL
+  alone and follows only a change of that value.
 - Change the Codex requirements shape -> `CodexSettingsGuard.ReadRequirements`/`ApplyRequirements`/
-  `RemoveRequirements`, `FileCodexRequirementsStore`, the status wording (`GuardService`), the
-  elevated policy detail, `docs/codex-proxy.md` and `GuardTests`.
+  `RemoveRequirements`, `FileCodexRequirementsStore`, the status wording
+  (`CodexRequirementsValues.Describe`, `GuardService.PolicyDetailText`), the elevated policy
+  detail, `docs/codex-proxy.md` and `GuardTests`.
 - Change the launch flag spellings -> `ClaudeLauncher`/`CodexLauncher`, the running-copy parser
   (`ParseProxyUrl`), and the docs (`docs/claude-proxy.md`, `docs/codex-proxy.md`).

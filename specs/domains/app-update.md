@@ -60,7 +60,8 @@ is "no update".
 ## Extension Points
 
 - A different release source: implement `IAppReleaseFeed` and wire it in
-  `ProxyRuntime.FromConfig` — the comparison and the offer stay as they are.
+  `RuntimeBuilder.BuildHostServices` (the `ProxyRuntime` composition in
+  `src/PrivateNetRouting.Core/ProxyRuntime.cs`) — the comparison and the offer stay as they are.
 
 ## Related Specs
 

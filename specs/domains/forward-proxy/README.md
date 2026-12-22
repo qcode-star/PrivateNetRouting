@@ -77,9 +77,10 @@ outside every ban name — the hosts list and the NRPT trees) does not take the 
 all - the system resolver answers, the target policy checks the answer, the dial leaves this
 machine on its own network path. `DirectRoutePolicy.GoesDirect` is the whole decision (pure);
 the resolver and the dialer are behind `ISystemResolver`/`IDirectDialer` (`SystemDnsResolver`,
-`TcpDirectDialer` in production). `ProxyRuntime.FromConfig` composes the route with providers
-over the live config, so a reload reaches the next CONNECT; with no zone configured the
-decision is false for every host. The skipped shapes have no proxy and no route.
+`TcpDirectDialer` in production). `RuntimeBuilder.BuildProxy` in the `ProxyRuntime` composition
+(`src/PrivateNetRouting.Core/ProxyRuntime.cs`) builds the route with providers over the live
+config, so a reload reaches the next CONNECT; with no zone configured the decision is false for
+every host. The skipped shapes have no proxy and no route.
 
 ## Invariants
 
@@ -123,7 +124,8 @@ route), which every other consumer of the bypass list reads as well.
 ## Extension Points
 
 - A new upstream transport: implement the dial as a method beside `Socks5Client` usage in
-  `ForwardProxyService` and select it from the mode flag in `ProxyRuntime.FromConfig`.
+  `ForwardProxyService` and select it from the mode flag in the `ProxyRuntime` composition
+  (`RuntimeBuilder.BuildSocksClient`/`BuildDoh`/`BuildProxy`).
 - A new refusal rule: add it to `ConnectTargetPolicy` (pure static predicates — testable) and
   cover it in `ConnectTargetPolicyTests`.
 - A new client of the proxy: take the address from `AppProxyEndpoint` (never hardcode

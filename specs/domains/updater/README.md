@@ -81,7 +81,8 @@ close entirely (Claude: no `-ForceApplicationShutdown`, an in-use install fails 
 ## Extension Points
 
 - A new package source: implement `IAppxPackageSource` (installed packages + install) or
-  `IUpdateUrlFinder` (URL discovery) and wire it in `ProxyRuntime.FromConfig`.
+  `IUpdateUrlFinder` (URL discovery) and wire it in `RuntimeBuilder.BuildUpdaters` (the
+  `ProxyRuntime` composition in `src/PrivateNetRouting.Core/ProxyRuntime.cs`).
 - A new app updater: follow the skeleton — check without side effects, one chain phase, a
   resumable or store-backed transfer, identity verification, `NoChange` honesty.
 

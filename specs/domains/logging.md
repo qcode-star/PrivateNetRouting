@@ -98,8 +98,9 @@ pinned helper directory, `app-crash.log`, `forward-proxy.err.log`, `watchdog.err
 
 ## Extension Points
 
-- A new subsystem log: add one `FileLog` in `ProxyRuntime.FromConfig` (the composition owns
-  every log) and keep the one-file-per-name rule.
+- A new subsystem log: add one `FileLog` through the `ProxyRuntime` composition's `NewLog` helper
+  (`RuntimeBuilder` in `src/PrivateNetRouting.Core/ProxyRuntime.cs`; the composition owns every
+  log) and keep the one-file-per-name rule.
 
 ## Related Specs
 
