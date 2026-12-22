@@ -303,13 +303,10 @@ public sealed class DiagnosticsService(
             : new DiagLine("WSL bind", value, DiagMark.Good);
     }
 
-    /// <summary>External-upstream egress (socks5/http): the configured upstream (the socks5 one with
-    /// its user, never the password) and whether it answers.</summary>
+    /// <summary>External-upstream egress (socks5/http): the configured upstream and whether it answers.</summary>
     private DiagSection EgressSection(ChainState state)
     {
-        var display = config.Chain.EffectiveMode == ChainMode.Http
-            ? config.Chain.Http.Upstream
-            : WithUser(config.Chain.Socks5.Upstream, config.Chain.Socks5.User);
+        var display = AppProxyEndpoint.UpstreamDisplay(config);
         var line = state.UpstreamReachable switch
         {
             true => new DiagLine($"egress ({display})", "reachable", DiagMark.Good),
@@ -318,9 +315,6 @@ public sealed class DiagnosticsService(
         };
         return new DiagSection("chain", [line]);
     }
-
-    private static string WithUser(string upstream, string user) =>
-        string.IsNullOrEmpty(user) ? upstream : $"{user}@{upstream}";
 
     private DiagSection ChainSection(
         ChainState state,

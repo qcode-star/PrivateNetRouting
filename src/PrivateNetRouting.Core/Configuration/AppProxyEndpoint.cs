@@ -20,6 +20,15 @@ namespace PrivateNetRouting.Core.Configuration;
 /// </summary>
 public static class AppProxyEndpoint
 {
+    /// <summary>
+    /// The external upstream of the socks5 and http modes as status output shows it: the socks5
+    /// one with its user, never the password.
+    /// </summary>
+    public static string UpstreamDisplay(AppConfig config) =>
+        config.Chain.EffectiveMode == ChainMode.Http ? config.Chain.Http.Upstream
+        : string.IsNullOrEmpty(config.Chain.Socks5.User) ? config.Chain.Socks5.Upstream
+        : $"{config.Chain.Socks5.User}@{config.Chain.Socks5.Upstream}";
+
     /// <summary>The local proxy does not run in this shape (the http mode, or socks5 + forwardProxy.enabled=false).</summary>
     public static bool IsSkipped(AppConfig config) =>
         config.Chain.EffectiveMode == ChainMode.Http

@@ -232,11 +232,7 @@ internal static partial class Program
                 var skipProxy = AppProxyEndpoint.IsSkipped(config);
                 if (config.Chain.EffectiveMode != ChainMode.Tailscale)
                 {
-                    var external = config.Chain.EffectiveMode == ChainMode.Http
-                        ? config.Chain.Http.Upstream
-                        : string.IsNullOrEmpty(config.Chain.Socks5.User)
-                            ? config.Chain.Socks5.Upstream
-                            : $"{config.Chain.Socks5.User}@{config.Chain.Socks5.Upstream}";
+                    var external = AppProxyEndpoint.UpstreamDisplay(config);
                     Console.WriteLine($"upstream:  {external}, {(state.UpstreamReachable is true ? "reachable" : state.UpstreamReachable is false ? "no route" : "not checked")}");
                 }
                 else

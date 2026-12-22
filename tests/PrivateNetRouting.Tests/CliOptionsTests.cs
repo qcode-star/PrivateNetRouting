@@ -1,4 +1,5 @@
 using PrivateNetRouting.Core.Cli;
+using PrivateNetRouting.Core.Configuration;
 
 namespace PrivateNetRouting.Tests;
 
@@ -64,6 +65,20 @@ public sealed class CliOptionsTests
         Assert.True(parsed.Options.KeepRunning);
         Assert.False(CliOptions.TryParseUpdate(["--check", "--force"], out _, out var error));
         Assert.NotEmpty(error);
+    }
+
+    [Fact]
+    public void TheUpstreamIsShownWithItsUserAndNeverItsPassword()
+    {
+        var config = new AppConfig { Chain = { Mode = "socks5", Socks5 = { Upstream = "192.0.2.5:1080", User = "u", Password = "s3cret" } } };
+        Assert.Equal("u@192.0.2.5:1080", AppProxyEndpoint.UpstreamDisplay(config));
+
+        config.Chain.Socks5.User = "";
+        Assert.Equal("192.0.2.5:1080", AppProxyEndpoint.UpstreamDisplay(config));
+
+        config.Chain.Mode = "http";
+        config.Chain.Http.Upstream = "192.0.2.6:8080";
+        Assert.Equal("192.0.2.6:8080", AppProxyEndpoint.UpstreamDisplay(config));
     }
 
     [Fact]
