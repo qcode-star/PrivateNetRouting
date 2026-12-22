@@ -239,7 +239,7 @@ public sealed class ClaudeUpdater(
 
         activityMarker.Touch();
         var free = _freeSpace(config.Claude.Update.CacheDir);
-        var needed = DownloadSpaceNeeded(file, total) + InstallHeadroomBytes;
+        var needed = DownloadSpaceNeeded(file, url, total) + InstallHeadroomBytes;
         if (free >= 0 && free < needed)
         {
             throw new IOException($"not enough disk space: need {ByteSize.Format(needed)}, available {ByteSize.Format(free)}");
@@ -257,12 +257,12 @@ public sealed class ClaudeUpdater(
     /// The disk the download still takes: the parts not downloaded yet, plus a second copy of the
     /// package — the assembly writes the target while every part is still on disk. Parts already
     /// there are on the disk (not in the free space): a resume needs only the rest of them, and
-    /// parts of another cut that the downloader discards free as much as they held. A complete
-    /// target is reused as is and takes nothing more.
+    /// parts of another cut that the downloader discards free as much as they held. A target the
+    /// downloader reuses as is takes nothing more.
     /// </summary>
-    internal static long DownloadSpaceNeeded(string file, long total)
+    internal static long DownloadSpaceNeeded(string file, string url, long total)
     {
-        if (File.Exists(file) && new FileInfo(file).Length == total)
+        if (FragmentDownloader.IsReusable(file, url, total))
         {
             return 0;
         }

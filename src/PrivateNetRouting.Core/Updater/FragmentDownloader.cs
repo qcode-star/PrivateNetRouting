@@ -106,9 +106,7 @@ public sealed class FragmentDownloader(HttpClient http, ClaudeUpdateConfig confi
             throw new IOException("the server did not report the package size (Content-Length)");
         }
 
-        var manifestPath = CompleteManifestPath(targetFile);
-        if (File.Exists(targetFile) && new FileInfo(targetFile).Length == expectedLength
-            && CompleteManifestMatches(manifestPath, url, expectedLength))
+        if (IsReusable(targetFile, url, expectedLength))
         {
             log.Info("updater: the package is already downloaded in full");
             DeletePartsQuietly(targetFile + ".parts");
@@ -210,6 +208,11 @@ public sealed class FragmentDownloader(HttpClient http, ClaudeUpdateConfig confi
         WriteCompleteManifest(CompleteManifestPath(targetFile), url, expectedLength);
         DeletePartsQuietly(partsDir);
     }
+
+    /// <summary>Whether the target is this URL's fully assembled package, taken without a download.</summary>
+    internal static bool IsReusable(string targetFile, string url, long length) =>
+        File.Exists(targetFile) && new FileInfo(targetFile).Length == length
+        && CompleteManifestMatches(CompleteManifestPath(targetFile), url, length);
 
     /// <summary>The sidecar manifest of a fully assembled package: what URL and size it belongs to.</summary>
     internal static string CompleteManifestPath(string targetFile) => targetFile + ".meta";

@@ -153,15 +153,25 @@ public partial class UpdaterTests
     [Fact]
     public void TheDiskSpaceOfAResumeCountsOnlyTheRestOfTheParts()
     {
+        const string url = "https://packages.example/space.msix";
         var file = Path.Combine(_root, "space.msix");
-        Assert.Equal(2_000, ClaudeUpdater.DownloadSpaceNeeded(file, 1_000));
+        Assert.Equal(2_000, ClaudeUpdater.DownloadSpaceNeeded(file, url, 1_000));
 
         Directory.CreateDirectory(file + ".parts");
         File.WriteAllBytes(Path.Combine(file + ".parts", "part0000"), new byte[400]);
-        Assert.Equal(1_600, ClaudeUpdater.DownloadSpaceNeeded(file, 1_000));
+        Assert.Equal(1_600, ClaudeUpdater.DownloadSpaceNeeded(file, url, 1_000));
 
-        File.WriteAllBytes(file, new byte[1_000]); // complete: reused as is
-        Assert.Equal(0, ClaudeUpdater.DownloadSpaceNeeded(file, 1_000));
+        // the size alone proves nothing: the downloader assembles such a file anew
+        File.WriteAllBytes(file, new byte[1_000]);
+        Assert.Equal(1_600, ClaudeUpdater.DownloadSpaceNeeded(file, url, 1_000));
+        File.WriteAllText(
+            FragmentDownloader.CompleteManifestPath(file),
+            FragmentDownloader.CompleteManifest("https://packages.example/other.msix", 1_000));
+        Assert.Equal(1_600, ClaudeUpdater.DownloadSpaceNeeded(file, url, 1_000));
+
+        File.WriteAllText(
+            FragmentDownloader.CompleteManifestPath(file), FragmentDownloader.CompleteManifest(url, 1_000));
+        Assert.Equal(0, ClaudeUpdater.DownloadSpaceNeeded(file, url, 1_000)); // reused as is
     }
 
     /// <summary>
