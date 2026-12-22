@@ -865,10 +865,21 @@ public sealed class CodexWslUpdater(
         _ => null,
     };
 
-    /// <summary>The sha256 of the named asset from a release.json (the tag must name the version).</summary>
+    /// <summary>The sha256 of the named asset from a release.json (the tag must name the version);
+    /// null — the text is not that manifest, not even JSON included.</summary>
     internal static string? FindPackageDigest(string json, string version, string assetName)
     {
-        using var document = JsonDocument.Parse(json);
+        JsonDocument parsed;
+        try
+        {
+            parsed = JsonDocument.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        using var document = parsed;
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object
             || !root.TryGetProperty("tag_name", out var tag)

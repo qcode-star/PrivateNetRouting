@@ -83,6 +83,8 @@ public class CodexWslTests : IDisposable
             """{"tag_name":"rust-v0.177.1","assets":[{"name":"codex-package-x86_64-unknown-linux-musl.tar.gz","digest":123}]}""",
             "0.177.1",
             file));
+        // a stub page instead of the manifest is not JSON at all
+        Assert.Null(CodexWslUpdater.FindPackageDigest("<html>sign in</html>", "0.177.1", file));
     }
 
     [Fact]
