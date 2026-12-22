@@ -48,7 +48,7 @@ public static class BypassZone
         foreach (var c in value)
         {
             if (char.IsWhiteSpace(c) || char.IsControl(c)
-                || c is '"' or '\\' or '/' or '?' or '#' or ';' or ',' or '$' or '`' or '|' or '&'
+                || c is '*' or '\'' or '"' or '\\' or '/' or '?' or '#' or ';' or ',' or '$' or '`' or '|' or '&'
                     or '<' or '>' or '(' or ')' or '{' or '}' or '[' or ']' or '=' or '@' or ':' or '%')
             {
                 return false;

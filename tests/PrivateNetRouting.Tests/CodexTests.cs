@@ -95,13 +95,13 @@ public class CodexTests : IDisposable
     public void LaunchScriptEscapesSingleQuotes()
     {
         var config = DefaultConfig();
-        config.BypassDomains = ["o'brien.example"];
+        config.Codex.AppExecutable = "o'brien.exe";
 
         var script = new CodexLauncher(
             config, _chain, _ => Task.FromResult(true), _processes, _log, new FakePowerShell())
             .BuildLaunchScript();
 
-        Assert.Contains("o''brien.example", script);
+        Assert.Contains("o''brien.exe", script);
     }
 
     [Fact]

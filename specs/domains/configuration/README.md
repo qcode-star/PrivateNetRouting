@@ -11,7 +11,7 @@ UI language resolution and the named profiles (`--profile <name>`, see
 ## Key Files
 
 - `src/PrivateNetRouting.Core/Configuration/AppConfig.cs` - the model: `AppConfig` + section classes + coded defaults
-- `src/PrivateNetRouting.Core/Configuration/BypassZone.cs` - the shared bypass-zone normalizer (bare, leading dot, `*.zone`)
+- `src/PrivateNetRouting.Core/Configuration/BypassZone.cs` - the shared bypass-zone normalizer (bare, leading dot, `*.zone`; an entry that is not a domain — a `*` anywhere else, a quote — is dropped by every consumer)
 - `src/PrivateNetRouting.Core/Configuration/AppConfigValidator.cs` — one validation pass with per-key messages
 - `src/PrivateNetRouting.Core/Configuration/AppProfile.cs` — the `--profile` option, name validation, config path and `ProfileContext`
 - `src/PrivateNetRouting.Core/Configuration/AppProxyEndpoint.cs` — `IsSkipped`/`Address`/`Url`/`EndPoint`/`Port`

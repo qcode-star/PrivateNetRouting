@@ -73,6 +73,11 @@ public class DirectRoutePolicyTests
     [InlineData("corp..example")]
     [InlineData("corp|example")]
     [InlineData("corp.example;other")]
+    [InlineData("*")] // would switch the proxy off for everything
+    [InlineData("*.*")]
+    [InlineData("*corp.example")]
+    [InlineData("corp.*")]
+    [InlineData("corp.example'")]
     public void ZoneEntriesThatCouldBreakAConsumerAreDropped(string zone)
     {
         Assert.Null(BypassZone.Normalize(zone));
