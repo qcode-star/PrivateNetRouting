@@ -385,7 +385,7 @@ public sealed class ProxyRuntime : IAsyncDisposable
                 config.Chain,
                 proxyControl,
                 new SidecarDaemon(config.Chain.Tailscale, _ports, _processes, chainLog, elevated,
-                    new TailscaleVersionProbe(config.Chain.Tailscale.TailscaledPath)),
+                    new TailscaleVersionProbe(config.Chain.Tailscale.TailscaledPath, log: chainLog)),
                 new SidecarKeeper(config.Chain.Tailscale, _processes, chainLog),
                 new SidecarCli(config.Chain.Tailscale),
                 chainLog,

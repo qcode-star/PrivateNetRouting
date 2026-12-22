@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using PrivateNetRouting.Core.Logging;
 
 namespace PrivateNetRouting.Core.Chain;
 
@@ -14,24 +15,84 @@ public interface ITailscaleVersionProbe
 /// a fraction of a second). Used by the auto elevation mode: tailscale 1.104.1+ listens
 /// on its socket pipe without administrator rights, older builds do not.
 /// </summary>
-public sealed partial class TailscaleVersionProbe(string tailscaledPath) : ITailscaleVersionProbe
+public sealed partial class TailscaleVersionProbe : ITailscaleVersionProbe
 {
+    /// <summary>How long a failed probe is remembered before the binary is tried again.</summary>
+    internal static readonly TimeSpan FailureRetryInterval = TimeSpan.FromSeconds(30);
+
+    private readonly string _tailscaledPath;
+    private readonly TimeProvider _time;
+    private readonly FileLog? _log;
+    private readonly Func<Version?> _probe;
     private readonly object _gate = new();
-    private bool _probed;
-    private Version? _version;
+    private Version? _cachedVersion;
+    private string? _cachedPath;
+    private DateTime _cachedStamp;
+    private string? _failedPath;
+    private DateTime _failedStamp;
+    private DateTimeOffset _failedUntil;
+
+    public TailscaleVersionProbe(string tailscaledPath, TimeProvider? time = null, FileLog? log = null)
+        : this(tailscaledPath, time, log, probe: null)
+    {
+    }
+
+    internal TailscaleVersionProbe(string tailscaledPath, TimeProvider? time, FileLog? log, Func<Version?>? probe)
+    {
+        _tailscaledPath = tailscaledPath;
+        _time = time ?? TimeProvider.System;
+        _log = log;
+        _probe = probe ?? Probe;
+    }
 
     public Version? GetVersion()
     {
         lock (_gate)
         {
-            if (_probed)
+            var stamp = LastWriteUtc(_tailscaledPath);
+            if (_cachedVersion is not null
+                && string.Equals(_cachedPath, _tailscaledPath, StringComparison.OrdinalIgnoreCase)
+                && _cachedStamp == stamp)
             {
-                return _version;
+                return _cachedVersion;
             }
 
-            _version = Probe();
-            _probed = true;
-            return _version;
+            if (_cachedVersion is null
+                && string.Equals(_failedPath, _tailscaledPath, StringComparison.OrdinalIgnoreCase)
+                && _failedStamp == stamp
+                && _time.GetUtcNow() < _failedUntil)
+            {
+                return null;
+            }
+
+            var version = _probe();
+            if (version is not null)
+            {
+                _cachedVersion = version;
+                _cachedPath = _tailscaledPath;
+                _cachedStamp = stamp;
+                _failedPath = null;
+                return version;
+            }
+
+            _cachedVersion = null;
+            _failedPath = _tailscaledPath;
+            _failedStamp = stamp;
+            _failedUntil = _time.GetUtcNow() + FailureRetryInterval;
+            _log?.Warn($"tailscaled version probe failed for '{_tailscaledPath}'; retrying in {(int)FailureRetryInterval.TotalSeconds}s");
+            return null;
+        }
+    }
+
+    private static DateTime LastWriteUtc(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return DateTime.MinValue;
         }
     }
 
@@ -39,12 +100,12 @@ public sealed partial class TailscaleVersionProbe(string tailscaledPath) : ITail
     {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo(tailscaledPath, "--version")
+            using var process = Process.Start(new ProcessStartInfo(_tailscaledPath, "--version")
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
-            }) ?? throw new IOException($"failed to start {tailscaledPath}");
+            }) ?? throw new IOException($"failed to start {_tailscaledPath}");
             try
             {
                 // the first line is read under the same limit as the exit: a hung binary must not block the caller

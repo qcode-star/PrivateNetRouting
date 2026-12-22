@@ -86,6 +86,83 @@ public class DaemonElevationDecisionTests
 }
 
 /// <summary>
+/// The version probe's cache: a success sticks while the binary is unchanged, a failure is
+/// retried after a short window with a single warning instead of sticking forever.
+/// </summary>
+public class TailscaleVersionProbeTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), $"pnr-version-probe-{Guid.NewGuid():N}");
+
+    public TailscaleVersionProbeTests()
+    {
+        Directory.CreateDirectory(_dir);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_dir, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    [Fact]
+    public void AFailedProbeIsRetriedAfterTheFailureWindowAndWarnsOnce()
+    {
+        var time = new ManualTimeProvider();
+        var logPath = Path.Combine(_dir, "probe.log");
+        var calls = 0;
+        var answers = new Queue<Version?>(new Version?[] { null, new Version(1, 104, 1) });
+        using var log = new FileLog(logPath);
+        var probe = new TailscaleVersionProbe(Path.Combine(_dir, "missing.exe"), time, log, () =>
+        {
+            calls++;
+            return answers.Dequeue();
+        });
+
+        Assert.Null(probe.GetVersion());
+        Assert.Null(probe.GetVersion()); // the failure is cached, not re-probed on every call
+        Assert.Equal(1, calls);
+        Assert.Contains("probe failed", File.ReadAllText(logPath));
+        Assert.Equal(1, File.ReadAllLines(logPath).Count(line => line.Contains("probe failed")));
+
+        time.Advance(TailscaleVersionProbe.FailureRetryInterval + TimeSpan.FromSeconds(1));
+        Assert.Equal(new Version(1, 104, 1), probe.GetVersion());
+        Assert.Equal(2, calls);
+
+        time.Advance(TimeSpan.FromDays(1));
+        Assert.Equal(new Version(1, 104, 1), probe.GetVersion()); // a success stays cached
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public void ASuccessfulProbeIsRepeatedWhenTheBinaryChanges()
+    {
+        var binary = Path.Combine(_dir, "tailscaled.exe");
+        File.WriteAllText(binary, "stub");
+        var time = new ManualTimeProvider();
+        var calls = 0;
+        var probe = new TailscaleVersionProbe(binary, time, null, () =>
+        {
+            calls++;
+            return calls == 1 ? new Version(1, 102, 4) : new Version(1, 104, 1);
+        });
+
+        Assert.Equal(new Version(1, 102, 4), probe.GetVersion());
+        time.Advance(TimeSpan.FromDays(1));
+        Assert.Equal(new Version(1, 102, 4), probe.GetVersion());
+        Assert.Equal(1, calls);
+
+        File.SetLastWriteTimeUtc(binary, File.GetLastWriteTimeUtc(binary).AddMinutes(1));
+        Assert.Equal(new Version(1, 104, 1), probe.GetVersion());
+        Assert.Equal(2, calls);
+    }
+}
+
+/// <summary>
 /// The daemon and keeper start through cmd.exe with values from the user-writable config: a value
 /// that could close the argument and append a command must be refused before the line is built.
 /// </summary>

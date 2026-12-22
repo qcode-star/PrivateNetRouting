@@ -128,13 +128,13 @@ public static class ElevatedChainCommands
             new WmiProcessFinder(),
             log,
             new ElevatedRunner(chain.Tailscale, log, elevatedBypass: true, configPath: configPath),
-            new TailscaleVersionProbe(chain.Tailscale.TailscaledPath));
+            new TailscaleVersionProbe(chain.Tailscale.TailscaledPath, log: log));
         if (daemon.IsHttpListening && daemon.IsProcessAlive)
         {
             return "daemon is already listening";
         }
 
-        var version = new TailscaleVersionProbe(chain.Tailscale.TailscaledPath).GetVersion();
+        var version = new TailscaleVersionProbe(chain.Tailscale.TailscaledPath, log: log).GetVersion();
         var devMode = ElevatedDevMode(version);
         log.Info($"elevated: starting the standard tailscaled {version?.ToString() ?? "(unknown version)"}{(devMode ? " with --windows-mode=dev" : "")}");
         daemon.StartProcess(devMode);
