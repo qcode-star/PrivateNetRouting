@@ -293,10 +293,9 @@ branches or straight into `main` (a personal repository, the main thing is not t
   test setup; read it before a test session instead of rediscovering the methods.
 - `.agents/` is the git-ignored agent workspace: project skills live in `.agents/skills/` (shared
   by OpenCode, ZCode and Codex; `.claude/skills` is a Windows junction to it for Claude Code). Put
-  temporary data, scripts and research notes in dedicated subfolders under `.agents/` (for example
-  `.agents/tmp/`, `.agents/scripts/`, `.agents/research/`), not in the repository root or other
-  directories; `.zcode/` holds existing plans/reports and is git-ignored too. Nothing under these
-  folders is tracked; keep scratch files out of commits all the same.
+  temporary data, scripts and research notes in dedicated subfolders under `.agents/` (`tmp/`,
+  `scripts/`, `research/`, `plans/`), not in the repository root or other directories. Nothing
+  under `.agents/` is tracked; keep scratch files out of commits all the same.
 
 ## Working in the shell (environment quirks, briefly)
 
