@@ -8,7 +8,7 @@ using ShapePath = System.Windows.Shapes.Path;
 namespace PrivateNetRouting.App;
 
 /// <summary>
-/// One stage of a rail (chain bring-up on the splash screen, update phases in the update window):
+/// One stage of a rail (chain bring-up in the chain card, update phases in the update window):
 /// a marker sitting on a link, the stage name and a right-aligned detail. The marker vocabulary is
 /// shared with the chain card of the main window and distinguishes the states by shape as well as
 /// by colour — pending is hollow, done carries a check, failed carries a cross:

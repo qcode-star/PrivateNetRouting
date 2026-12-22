@@ -1707,11 +1707,11 @@ internal static class Program
         return AppConfigStore.LoadOrCreate(_profile.ConfigPath);
     }
 
-    /// <summary>Synchronous IProgress: without a synchronization context Progress&lt;T&gt; would print out of order from the thread pool.</summary>
     /// <summary>The one step printer shared by every CLI flow that reports chain progress.</summary>
     private static SyncProgress<ChainStep> ChainStepProgress(string indent = "") =>
         new(step => Console.WriteLine($"{indent}[{step.Status,-7}] {step.Component}: {step.Detail}"));
 
+    /// <summary>Synchronous IProgress: without a synchronization context Progress&lt;T&gt; would print out of order from the thread pool.</summary>
     private sealed class SyncProgress<T>(Action<T> report) : IProgress<T>
     {
         private readonly object _gate = new();

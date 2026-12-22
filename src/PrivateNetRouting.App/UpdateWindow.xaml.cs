@@ -482,7 +482,7 @@ public partial class UpdateWindow : Window
     }
 
     /// <summary>Progress area: the bar together with the percentage that goes with it.</summary>
-    private void ShowProgress(bool visible) => UpdateProgressUi.Show(Progress, ProgressText, ProgressArea, visible);
+    private void ShowProgress(bool visible) => UpdateProgressUi.Show(ProgressArea, visible);
 
     private void SetProgress(double percent) => UpdateProgressUi.Set(Progress, ProgressText, percent);
 

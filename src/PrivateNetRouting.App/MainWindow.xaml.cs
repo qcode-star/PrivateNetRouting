@@ -388,7 +388,6 @@ public partial class MainWindow : Window
     private void OnToggleChainCard(object sender, RoutedEventArgs e) => SetChainCardExpanded(!_chainCardExpanded, persist: true);
 
     /// <summary>
-    /// <summary>
     /// The launch/update/stop buttons of an application turned off in the config (claude.enabled /
     /// codex.enabled) leave the row: the owner sees only what they use. The shared browser button
     /// stays and leans to the freed side: without Codex it takes the right edge, without Claude the

@@ -65,10 +65,8 @@ internal sealed class DetailHintState(TextBlock detailText, TextBlock hintText)
 /// <summary>The progress bar + percentage of an update window.</summary>
 internal static class UpdateProgressUi
 {
-    public static void Show(ProgressBar progress, TextBlock text, FrameworkElement area, bool visible)
+    public static void Show(FrameworkElement area, bool visible)
     {
-        _ = progress;
-        _ = text;
         area.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
     }
 

@@ -103,7 +103,7 @@ public sealed class ClaudeLauncher(
         log,
         "launcher");
 
-    /// <summary>Launcher log (the splash screen offers to open it on failure).</summary>
+    /// <summary>Launcher log.</summary>
     public FileLog Log => log;
 
     /// <summary>Proxy URL for --proxy-server and for comparison with the managed policy.</summary>

@@ -697,7 +697,7 @@ public partial class CodexUpdateWindow : Window
         base.OnClosing(e);
     }
 
-    private void ShowProgress(bool visible) => UpdateProgressUi.Show(Progress, ProgressText, ProgressArea, visible);
+    private void ShowProgress(bool visible) => UpdateProgressUi.Show(ProgressArea, visible);
 
     private void SetProgress(double percent) => UpdateProgressUi.Set(Progress, ProgressText, percent);
 

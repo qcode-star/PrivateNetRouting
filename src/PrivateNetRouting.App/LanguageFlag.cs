@@ -5,13 +5,9 @@ using System.Windows.Shapes;
 
 namespace PrivateNetRouting.App;
 
-/// <summary>
-/// One option of the language selector: the config code, the short label and the full name
-/// for the tooltip.
-/// </summary>
-/// <summary>A language selector option; Label is the short code shown next to the flag, Hint the
-/// full name in the tooltip. ToString returns the label: it becomes the combo item's UIA name,
-/// which assistive tech reads.</summary>
+/// <summary>A language selector option: the config code, the short label shown next to the flag
+/// and the full name for the tooltip (Hint). ToString returns the label: it becomes the combo
+/// item's UIA name, which assistive tech reads.</summary>
 public sealed record LanguageOption(string Code, string Label, string Hint)
 {
     public override string ToString() => Label;
