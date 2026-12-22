@@ -1211,9 +1211,9 @@ public partial class MainWindow : Window
     /// <summary>
     /// Chain bring-up, shared by the card button and the tray item: the card draws the steps
     /// (the window may be hidden), the tray enablement follows the same Can* flags. The card's
-    /// Stop stays enabled meanwhile and cancels the bring-up (RunChainBusy brings down what got
-    /// raised before the cancellation; a bring-up cancelled while it still waited for another
-    /// process's chain operation raised nothing and stops nothing).
+    /// Stop stays enabled meanwhile and cancels the bring-up (RunChainBusy rolls back only the
+    /// links the bring-up raised before the cancellation; a bring-up cancelled while it still
+    /// waited for another process's chain operation raised nothing and stops nothing).
     /// </summary>
     public async Task ChainUpAsync()
     {
@@ -1342,9 +1342,9 @@ public partial class MainWindow : Window
         }
         catch (OperationCanceledException) when (bringUp)
         {
-            // Stop during a bring-up: cancel, then bring down whatever got raised before the
-            // cancellation (in the external-upstream modes that is normally nothing — the egress
-            // check runs first).
+            // Stop during a bring-up: cancel, then roll back only the links this bring-up raised
+            // (in the external-upstream modes that is normally nothing — the egress check runs
+            // first); links that were already up before the bring-up keep working.
             // The quiet stop draws no rail steps; the next state poll redraws the card.
             _chainBusyCancellable = false;
             _viewModel.SetChainBusy(true, cancellable: false);
@@ -1358,7 +1358,14 @@ public partial class MainWindow : Window
 
             try
             {
-                await _runtime.Chain.StopAsync(null, CancellationToken.None);
+                if (raised is not null)
+                {
+                    await RollBackRaisedChainAsync(raised);
+                }
+                else
+                {
+                    await _runtime.Chain.StopAsync(null, CancellationToken.None);
+                }
             }
             catch (Exception stopEx)
             {
