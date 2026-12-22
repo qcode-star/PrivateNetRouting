@@ -1205,12 +1205,14 @@ public sealed class WslConfigGuard(
             && parts[^1].Length > 0;
     }
 
+    private const string UserCommandName = "00-user-boot-command.sh";
+
     /// <summary>The preserved foreign [boot] command, as the first script of the startup directory.</summary>
     internal static string UserCommandPath(string startupScriptPath)
     {
         var script = startupScriptPath.TrimEnd('/');
         var dirEnd = script.LastIndexOf('/');
-        return (dirEnd > 0 ? script[..dirEnd] : "/etc/wsl.d/startup") + "/00-user-boot-command.sh";
+        return (dirEnd > 0 ? script[..dirEnd] : "/etc/wsl.d/startup") + "/" + UserCommandName;
     }
 
     private static string StartupDir(string startupScriptPath)
@@ -1550,7 +1552,9 @@ public sealed class WslConfigGuard(
         # Runs at WSL start (the [boot] command of /etc/wsl.conf points here) and executes
         # every executable script of {{startupDir}} in name order (00-… first).
         # Logs to /var/log/wsl-boot.log; one failing script does not stop the rest unless
-        # FAIL_FAST=true is set in the environment.
+        # FAIL_FAST=true is set in the environment. The owner's preserved [boot] command runs in
+        # the background, as WSL ran it: nothing waits for it, FAIL_FAST does not apply to it.
+        USER_COMMAND={{BashQuote(UserCommandName)}}
         LOG_FILE="/var/log/wsl-boot.log"
         SCRIPT_DIR={{BashQuote(startupDir)}}
         FAIL_FAST="${FAIL_FAST:-false}"
@@ -1565,6 +1569,15 @@ public sealed class WslConfigGuard(
             exit 0
         fi
         export PNR_BOOT_RUNNER_ACTIVE=1
+
+        run_script() {
+            if "$1" >> "$LOG_FILE" 2>&1; then
+                log "[OK] $2"
+            else
+                log "[FAIL] $2 (exit $?)"
+                return 1
+            fi
+        }
 
         [ -d "$SCRIPT_DIR" ] || mkdir -p "$SCRIPT_DIR"
         log "=== [START] WSL boot sequence (PrivateNetRouting runner) ==="
@@ -1587,14 +1600,13 @@ public sealed class WslConfigGuard(
                 continue
             fi
             log "--- [EXEC] $name ---"
-            if "$script" >> "$LOG_FILE" 2>&1; then
-                log "[OK] $name"
-            else
-                log "[FAIL] $name (exit $?)"
-                if [ "$FAIL_FAST" = "true" ]; then
-                    log "[ABORT] FAIL_FAST is on, stopping the sequence"
-                    exit 1
-                fi
+            if [ "$name" = "$USER_COMMAND" ]; then
+                ( trap '' HUP; run_script "$script" "$name" ) < /dev/null &
+                continue
+            fi
+            if ! run_script "$script" "$name" && [ "$FAIL_FAST" = "true" ]; then
+                log "[ABORT] FAIL_FAST is on, stopping the sequence"
+                exit 1
             fi
         done
 

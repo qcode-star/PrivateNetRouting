@@ -28,6 +28,9 @@ startup directory in name order and goes on past a failing one.
 | runs our runner path | keep the command, keep the runner file current (a foreign file there is replaced) |
 | anything else | keep it as `00-user-boot-command.sh`, which runs first |
 
+The preserved command is started in the background, as WSL itself ran it: a foreground daemon there
+must not hold back the proxy refresh — `BootRunnerDoesNotWaitForTheOwnersCommand`.
+
 A command that already runs the runner is never adopted: the runner would call itself at every boot.
 The runner also refuses to start from inside itself, for command shapes the planner does not know.
 

@@ -1220,4 +1220,15 @@ public partial class GuardTests
         var line = $"{GuardText.State(GuardState.Off)} (claude script -, codex proxy env missing)";
         Assert.Equal(expected.Replace("{0}", line, StringComparison.Ordinal), status.Describe());
     }
+
+    [Fact]
+    public void BootRunnerDoesNotWaitForTheOwnersCommand()
+    {
+        var runner = WslConfigGuard.BuildBootRunner("/etc/wsl.d/startup");
+
+        // a foreground command (dockerd) would hold back every script after it, the proxy refresh included
+        Assert.Contains($"USER_COMMAND='{Path.GetFileName(WslConfigGuard.UserCommandPath("/etc/wsl.d/startup/10-x.sh"))}'", runner);
+        Assert.Contains("if [ \"$name\" = \"$USER_COMMAND\" ]; then\n        ( trap '' HUP; run_script \"$script\" \"$name\" ) < /dev/null &\n        continue", runner);
+        Assert.DoesNotContain("\r", runner);
+    }
 }
