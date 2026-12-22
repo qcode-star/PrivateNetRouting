@@ -20,7 +20,7 @@ namespace PrivateNetRouting.Core.Configuration;
 public static class AppConfigValidator
 {
     /// <summary>The problems found, each naming its config key; empty — the config is usable.</summary>
-    public static IReadOnlyList<string> Validate(AppConfig config)
+    public static IReadOnlyList<string> Validate(AppConfig config, IReadOnlyDictionary<string, string>? environment = null)
     {
         var errors = new List<string>();
         CheckNulls(config, "", errors);
@@ -32,7 +32,7 @@ public static class AppConfigValidator
         }
 
         CheckEndpoints(config, errors);
-        CheckTailscaleCommandLine(config, errors);
+        CheckTailscaleCommandLine(config, errors, environment);
         CheckTimings(config, errors);
         CheckGuard(config, errors);
         CheckWsl(config, errors);
@@ -40,9 +40,9 @@ public static class AppConfigValidator
     }
 
     /// <summary>Throws <see cref="InvalidDataException"/> listing every problem; no-op for a valid config.</summary>
-    public static void ThrowIfInvalid(AppConfig config, string source)
+    public static void ThrowIfInvalid(AppConfig config, string source, IReadOnlyDictionary<string, string>? environment = null)
     {
-        var errors = Validate(config);
+        var errors = Validate(config, environment);
         if (errors.Count > 0)
         {
             throw new InvalidDataException($"config {source} is invalid:{Environment.NewLine}  - {string.Join($"{Environment.NewLine}  - ", errors)}");
@@ -183,7 +183,7 @@ public static class AppConfigValidator
     /// quotes and metacharacters itself, so these values must be inert before they can reach it.
     /// The section is read only in the tailscale mode — the external modes may leave it blank (A-09).
     /// </summary>
-    private static void CheckTailscaleCommandLine(AppConfig config, List<string> errors)
+    private static void CheckTailscaleCommandLine(AppConfig config, List<string> errors, IReadOnlyDictionary<string, string>? environment)
     {
         if (config.Chain.EffectiveMode != ChainMode.Tailscale)
         {
@@ -196,12 +196,12 @@ public static class AppConfigValidator
             errors.Add($"chain.tailscale.socket: '{tailscale.Socket}' is not a local named-pipe path (expected \\\\.\\pipe\\<name>)");
         }
 
-        AbsolutePath("chain.tailscale.stateDir", tailscale.StateDir, errors);
-        AbsolutePath("chain.tailscale.tailscaledPath", tailscale.TailscaledPath, errors);
-        AbsolutePath("chain.tailscale.cliPath", tailscale.CliPath, errors);
+        AbsolutePath("chain.tailscale.stateDir", tailscale.StateDir, errors, environment);
+        AbsolutePath("chain.tailscale.tailscaledPath", tailscale.TailscaledPath, errors, environment);
+        AbsolutePath("chain.tailscale.cliPath", tailscale.CliPath, errors, environment);
     }
 
-    private static void AbsolutePath(string key, string value, List<string> errors)
+    private static void AbsolutePath(string key, string value, List<string> errors, IReadOnlyDictionary<string, string>? environment)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -209,8 +209,20 @@ public static class AppConfigValidator
             return;
         }
 
-        // %VAR% is a legitimate spelling of a user path; what matters is the value cmd sees later
-        var expanded = Environment.ExpandEnvironmentVariables(value);
+        // %VAR% is a legitimate spelling of a user path; what matters is the value cmd sees later.
+        // The same variable map the loader expands with is used here, so validation and expansion
+        // cannot disagree.
+        string expanded;
+        try
+        {
+            expanded = ConfigEnvironment.Expand(value, environment);
+        }
+        catch (InvalidOperationException ex)
+        {
+            errors.Add($"{key}: {ex.Message}");
+            return;
+        }
+
         if (!CommandLineSafety.IsInert(expanded))
         {
             errors.Add($"{key}: '{value}' contains a cmd.exe metacharacter (one of \" & | < > ^ %) or a line break");

@@ -410,7 +410,7 @@ public sealed class WslConfigGuard(
                 done
             fi
             if [ -z "$slot" ]; then
-                slot=$(ls -1t "$f".pnr-bak-[123] 2>/dev/null | tail -n 1)
+                slot=$(ls -1t "$f".pnr-bak-[123] 2>/dev/null | tail -n 1 || true)
             fi
             if [ -z "$slot" ]; then
                 echo "FAILED: no backup slot for $f ($(dirname "$f") is not writable by $(id -un))"
@@ -427,7 +427,7 @@ public sealed class WslConfigGuard(
             # boot script) with a writable file in it: the file is rewritten in place and the
             # result is compared with the payload (the caller has already preserved it).
             local new="$1" dest tmp
-            dest=$(readlink -f "$2" 2>/dev/null)
+            dest=$(readlink -f "$2" 2>/dev/null || true)
             [ -n "$dest" ] || dest="$2"
             [ -s "$new" ] || { echo "FAILED: empty payload for $2"; return 1; }
             if [ -f "$dest" ] && [ -w "$dest" ] && [ ! -w "$(dirname "$dest")" ]; then
@@ -442,8 +442,8 @@ public sealed class WslConfigGuard(
             tmp="$dest.pnr-tmp.$$"
             cat "$new" > "$tmp" || { rm -f "$tmp"; echo "FAILED: cannot write $tmp"; return 1; }
             if [ -f "$dest" ]; then
-                chmod --reference="$dest" "$tmp" 2>/dev/null
-                chown --reference="$dest" "$tmp" 2>/dev/null
+                chmod --reference="$dest" "$tmp" 2>/dev/null || true
+                chown --reference="$dest" "$tmp" 2>/dev/null || true
             fi
             mv -f "$tmp" "$dest" || { rm -f "$tmp"; echo "FAILED: cannot replace $dest"; return 1; }
         }
@@ -500,9 +500,12 @@ public sealed class WslConfigGuard(
         {
             // the boot pass always ensures the runner file itself (cmp makes it a no-op when
             // current); the plan decides only about the preserved user command and the wsl.conf edit
+            var wslConfText = bootPlan is WslBootPlan.InstallRunner or WslBootPlan.AdoptForeignCommand
+                ? SetBootCommand(read.WslConfText, runnerPath)
+                : read.WslConfText ?? string.Empty;
             var bootScript = BuildBootSyncScript(
                 bootPlan, runnerPath, UserCommandPath(scriptPath), StartupDir(scriptPath),
-                bootCommand, SetBootCommand(read.WslConfText, runnerPath));
+                bootCommand, wslConfText);
             var bootOutput = await wsl.RunAsync(["-d", distro.Name, "-u", "root", "--", "bash", "-s"], bootScript, Encoding.UTF8, ct);
             RequireCompleted(bootOutput, $"boot layer sync in '{distro.Name}'");
             bootRunnerWritten = bootOutput.Contains("RUNNER=written", StringComparison.Ordinal);
@@ -529,6 +532,7 @@ public sealed class WslConfigGuard(
             var json = root.ToJsonString(SettingsJsonOptions);
 
             var settingsScript = NormalizeLf($$"""
+                set -euo pipefail
                 {{PnrBakFn}}
                 umask 077
                 SETTINGS="$HOME/.claude/settings.json"
@@ -543,9 +547,9 @@ public sealed class WslConfigGuard(
                     pnr_put "$NEW" "$SETTINGS" || exit 1
                     echo SETTINGS=written
                 fi
-                rm -f "$NEW"
-                ls -1t "$HOME"/.claude/settings.json.pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r -d '\n' rm -f
-                find "$HOME/.claude" -maxdepth 1 -name 'settings.json.bak-2[0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]' -type f -delete
+                rm -f "$NEW" || true
+                ls -1t "$HOME"/.claude/settings.json.pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r -d '\n' rm -f || true
+                find "$HOME/.claude" -maxdepth 1 -name 'settings.json.bak-2[0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]' -type f -delete || true
                 echo PNR=ok
                 """);
             settingsOutput = await wsl.RunAsync(["-d", distro.Name, "-u", distro.User, "--", "bash", "-s"], settingsScript, Encoding.UTF8, ct);
@@ -554,24 +558,25 @@ public sealed class WslConfigGuard(
             // startup script: refreshes the proxy address on every distro start
             var scriptContent = BuildStartupScript(distro.User, ClaudeEnvValues.Port(config), ClaudeEnvValues.WslFixedHost(config));
             var rootScript = NormalizeLf($$"""
+                set -euo pipefail
                 {{PnrBakFn}}
                 umask 077
                 SCRIPT={{BashQuote(scriptPath)}}
                 NEW=$(mktemp /tmp/.pnr-startup-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
                 trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
                 echo '{{DistroPayload(scriptContent)}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-                mkdir -p "$(dirname "$SCRIPT")"
+                mkdir -p "$(dirname "$SCRIPT")" || { echo "FAILED: cannot create $(dirname "$SCRIPT")"; exit 1; }
                 if [ -f "$SCRIPT" ] && cmp -s "$NEW" "$SCRIPT"; then
                     echo SCRIPT=unchanged
                 else
                     if [ -f "$SCRIPT" ]; then pnr_bak "$SCRIPT" BACKUP || { echo "FAILED: backup of $SCRIPT"; exit 1; }; fi
                     pnr_put "$NEW" "$SCRIPT" || exit 1
-                    chmod 755 "$SCRIPT"
+                    chmod 755 "$SCRIPT" || { echo "FAILED: cannot chmod $SCRIPT"; exit 1; }
                     echo SCRIPT=written
                 fi
-                rm -f "$NEW"
-                ls -1t "$SCRIPT".pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r -d '\n' rm -f
-                find "$(dirname "$SCRIPT")" -maxdepth 1 -name "$(basename "$SCRIPT").bak-2[0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]" -type f -delete
+                rm -f "$NEW" || true
+                ls -1t "$SCRIPT".pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r -d '\n' rm -f || true
+                find "$(dirname "$SCRIPT")" -maxdepth 1 -name "$(basename "$SCRIPT").bak-2[0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]" -type f -delete || true
                 echo PNR=ok
                 """);
             scriptOutput = await wsl.RunAsync(["-d", distro.Name, "-u", "root", "--", "bash", "-s"], rootScript, Encoding.UTF8, ct);
@@ -591,23 +596,24 @@ public sealed class WslConfigGuard(
                 ClaudeEnvValues.BuildNoProxy(config.BypassDomains),
                 ClaudeEnvValues.WslFixedHost(config));
             var envScript = NormalizeLf($$"""
+                set -euo pipefail
                 {{PnrBakFn}}
                 umask 077
                 ENVFILE={{BashQuote(envPath)}}
                 NEW=$(mktemp /tmp/.pnr-codexenv-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
                 trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
                 echo '{{DistroPayload(envContent)}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-                mkdir -p "$(dirname "$ENVFILE")"
+                mkdir -p "$(dirname "$ENVFILE")" || { echo "FAILED: cannot create $(dirname "$ENVFILE")"; exit 1; }
                 if [ -f "$ENVFILE" ] && cmp -s "$NEW" "$ENVFILE"; then
                     echo ENVFILE=unchanged
                 else
                     if [ -f "$ENVFILE" ]; then pnr_bak "$ENVFILE" BACKUP || { echo "FAILED: backup of $ENVFILE"; exit 1; }; fi
                     pnr_put "$NEW" "$ENVFILE" || exit 1
-                    chmod 644 "$ENVFILE"
+                    chmod 644 "$ENVFILE" || { echo "FAILED: cannot chmod $ENVFILE"; exit 1; }
                     echo ENVFILE=written
                 fi
-                rm -f "$NEW"
-                ls -1t "$ENVFILE".pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r -d '\n' rm -f
+                rm -f "$NEW" || true
+                ls -1t "$ENVFILE".pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r -d '\n' rm -f || true
                 echo PNR=ok
                 """);
             var envOutput = await wsl.RunAsync(["-d", distro.Name, "-u", "root", "--", "bash", "-s"], envScript, Encoding.UTF8, ct);
@@ -637,6 +643,7 @@ public sealed class WslConfigGuard(
             if (!read.CodexConfigPresent || read.CodexConfigText != updated)
             {
                 var configScript = NormalizeLf($$"""
+                    set -euo pipefail
                     {{PnrBakFn}}
                     umask 077
                     CFG="$HOME/.codex/config.toml"
@@ -649,12 +656,12 @@ public sealed class WslConfigGuard(
                     else
                         if [ -f "$CFG" ]; then pnr_bak "$CFG" BACKUP || { echo "FAILED: backup of $CFG"; exit 1; }; fi
                         pnr_put "$NEW" "$CFG" || exit 1
-                        chmod 600 "$CFG"
+                        chmod 600 "$CFG" || { echo "FAILED: cannot chmod $CFG"; exit 1; }
                         echo CODEXCFG=written
                     fi
-                    rm -f "$NEW"
-                    ls -1t "$CFG".pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r -d '\n' rm -f
-                    find "$HOME/.codex" -maxdepth 1 -name 'config.toml.bak-2[0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]' -type f -delete
+                    rm -f "$NEW" || true
+                    ls -1t "$CFG".pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r -d '\n' rm -f || true
+                    find "$HOME/.codex" -maxdepth 1 -name 'config.toml.bak-2[0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]' -type f -delete || true
                     echo PNR=ok
                     """);
                 var configOutput = await wsl.RunAsync(["-d", distro.Name, "-u", distro.User, "--", "bash", "-s"], configScript, Encoding.UTF8, ct);
@@ -828,7 +835,8 @@ public sealed class WslConfigGuard(
             fi
             if [ -f /etc/wsl.conf ]; then
                 echo WSLCONF=present
-                cat /etc/wsl.conf
+                echo WSLCONF=base64
+                base64 < /etc/wsl.conf | tr -d '\n'
                 echo
                 echo WSLCONF=END
             else
@@ -836,7 +844,8 @@ public sealed class WslConfigGuard(
             fi
             if [ -f {settingsPath} ]; then
                 echo SETTINGS=present
-                cat {settingsPath}
+                echo SETTINGS=base64
+                base64 < {settingsPath} | tr -d '\n'
                 echo
                 echo SETTINGS=END
             else
@@ -844,7 +853,8 @@ public sealed class WslConfigGuard(
             fi
             if [ -f {codexConfigPath} ]; then
                 echo CODEXCFG=present
-                cat {codexConfigPath}
+                echo CODEXCFG=base64
+                base64 < {codexConfigPath} | tr -d '\n'
                 echo
                 echo CODEXCFG=END
             else
@@ -903,9 +913,15 @@ public sealed class WslConfigGuard(
                     bootRunner = WslBootRunnerState.Missing;
                     break;
                 case "WSLCONF=present":
-                    // wsl.conf body — up to the WSLCONF=END line (or the end of the output)
+                    // wsl.conf body — up to the WSLCONF=END line (or the end of the output). The
+                    // base64 line keeps file content from forging the marker; the plain form is
+                    // kept for already-canned test outputs.
                     var confEnd = Array.IndexOf(lines, "WSLCONF=END", i + 1);
-                    wslConf = string.Join('\n', lines[(i + 1)..(confEnd > 0 ? confEnd : lines.Length)]);
+                    var confBody = lines[(i + 1)..(confEnd > 0 ? confEnd : lines.Length)];
+                    var confBase64 = confBody.Length > 0 && confBody[0].TrimEnd('\r') == "WSLCONF=base64";
+                    wslConf = confBase64
+                        ? Encoding.UTF8.GetString(Convert.FromBase64String(string.Concat(confBody[1..]).Trim()))
+                        : string.Join('\n', confBody);
                     i = confEnd > 0 ? confEnd : lines.Length;
                     break;
                 case "WSLCONF=missing":
@@ -915,9 +931,14 @@ public sealed class WslConfigGuard(
                     settingsFilePresent = true;
                     // settings.json body — up to the SETTINGS=END line (or the end of the output)
                     var end = Array.IndexOf(lines, "SETTINGS=END", i + 1);
-                    // a UTF-8 BOM (an editor on the Windows side) survives cat and Trim, and the
-                    // JSON parser refuses it — the boot script reads the same file as utf-8-sig
-                    var jsonText = string.Join('\n', lines[(i + 1)..(end > 0 ? end : lines.Length)]).Trim().TrimStart('\uFEFF').Trim();
+                    var settingsBody = lines[(i + 1)..(end > 0 ? end : lines.Length)];
+                    var settingsBase64 = settingsBody.Length > 0 && settingsBody[0].TrimEnd('\r') == "SETTINGS=base64";
+                    var rawJson = settingsBase64
+                        ? Encoding.UTF8.GetString(Convert.FromBase64String(string.Concat(settingsBody[1..]).Trim()))
+                        : string.Join('\n', settingsBody);
+                    // a UTF-8 BOM (an editor on the Windows side) survives the probe and Trim, and
+                    // the JSON parser refuses it — the boot script reads the same file as utf-8-sig
+                    var jsonText = rawJson.Trim().TrimStart('\uFEFF').Trim();
                     if (jsonText.Length > 0)
                     {
                         root = JsonNode.Parse(jsonText) as JsonObject;
@@ -938,13 +959,22 @@ public sealed class WslConfigGuard(
                     // config.toml body — up to the CODEXCFG=END line (or the end of the output);
                     // a BOM from an editor on the Windows side is not TOML
                     var cfgEnd = Array.IndexOf(lines, "CODEXCFG=END", i + 1);
-                    codexConfig = string.Join('\n', lines[(i + 1)..(cfgEnd > 0 ? cfgEnd : lines.Length)])
-                        .TrimStart('\uFEFF');
-                    // the probe lines lose the file's final newline; config.toml is written with
-                    // one and Apply keeps it, so reconstruct it here to compare like with like
-                    if (codexConfig.Length > 0)
+                    var cfgBody = lines[(i + 1)..(cfgEnd > 0 ? cfgEnd : lines.Length)];
+                    var cfgBase64 = cfgBody.Length > 0 && cfgBody[0].TrimEnd('\r') == "CODEXCFG=base64";
+                    if (cfgBase64)
                     {
-                        codexConfig += "\n";
+                        codexConfig = Encoding.UTF8.GetString(Convert.FromBase64String(string.Concat(cfgBody[1..]).Trim()))
+                            .TrimStart('\uFEFF');
+                    }
+                    else
+                    {
+                        codexConfig = string.Join('\n', cfgBody).TrimStart('\uFEFF');
+                        // the plain probe lines lose the file's final newline; config.toml is
+                        // written with one and Apply keeps it, so reconstruct it here
+                        if (codexConfig.Length > 0)
+                        {
+                            codexConfig += "\n";
+                        }
                     }
 
                     i = cfgEnd > 0 ? cfgEnd : lines.Length;
@@ -1444,23 +1474,24 @@ public sealed class WslConfigGuard(
     {
         var sb = new StringBuilder();
         sb.Append($$"""
+            set -euo pipefail
             {{PnrBakFn}}
             umask 077
             RUNNER={{BashQuote(runnerPath)}}
             NEW=$(mktemp /tmp/.pnr-runner-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
             trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
             echo '{{DistroPayload(BuildBootRunner(startupDir))}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-            mkdir -p "$(dirname "$RUNNER")"
+            mkdir -p "$(dirname "$RUNNER")" || { echo "FAILED: cannot create $(dirname "$RUNNER")"; exit 1; }
             if [ -f "$RUNNER" ] && cmp -s "$NEW" "$RUNNER"; then
                 echo RUNNER=unchanged
             else
                 if [ -f "$RUNNER" ]; then pnr_bak "$RUNNER" BACKUP_RUNNER || { echo "FAILED: backup of $RUNNER"; exit 1; }; fi
                 pnr_put "$NEW" "$RUNNER" || exit 1
-                chmod 755 "$RUNNER"
+                chmod 755 "$RUNNER" || { echo "FAILED: cannot chmod $RUNNER"; exit 1; }
                 echo RUNNER=written
             fi
-            rm -f "$NEW"
-            ls -1t "$RUNNER".pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r -d '\n' rm -f
+            rm -f "$NEW" || true
+            ls -1t "$RUNNER".pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r -d '\n' rm -f || true
 
             """);
 
@@ -1471,17 +1502,17 @@ public sealed class WslConfigGuard(
                 NEW=$(mktemp /tmp/.pnr-usercmd-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
                 trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
                 echo '{{DistroPayload(BuildUserCommandScript(userCommand))}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-                mkdir -p "$(dirname "$USERCMD")"
+                mkdir -p "$(dirname "$USERCMD")" || { echo "FAILED: cannot create $(dirname "$USERCMD")"; exit 1; }
                 if [ -f "$USERCMD" ] && cmp -s "$NEW" "$USERCMD"; then
                     echo USERCMD=unchanged
                 else
                     if [ -f "$USERCMD" ]; then pnr_bak "$USERCMD" BACKUP_USERCMD || { echo "FAILED: backup of $USERCMD"; exit 1; }; fi
                     pnr_put "$NEW" "$USERCMD" || exit 1
-                    chmod 755 "$USERCMD"
+                    chmod 755 "$USERCMD" || { echo "FAILED: cannot chmod $USERCMD"; exit 1; }
                     echo USERCMD=written
                 fi
-                rm -f "$NEW"
-                ls -1t "$USERCMD".pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r -d '\n' rm -f
+                rm -f "$NEW" || true
+                ls -1t "$USERCMD".pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r -d '\n' rm -f || true
 
                 """);
         }
@@ -1498,11 +1529,11 @@ public sealed class WslConfigGuard(
                 else
                     if [ -f "$WSLCONF" ]; then pnr_bak "$WSLCONF" BACKUP_WSLCONF || { echo "FAILED: backup of $WSLCONF"; exit 1; }; fi
                     pnr_put "$NEW" "$WSLCONF" || exit 1
-                    chmod 644 "$WSLCONF"
+                    chmod 644 "$WSLCONF" || { echo "FAILED: cannot chmod $WSLCONF"; exit 1; }
                     echo WSLCONF=written
                 fi
-                rm -f "$NEW"
-                ls -1t /etc/wsl.conf.pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r rm -f
+                rm -f "$NEW" || true
+                ls -1t /etc/wsl.conf.pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r rm -f || true
 
                 """);
         }
@@ -1518,8 +1549,9 @@ public sealed class WslConfigGuard(
     /// through a symlink or for the root user. Output: CLAUDEDIR=chowned when it acted, PNR=ok.
     /// </summary>
     internal static string BuildClaudeDirOwnerScript(string user) => NormalizeLf($$"""
+        set -euo pipefail
         USER_NAME={{BashQuote(user)}}
-        USER_HOME=$(getent passwd "$USER_NAME" | cut -d: -f6)
+        USER_HOME=$(getent passwd "$USER_NAME" | cut -d: -f6 || true)
         [ -n "$USER_HOME" ] || USER_HOME="/home/$USER_NAME"
         {{ClaudeDirOwnerRepair("echo \"FAILED: cannot hand $USER_HOME/.claude back to $USER_NAME\"; exit 1")}}
         echo PNR=ok
@@ -1553,9 +1585,10 @@ public sealed class WslConfigGuard(
         # forward proxy listens. Runs from /etc/wsl.d/startup.sh at WSL start (as root);
         # safe to run by hand. Idempotent: NO_PROXY is not touched (it is synced from
         # Windows by the app), all proxy env spellings are refreshed.
+        set -euo pipefail
         TAG="[10-claude-proxy]"
         USER_NAME={{BashQuote(user)}}
-        USER_HOME=$(getent passwd "$USER_NAME" | cut -d: -f6)
+        USER_HOME=$(getent passwd "$USER_NAME" | cut -d: -f6 || true)
         [ -n "$USER_HOME" ] || USER_HOME="/home/$USER_NAME"
         SETTINGS="$USER_HOME/.claude/settings.json"
         PORT={{port}}
@@ -1567,7 +1600,7 @@ public sealed class WslConfigGuard(
         HOST_IP="${PNR_PROXY_HOST:-}"
         if [ -z "$HOST_IP" ]; then
             for i in 1 2 3 4 5; do
-                HOST_IP=$(ip route show default 2>/dev/null | awk '{print $3; exit}')
+                HOST_IP=$(ip route show default 2>/dev/null | awk '{print $3; exit}' || true)
                 [ -n "$HOST_IP" ] && break
                 sleep 2
             done
@@ -1631,7 +1664,7 @@ public sealed class WslConfigGuard(
         os.replace(tmp, real)
         PYEOF
         then
-            chown "$USER_NAME:$USER_GROUP" "$SETTINGS" 2>/dev/null
+            chown "$USER_NAME:$USER_GROUP" "$SETTINGS" 2>/dev/null || true
             echo "$TAG proxy $PROXY written to $SETTINGS"
         else
             echo "$TAG $SETTINGS left untouched - fix it by hand, the next WSL start retries"
@@ -1659,28 +1692,28 @@ public sealed class WslConfigGuard(
     {
         var (expectedPort, expectedHost, expectedProxy, proxyEnvExpected) = (expected.Port, expected.Host, expected.Proxy, expected.ProxyEnvExpected);
         var parts = new List<string>();
-        if (read.ScriptPort != expectedPort)
-        {
-            parts.Add($"script PORT={read.ScriptPort ?? -1} (expected {expectedPort})");
-        }
-
-        if (read.ScriptHost != expectedHost)
-        {
-            parts.Add($"script host={read.ScriptHost ?? "<gateway>"} (expected {expectedHost ?? "<gateway>"})");
-        }
-
-        if (expectedProxy is not null && read.SettingsProxy != expectedProxy)
-        {
-            parts.Add($"settings HTTPS_PROXY={read.SettingsProxy ?? "<none>"} (expected {expectedProxy})");
-        }
-
-        if (read.SettingsProxy is null && expectedProxy is null)
-        {
-            parts.Add("settings.json has no HTTPS_PROXY");
-        }
-
         if (expected.ClaudeExpected)
         {
+            if (read.ScriptPort != expectedPort)
+            {
+                parts.Add($"script PORT={read.ScriptPort ?? -1} (expected {expectedPort})");
+            }
+
+            if (read.ScriptHost != expectedHost)
+            {
+                parts.Add($"script host={read.ScriptHost ?? "<gateway>"} (expected {expectedHost ?? "<gateway>"})");
+            }
+
+            if (expectedProxy is not null && read.SettingsProxy != expectedProxy)
+            {
+                parts.Add($"settings HTTPS_PROXY={read.SettingsProxy ?? "<none>"} (expected {expectedProxy})");
+            }
+
+            if (read.SettingsProxy is null && expectedProxy is null)
+            {
+                parts.Add("settings.json has no HTTPS_PROXY");
+            }
+
             var httpProxy = SettingsEnv(read, "HTTP_PROXY");
             if (expectedProxy is not null && httpProxy != expectedProxy)
             {
@@ -1726,7 +1759,9 @@ public sealed class WslConfigGuard(
             }
         }
 
-        if (read.SettingsRoot is { } settingsRoot && ClaudeSettingsShape.DriftOf(settingsRoot) is { Count: > 0 } drift)
+        if (expected.ClaudeExpected
+            && read.SettingsRoot is { } settingsRoot
+            && ClaudeSettingsShape.DriftOf(settingsRoot) is { Count: > 0 } drift)
         {
             parts.Add("settings.json keys not set: " + string.Join(", ", drift));
         }

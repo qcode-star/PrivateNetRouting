@@ -97,7 +97,10 @@ public partial class GuardTests
 
             Assert.Equal(GuardState.Unknown, snapshot.Ban.State);
             Assert.Contains(failure.Message, snapshot[GuardKind.LocalBan].Detail);
-            Assert.Equal(GuardState.Off, snapshot.Policy.State); // the other layers are still read
+            // the other layers are still read: the Codex requirements are active while the Claude
+            // registry value is absent, so the policy is partial, not "not set"
+            Assert.Equal(GuardState.Partial, snapshot.Policy.State);
+            Assert.Contains("Codex requirements up to date", snapshot[GuardKind.EgressPolicy].Detail);
         }
     }
 

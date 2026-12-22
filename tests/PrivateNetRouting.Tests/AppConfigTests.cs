@@ -471,12 +471,17 @@ public class AppConfigTests : IDisposable
     [InlineData("""{ "claude": { "aliasPath": "C:\\Tools\\claude.exe" } }""")]
     [InlineData("""{ "codex": { "processName": "codex-renamed" } }""")]
     [InlineData("""{ "wsl": { "distros": [ { "name": "Sample", "user": "user" } ] } }""")]
+    [InlineData("""{ "profile": { "name": "work" } }""")]
     public void ReloadOfAValueCapturedAtCompositionNeedsARestart(string json)
     {
         var running = AppConfigStore.LoadOrCreate(_path);
         File.WriteAllText(_path, json);
 
         Assert.True(AppConfigStore.ReloadInto(running, _path));
+        if (json.Contains("\"profile\"", StringComparison.Ordinal))
+        {
+            Assert.Equal("work", running.Profile.Name); // the reloaded profile section is copied too
+        }
     }
 
     [Fact]

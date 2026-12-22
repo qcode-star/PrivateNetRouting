@@ -17,8 +17,16 @@ public static class ElevatedHelperArguments
     public const string ConfigOption = "--config";
     public const string EnvOption = "--env";
 
-    /// <summary>The profile variables handed to the helper — the ones the config paths use.</summary>
-    public static IReadOnlyList<string> ProfileVariables { get; } = ["APPDATA", "LOCALAPPDATA", "USERPROFILE"];
+    /// <summary>
+    /// The environment variables handed to the helper: the user profile ones (the paths of the
+    /// asking user, not the administrator's) and the standard Windows location variables the
+    /// default config paths use; the helper expands config paths from this map only.
+    /// </summary>
+    public static IReadOnlyList<string> ProfileVariables { get; } =
+    [
+        "APPDATA", "LOCALAPPDATA", "USERPROFILE", "TEMP", "TMP",
+        "WINDIR", "SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData",
+    ];
 
     public static string Build(
         string command,

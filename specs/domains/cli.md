@@ -50,13 +50,13 @@ path` prints its path ([Profiles](configuration/profiles.md)).
 | `browser [--check-only] [--private] [--yes] [--url <url>]` | probe + start the profile | 0 / 1 |
 | `codex launch [--check-only] [--restart]` / `codex update [--check]` | Codex launch / Store update | 0 / 1 |
 | `update [--check] [--download-only] [--force] [--keep-file] [--keep-running] [--url <url>] [--install-from <path>]` | Claude MSIX update | 0 / 1 (`NoChange` = 1 except a `--force` reinstall) |
-| `watchdog` | foreground idle stopper | 0 (incl. "beside a running stopper") / 1 (chain not fully up) |
+| `watchdog` | foreground idle stopper | 0 (idle stop complete or cancelled) / 1 (chain not fully up or a stopper is already running) |
 | `guard status [--live] \| ban on\|off \| policy on\|off (Claude registry policy + Codex requirements) \| settings sync \| wsl sync \| sysproxy on\|off` | guard surface | 0 / 1 (ban not holding) |
 | `config path\|init` | config path print / create | 0 |
 
-**Exit-code conventions**: 0 = success or a normal no-op refusal (watchdog beside a stopper,
-declined restart, browser already running); 1 = failure or `NoChange`; 2 = `check` unhealthy
-and helper-without-result-file; 130 = cancelled by Ctrl+C.
+**Exit-code conventions**: 0 = success or a normal no-op (declined restart, browser already
+running); 1 = failure, refusal (including watchdog beside a running stopper) or `NoChange`;
+2 = `check` unhealthy and helper-without-result-file; 130 = cancelled by Ctrl+C.
 
 **Host-side exit orchestration** (commands that leave a client behind: `chain up`, `launch`,
 `codex launch`, `browser`, `update`, and their failure paths): await the watchdog auto-start
@@ -71,8 +71,7 @@ English always (rule #1).
 - The hidden markers are exactly the ones both hosts recognize (`--proxy-worker`,
   `--watchdog-worker`, `--elevated-*`) — see [Host <-> Core](../contracts/host-core.md).
 - A verb never mutates state in `--check-only` mode.
-- The watchdog's "refused beside a running stopper" is exit 0 (a normal no-op), while "chain
-  not fully up" is exit 1 (a real refusal).
+- Both watchdog refusals — "chain not fully up" and "beside a running stopper" — are exit 1.
 
 ## Configuration
 

@@ -445,6 +445,7 @@ public partial class GuardTests
         foreach (var (_, _, script) in runner.Scripts)
         {
             Assert.DoesNotContain("\r", script);
+            Assert.Contains("set -euo pipefail", script);
             foreach (var line in script.Split('\n'))
             {
                 if (!line.Contains("base64 -d", StringComparison.Ordinal))

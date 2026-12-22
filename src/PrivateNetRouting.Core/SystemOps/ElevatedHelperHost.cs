@@ -34,8 +34,12 @@ internal static class ElevatedHelperHost
             }
 
             // the paths are expanded with the asking user's profile variables, not the administrator's;
-            // the helper only reads an existing config — it never creates one as administrator
-            var config = AppConfigStore.Load(configPath, ElevatedHelperArguments.ToProfileEnvironment(profileEnvironment));
+            // the helper only reads an existing config — it never creates one as administrator.
+            // A direct in-process call (no --env list) keeps the current process environment.
+            var environment = profileEnvironment is null
+                ? null
+                : ElevatedHelperArguments.ToProfileEnvironment(profileEnvironment);
+            var config = AppConfigStore.Load(configPath, environment);
             log = ElevatedHelperTrust.OpenPinnedLog(config, logFileName);
             pin?.Invoke(config, log);
             var detail = body(config, log);

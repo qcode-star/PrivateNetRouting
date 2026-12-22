@@ -23,14 +23,7 @@ public static class AtomicFile
             // the Replace swaps the whole file, so the BOM never disappears mid-history)
             var encoding = HasUtf8Bom(target) ? new UTF8Encoding(encoderShouldEmitUTF8Identifier: true) : new UTF8Encoding(false);
             File.WriteAllText(temp, content, encoding);
-            if (File.Exists(target))
-            {
-                File.Replace(temp, target, destinationBackupFileName: null);
-            }
-            else
-            {
-                File.Move(temp, target);
-            }
+            ReplaceWithRetry(temp, target);
         }
         catch
         {
@@ -46,6 +39,46 @@ public static class AtomicFile
             throw;
         }
     }
+
+    /// <summary>
+    /// Replaces the target (or moves the temp file in place when it is absent); a momentary
+    /// sharing violation from a scanner/editor is retried briefly, and a target deleted between
+    /// the existence check and the replace falls back to a move.
+    /// </summary>
+    private static void ReplaceWithRetry(string temp, string target)
+    {
+        const int attempts = 5;
+        const int delayMs = 100;
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                if (File.Exists(target))
+                {
+                    File.Replace(temp, target, destinationBackupFileName: null);
+                }
+                else
+                {
+                    File.Move(temp, target);
+                }
+
+                return;
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Move(temp, target, overwrite: true);
+                return;
+            }
+            catch (IOException ex) when (attempt < attempts - 1 && IsSharingViolation(ex))
+            {
+                Thread.Sleep(delayMs);
+            }
+        }
+    }
+
+    private static bool IsSharingViolation(IOException ex) =>
+        ex.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021);
 
     /// <summary>The file a write lands in: the final target of a symlink, the path itself otherwise.</summary>
     internal static string ResolveWriteTarget(string path)

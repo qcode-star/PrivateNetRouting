@@ -415,63 +415,108 @@ internal static class Program
     private static int RunLogsCommand(List<string> rest)
     {
         var action = rest.FirstOrDefault() ?? "list";
-        rest = rest.Skip(1).ToList();
-        var config = LoadConfig();
-        var store = new LogStore(config.Logging.Directory);
-
+        var args = rest.Skip(1).ToList();
+        string? showName = null;
+        var showTail = 50;
         switch (action)
         {
             case "list":
-                var files = store.List();
-                if (files.Count == 0)
+                if (RejectExtraArguments("pnr logs list", args, 0))
                 {
-                    Console.WriteLine($"no log files in {store.Directory}");
-                    return 0;
+                    return 1;
                 }
 
-                foreach (var file in files)
-                {
-                    Console.WriteLine($"{file.Name,-24} {ByteSize.Format(file.Bytes),10}  {file.LastWriteTime:yyyy-MM-dd HH:mm}");
-                }
-
-                return 0;
-
+                break;
             case "show":
-                return ShowLogTail(store, rest);
+                if (!TryParseShowLogArguments(args, out showName, out showTail))
+                {
+                    return 1;
+                }
 
+                break;
             case "rotate":
-                return RotateLogs(store, config, rest);
-
+                break;
             default:
                 Console.Error.WriteLine($"unknown action: {action} (list | show <name> [--tail N] | rotate [<name>...])");
                 return 1;
         }
+
+        var config = LoadConfig();
+        var store = new LogStore(config.Logging.Directory);
+        if (action == "list")
+        {
+            var files = store.List();
+            if (files.Count == 0)
+            {
+                Console.WriteLine($"no log files in {store.Directory}");
+                return 0;
+            }
+
+            foreach (var file in files)
+            {
+                Console.WriteLine($"{file.Name,-24} {ByteSize.Format(file.Bytes),10}  {file.LastWriteTime:yyyy-MM-dd HH:mm}");
+            }
+
+            return 0;
+        }
+
+        return action == "show"
+            ? ShowLogTail(store, showName!, showTail)
+            : RotateLogs(store, config, args);
     }
 
-    private static int ShowLogTail(LogStore store, List<string> rest)
+    /// <summary>Parses `pnr logs show [--tail N] &lt;name&gt;` (the option before or after the name).</summary>
+    private static bool TryParseShowLogArguments(List<string> rest, out string? name, out int tail)
     {
-        var name = rest.FirstOrDefault();
-        var tail = 50;
-        for (var i = 1; i < rest.Count; i++)
+        name = null;
+        tail = 50;
+        for (var i = 0; i < rest.Count; i++)
         {
-            if (rest[i] == "--tail" && i + 1 < rest.Count && int.TryParse(rest[i + 1], out var lines))
+            var argument = rest[i];
+            if (argument == "--tail")
             {
-                tail = lines;
-                i++;
+                if (i + 1 >= rest.Count)
+                {
+                    Console.Error.WriteLine("option --tail requires a value (a positive number of lines)");
+                    return false;
+                }
+
+                var raw = rest[++i];
+                if (raw.Length == 0 || !raw.All(char.IsAsciiDigit) || !int.TryParse(raw, out tail) || tail <= 0)
+                {
+                    Console.Error.WriteLine($"option --tail expects a positive integer, got '{raw}'");
+                    return false;
+                }
+
+                continue;
             }
-            else
+
+            if (argument.StartsWith("--", StringComparison.Ordinal))
             {
-                Console.Error.WriteLine($"unknown option: {rest[i]} (--tail N)");
-                return 1;
+                Console.Error.WriteLine($"unknown option: {argument} (--tail N)");
+                return false;
             }
+
+            if (name is not null)
+            {
+                Console.Error.WriteLine($"unexpected argument: {argument} (pnr logs show <name> [--tail N])");
+                return false;
+            }
+
+            name = argument;
         }
 
         if (name is null)
         {
             Console.Error.WriteLine("usage: pnr logs show <name> [--tail N]");
-            return 1;
+            return false;
         }
 
+        return true;
+    }
+
+    private static int ShowLogTail(LogStore store, string name, int tail)
+    {
         var log = store.ReadTail(name, tail);
         if (log is null)
         {
@@ -958,7 +1003,19 @@ internal static class Program
         {
             switch (rest[i])
             {
-                case "--distro" when i + 1 < rest.Count:
+                case "--distro":
+                    if (i + 1 >= rest.Count || rest[i + 1].StartsWith("-", StringComparison.Ordinal))
+                    {
+                        Console.Error.WriteLine("option --distro requires a value");
+                        return 1;
+                    }
+
+                    if (onlyDistro is not null)
+                    {
+                        Console.Error.WriteLine("option --distro specified more than once");
+                        return 1;
+                    }
+
                     onlyDistro = rest[++i];
                     break;
                 default:
@@ -1050,7 +1107,7 @@ internal static class Program
         if (refusal is not null)
         {
             Console.WriteLine($"watchdog: {refusal}");
-            return 0;
+            return 1;
         }
 
         Console.WriteLine($"watchdog: checking {UsageScope(config)} every {config.Watchdog.CheckSeconds}s; Ctrl+C to stop");
@@ -1247,6 +1304,32 @@ internal static class Program
         {
             Console.Error.WriteLine($"unexpected argument: {extra[0]} (pnr guard {action}{(action == "status" ? " [--live]" : "")})");
             return 1;
+        }
+
+        // validate the action shape before LoadConfig: bad input must not create a missing config
+        switch (action)
+        {
+            case "status":
+                break;
+            case "settings" or "wsl":
+                if (rest.FirstOrDefault() != "sync")
+                {
+                    Console.Error.WriteLine($"unknown action: pnr guard {action} sync");
+                    return 1;
+                }
+
+                break;
+            case "ban" or "policy" or "sysproxy":
+                if (rest.FirstOrDefault() is not ("on" or "off"))
+                {
+                    Console.Error.WriteLine($"unknown action: pnr guard {action} on|off");
+                    return 1;
+                }
+
+                break;
+            default:
+                Console.Error.WriteLine($"unknown action: {action} (status [--live] | ban on|off | policy on|off | settings sync | wsl sync | sysproxy on|off)");
+                return 1;
         }
 
         var config = LoadConfig();
@@ -1507,19 +1590,6 @@ internal static class Program
         return AppConfigStore.LoadOrCreate(_profile.ConfigPath);
     }
 
-    private static string? ParseOption(string[] args, string name)
-    {
-        for (var i = 1; i < args.Length - 1; i++)
-        {
-            if (args[i] == name)
-            {
-                return args[i + 1];
-            }
-        }
-
-        return null;
-    }
-
     /// <summary>Synchronous IProgress: without a synchronization context Progress&lt;T&gt; would print out of order from the thread pool.</summary>
     /// <summary>The one step printer shared by every CLI flow that reports chain progress.</summary>
     private static SyncProgress<ChainStep> ChainStepProgress(string indent = "") =>
@@ -1677,6 +1747,10 @@ internal static class Program
             pnr config path      config path of the profile
             pnr config init      create the config of the profile if missing
             pnr --version        print the version
+
+            exit codes: 0 success or normal no-op, 1 failure or refusal (including watchdog
+                        beside a running stopper), 2 check unhealthy or helper usage error,
+                        130 cancelled by Ctrl+C
             """);
         return 0;
     }

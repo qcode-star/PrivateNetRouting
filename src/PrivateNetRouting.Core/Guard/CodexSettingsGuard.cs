@@ -1097,12 +1097,12 @@ public sealed class CodexSettingsGuard(AppConfig config)
 
     // the whole key, bare or quoted: not the tail of another bare key (no_respect_system_proxy)
     // or of a dotted one (x.respect_system_proxy); one pattern per maintained key
-    private static readonly Dictionary<string, System.Text.RegularExpressions.Regex> InlineFlags = [];
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, System.Text.RegularExpressions.Regex> InlineFlags = [];
 
     private static System.Text.RegularExpressions.Regex InlineFlagOf(string key) =>
-        InlineFlags.TryGetValue(key, out var pattern)
-            ? pattern
-            : InlineFlags[key] = new($@"(?<![\w.\-""'])([""']?){key}\1\s*=\s*(true|false)\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        InlineFlags.GetOrAdd(
+            key,
+            k => new($@"(?<![\w.\-""'])([""']?){k}\1\s*=\s*(true|false)\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant));
 
     private static FlagLocation Locate(IReadOnlyList<string> lines, string key)
     {

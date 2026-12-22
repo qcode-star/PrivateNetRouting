@@ -100,9 +100,11 @@ public static class CodexEnvFile
         foreach (var line in text.Split('\n'))
         {
             var entry = EntryLineOf(line.TrimEnd('\r'));
-            if (entry is { } item && !found.ContainsKey(item.Key)
+            if (entry is { } item
                 && Keys.Any(k => k.Equals(item.Key, StringComparison.OrdinalIgnoreCase)))
             {
+                // the last occurrence wins, like the dotenv loaders: a stale duplicate after the
+                // good line is not up to date
                 found[item.Key] = item.Value;
             }
         }

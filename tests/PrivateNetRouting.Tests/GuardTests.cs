@@ -41,6 +41,21 @@ public partial class GuardTests : IDisposable
     }
 
     [Fact]
+    public void HostsBlockCanBeAppliedAndRemovedWhenTheFileDoesNotExistYet()
+    {
+        var path = Path.Combine(_tempDir, "hosts-absent-apply");
+
+        HostsFileBlock.Apply(path, "# >>> b", "# <<< b", "# c", ["claude.ai"]);
+
+        Assert.True(File.Exists(path));
+        Assert.Contains("0.0.0.0 claude.ai", File.ReadAllText(path));
+        Assert.True(HostsFileBlock.Read(path, "# >>> b", "# <<< b", "# c", ["claude.ai"]).Current);
+
+        HostsFileBlock.Remove(path, "# >>> b", "# <<< b");
+        Assert.False(HostsFileBlock.Read(path, "# >>> b", "# <<< b", "# c", []).Present);
+    }
+
+    [Fact]
     public void HostsBlockWithoutEndMarkerIsNeverRewritten()
     {
         var path = Path.Combine(_tempDir, "hosts");

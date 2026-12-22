@@ -39,9 +39,9 @@ public static class AppConfigStore
 
     /// <summary>
     /// Loads the config; if the file is absent, creates it from the default values.
-    /// <paramref name="environment"/> — values of environment variables that win over this
-    /// process's own when the paths are expanded (the elevated helper gets the asking user's
-    /// profile variables: under over-the-shoulder UAC its own %APPDATA% is the administrator's).
+    /// <paramref name="environment"/> — the only variable map the paths are expanded from when
+    /// given (the elevated helper gets the asking user's variables: under over-the-shoulder UAC
+    /// its own %APPDATA% is the administrator's); null — this process's environment.
     /// </summary>
     public static AppConfig LoadOrCreate(string? path = null, IReadOnlyDictionary<string, string>? environment = null)
     {
@@ -62,7 +62,7 @@ public static class AppConfigStore
         {
             // a lost create race: another process wrote the config first — its file is the truth
             var winner = Deserialize(ReadShared(path), path);
-            AppConfigValidator.ThrowIfInvalid(winner, path);
+            AppConfigValidator.ThrowIfInvalid(winner, path, environment);
             winner.ExpandEnvironmentVariables(environment);
             return winner;
         }
@@ -85,7 +85,7 @@ public static class AppConfigStore
 
         var config = Deserialize(ReadShared(path), path);
         // per-key messages now, instead of a FormatException from deep inside the composition
-        AppConfigValidator.ThrowIfInvalid(config, path);
+        AppConfigValidator.ThrowIfInvalid(config, path, environment);
         config.ExpandEnvironmentVariables(environment);
         return config;
     }
@@ -373,6 +373,7 @@ public static class AppConfigStore
         target.Wsl = fresh.Wsl;
         target.Browser = fresh.Browser;
         target.Guard = fresh.Guard;
+        target.Profile = fresh.Profile;
         return restartRequired;
     }
 
@@ -394,6 +395,7 @@ public static class AppConfigStore
         CodexPackageName = config.Codex.PackageName,
         config.Codex.ProcessName,
         Distros = config.Wsl.Distros.Select(distro => distro.Name).ToList(),
+        config.Profile,
     };
 
     private static bool SectionDiffers<T>(T current, T fresh) =>
@@ -418,7 +420,7 @@ public static class AppConfigStore
 
 file static class AppConfigExtensions
 {
-    /// <summary>Expands environment variables in path properties (%APPDATA% etc.); <paramref name="overrides"/> win over this process's own values.</summary>
+    /// <summary>Expands environment variables in path properties (%APPDATA% etc.); with <paramref name="overrides"/> only that map is used.</summary>
     public static void ExpandEnvironmentVariables(this AppConfig config, IReadOnlyDictionary<string, string>? overrides)
     {
         string Expand(string text) => ConfigEnvironment.Expand(text, overrides);
@@ -446,20 +448,50 @@ file static class AppConfigExtensions
 public static class ConfigEnvironment
 {
     /// <summary>
-    /// Expands %NAME% of <paramref name="text"/>: the names in <paramref name="overrides"/> take
-    /// their values from the map (case-insensitive, like Windows), everything else is expanded
-    /// from this process's environment.
+    /// Expands %NAME% of <paramref name="text"/>. Without a map this process's environment is
+    /// used. With a map (the elevated helper gets the asking user's variables) only the map is a
+    /// valid source: an unknown variable name is an error instead of silently expanding from the
+    /// administrator's environment.
     /// </summary>
     public static string Expand(string text, IReadOnlyDictionary<string, string>? overrides)
     {
-        if (overrides is not null)
+        if (overrides is null)
         {
-            foreach (var (name, value) in overrides)
+            return Environment.ExpandEnvironmentVariables(text);
+        }
+
+        foreach (var (name, value) in overrides)
+        {
+            text = text.Replace($"%{name}%", value, StringComparison.OrdinalIgnoreCase);
+        }
+
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (text[i] != '%')
             {
-                text = text.Replace($"%{name}%", value, StringComparison.OrdinalIgnoreCase);
+                continue;
+            }
+
+            var end = text.IndexOf('%', i + 1);
+            if (end < 0)
+            {
+                break;
+            }
+
+            var name = text[(i + 1)..end];
+            if (name.Length > 0 && overrides.Keys.Any(key => key.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            {
+                i = end;
+                continue;
+            }
+
+            if (name.Length > 0)
+            {
+                throw new InvalidOperationException(
+                    $"config value '{text}' uses environment variable %{name}%, which is not passed to the elevated helper");
             }
         }
 
-        return Environment.ExpandEnvironmentVariables(text);
+        return text;
     }
 }

@@ -264,23 +264,24 @@ public sealed class GuardService(
             var claudeEnabled = config.Claude.Enabled;
             var codexEnabled = config.Codex.Enabled;
             var claudeOk = values.EgressProxyUrl == expected && values.DisableWslSessions == 0 && values.DisableAutoUpdates == 1;
-            GuardState policyState;
-            if (!claudeEnabled && !codexEnabled)
-            {
-                policyState = GuardState.Off; // nothing to judge: neither application is used here
-            }
-            else if (!claudeEnabled)
-            {
-                policyState = requirementsOn ? GuardState.On : GuardState.Partial;
-            }
-            else if (values.EgressProxyUrl is null)
-            {
-                policyState = GuardState.Off;
-            }
-            else
-            {
-                policyState = claudeOk && requirementsOn ? GuardState.On : GuardState.Partial;
-            }
+            // judge the two halves independently: Off only when neither application carries any
+            // policy, Partial when only one half is in place (an active requirements file must not
+            // disappear behind "policy is not set" when the Claude registry value is absent)
+            var claudeState = !claudeEnabled ? GuardState.Off
+                : values.EgressProxyUrl is null ? GuardState.Off
+                : claudeOk ? GuardState.On
+                : GuardState.Partial;
+            var codexState = !codexEnabled ? GuardState.Off
+                : requirementsError is not null ? GuardState.Partial
+                : requirementsOn ? GuardState.On
+                : requirements is { FileExists: true } ? GuardState.Partial
+                : GuardState.Off;
+            var policyState = !claudeEnabled && !codexEnabled ? GuardState.Off
+                : !claudeEnabled ? codexState
+                : !codexEnabled ? claudeState
+                : claudeState == GuardState.On && codexState == GuardState.On ? GuardState.On
+                : claudeState == GuardState.Off && codexState == GuardState.Off ? GuardState.Off
+                : GuardState.Partial;
 
             policyStatus = new EgressPolicyStatus(
                 policyState, values.EgressProxyUrl, expected, values.DisableWslSessions, values.DisableAutoUpdates)
@@ -355,7 +356,7 @@ public sealed class GuardService(
         {
             if (policy.CurrentUrl != policy.ExpectedUrl)
             {
-                parts.Add($"egressProxyUrl={policy.CurrentUrl} (expected {policy.ExpectedUrl})");
+                parts.Add($"egressProxyUrl={policy.CurrentUrl ?? "<none>"} (expected {policy.ExpectedUrl})");
             }
 
             if (policy.DisableWslSessions != 0)
@@ -369,11 +370,11 @@ public sealed class GuardService(
             }
         }
 
-        if (requirements is not null && !policy.CodexRequirementsOn)
+        if (requirements is not null)
         {
             parts.Add(requirements);
         }
-        else if (requirements is null && !policy.CodexEnabled)
+        else if (!policy.CodexEnabled)
         {
             parts.Add("codex requirements skipped (codex.enabled=false)");
         }

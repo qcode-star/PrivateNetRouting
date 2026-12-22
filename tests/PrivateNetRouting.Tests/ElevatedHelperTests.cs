@@ -217,8 +217,10 @@ public class ElevatedHelperTests : IDisposable
         Assert.Equal(@"C:\Users\asker\AppData\Roaming\PrivateNetRouting\sidecar",
             ConfigEnvironment.Expand(@"%APPDATA%\PrivateNetRouting\sidecar", map));
         Assert.Equal(@"C:\Users\asker\AppData\Roaming\x", ConfigEnvironment.Expand(@"%appdata%\x", map)); // case-insensitive
-        // a variable outside the map comes from the process itself
-        Assert.Equal(Environment.ExpandEnvironmentVariables(@"%SystemRoot%\x"), ConfigEnvironment.Expand(@"%SystemRoot%\x", map));
+        // with a map, a variable outside it is an error, never the administrator's own value
+        var unknown = Assert.Throws<InvalidOperationException>(() => ConfigEnvironment.Expand(@"%SystemRoot%\x", map));
+        Assert.Contains("%SystemRoot%", unknown.Message);
+        // without a map, the process environment is used as before
         Assert.Equal(Environment.ExpandEnvironmentVariables(@"%APPDATA%\x"), ConfigEnvironment.Expand(@"%APPDATA%\x", null));
     }
 
@@ -226,7 +228,7 @@ public class ElevatedHelperTests : IDisposable
     public void TheHelperConfigIsExpandedWithTheAskingUsersVariables()
     {
         var configPath = Path.Combine(_dir, "appsettings.json");
-        var map = new Dictionary<string, string>
+        var map = new Dictionary<string, string>(ElevatedHelperArguments.CurrentProfileEnvironment(), StringComparer.OrdinalIgnoreCase)
         {
             ["APPDATA"] = @"C:\Users\asker\AppData\Roaming",
             ["LOCALAPPDATA"] = @"C:\Users\asker\AppData\Local",

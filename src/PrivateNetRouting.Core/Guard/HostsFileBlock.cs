@@ -72,8 +72,7 @@ public static class HostsFileBlock
     /// <summary>Writes (or updates) the block; if already current, the file is left untouched.</summary>
     public static void Apply(string path, string begin, string end, string comment, IReadOnlyList<string> domains)
     {
-        var (encoding, bom) = DetectEncoding(File.ReadAllBytes(path));
-        var lines = File.ReadAllLines(path, encoding);
+        var (encoding, bom, lines) = ReadForWrite(path);
         ThrowIfUnterminated(lines, begin, end);
         var (kept, current) = Split(lines, begin, end);
         var desired = BuildLines(begin, end, domains, comment);
@@ -88,8 +87,7 @@ public static class HostsFileBlock
     /// <summary>Removes the block; if absent, the file is left untouched (but trailing blank lines are not trimmed).</summary>
     public static void Remove(string path, string begin, string end)
     {
-        var (encoding, bom) = DetectEncoding(File.ReadAllBytes(path));
-        var lines = File.ReadAllLines(path, encoding);
+        var (encoding, bom, lines) = ReadForWrite(path);
         ThrowIfUnterminated(lines, begin, end);
         var (kept, current) = Split(lines, begin, end);
         if (current.Count == 0)
@@ -229,6 +227,12 @@ public static class HostsFileBlock
         var temp = Path.Combine(Path.GetDirectoryName(path)!, $".pnr-hosts-{Guid.NewGuid():N}.tmp");
         try
         {
+            var directory = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
             File.WriteAllBytes(temp, payload);
             ReplaceWithRetry(temp, path);
         }
@@ -244,6 +248,22 @@ public static class HostsFileBlock
 
             throw;
         }
+    }
+
+    /// <summary>
+    /// Reads the existing file for a rewrite; a missing hosts file is treated as an empty file
+    /// (a custom path not created yet, or a system without hosts), so Apply/Remove can create it.
+    /// </summary>
+    private static (Encoding Encoding, bool Bom, string[] Lines) ReadForWrite(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return (new UTF8Encoding(false), false, []);
+        }
+
+        var bytes = File.ReadAllBytes(path);
+        var (encoding, bom) = DetectEncoding(bytes);
+        return (encoding, bom, File.ReadAllLines(path, encoding));
     }
 
     /// <summary>

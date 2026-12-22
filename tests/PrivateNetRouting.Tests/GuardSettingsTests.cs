@@ -43,6 +43,23 @@ public partial class GuardTests
         Assert.Empty(Directory.GetFiles(_tempDir, "settings.json.pnr-bak-*"));
     }
 
+    [Theory]
+    [InlineData("""{ "env": "http://old:1", "other": 1 }""")]
+    [InlineData("""{ "env": null }""")]
+    [InlineData("""{ "env": [1, 2] }""")]
+    public void SettingsReadReportsANonObjectEnvAsUnknown(string content)
+    {
+        var config = SettingsConfig();
+        File.WriteAllText(config.Claude.SettingsPath, content);
+        var guard = new ClaudeSettingsGuard(config);
+
+        var status = guard.Read();
+
+        Assert.Equal(GuardState.Unknown, status.State);
+        Assert.Contains("not a JSON object", status.Detail);
+        Assert.Equal(content, File.ReadAllText(config.Claude.SettingsPath));
+    }
+
     [Fact]
     public void SettingsSyncPreservesKeysAndBackups()
     {

@@ -276,6 +276,27 @@ public partial class GuardTests
     }
 
     [Fact]
+    public async Task StatusReportsActiveCodexRequirementsWhenTheClaudeRegistryValueIsAbsent()
+    {
+        var config = new AppConfig
+        {
+            Guard = new GuardConfig { HostsFile = Path.Combine(_tempDir, "hosts-codex-only-policy") },
+        };
+        var service = MakeService(
+            config,
+            new FakeEgressPolicyStore(), // no HKLM Claude values at all
+            new FakeBanSystemOps(),
+            new FakeSystemProxyStore(),
+            new FakeElevatedRunner(),
+            out _);
+
+        var snapshot = await service.GetStatusAsync(CancellationToken.None);
+
+        Assert.Equal(GuardState.Partial, snapshot.Policy.State);
+        Assert.Contains("Codex requirements up to date", snapshot[GuardKind.EgressPolicy].Detail);
+    }
+
+    [Fact]
     public async Task StatusOfAPolicyWithClaudeOffJudgesOnlyCodexRequirements()
     {
         var config = new AppConfig
@@ -583,6 +604,11 @@ public partial class GuardTests
         Assert.True(CodexEnvFile.UpToDate(CodexEnvFile.Apply(null, values), values));
         Assert.False(CodexEnvFile.UpToDate("HTTP_PROXY=http://127.0.0.1:18081\n", values));
         Assert.False(CodexEnvFile.UpToDate(null, values));
+
+        // a duplicate: the last occurrence wins (a stale copy after the good line is not up to date)
+        var duplicate = CodexEnvFile.Apply(null, values)
+            + "HTTP_PROXY=http://127.0.0.1:9999\n";
+        Assert.False(CodexEnvFile.UpToDate(duplicate, values));
     }
 
     [Fact]

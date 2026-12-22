@@ -528,6 +528,42 @@ public partial class GuardTests
     }
 
     [Fact]
+    public void Base64ProbeBodiesCannotForgeTheEndMarker()
+    {
+        var conf = "[boot]\ncommand=\"docker start things\"\nWSLCONF=END\n";
+        var body = Convert.ToBase64String(Encoding.UTF8.GetBytes(conf));
+        var output = $"WSLCONF=present\nWSLCONF=base64\n{body}\nWSLCONF=END\nSETTINGS=missing\n";
+
+        var read = WslConfigGuard.ParseRead(output);
+
+        Assert.Equal(conf, read.WslConfText);
+    }
+
+    [Fact]
+    public async Task StatusOfACodexOnlyProfileDoesNotReportClaudeSettingsDrift()
+    {
+        var runner = new FakeWslRunner
+        {
+            Installed = ["d1"],
+            Running = ["d1"],
+            ProbeOutput = _ => WslProbeInSync("u1").Replace(
+                CodexConfigInSync,
+                "CODEXCFG=present\n[features]\nrespect_system_proxy = false\nCODEXCFG=END\n"),
+        };
+        var guard = new WslConfigGuard(
+            WslConfig("on", syncClaude: false, syncCodex: true, ("d1", "u1")),
+            runner,
+            gatewayProvider: () => IPAddress.Parse("192.0.2.1"));
+
+        var status = await guard.ReadAsync(CancellationToken.None);
+
+        var distro = Assert.Single(status.Distros);
+        Assert.Equal(GuardState.Partial, distro.State);
+        Assert.Contains("codex config.toml", distro.Reason);
+        Assert.DoesNotContain("settings", distro.Reason);
+    }
+
+    [Fact]
     public async Task ADistroSettingsFileWithABomIsReadAndJudged()
     {
         // a settings.json saved with a UTF-8 BOM (an editor on the Windows side): cat keeps it
@@ -685,6 +721,7 @@ public partial class GuardTests
         var root = Assert.Single(runner.Scripts, s => s.Distro == "d1" && s.User == "root" && s.Script.Contains("10-claude-proxy.sh"));
         Assert.Contains("/etc/wsl.d/startup/10-claude-proxy.sh", root.Script);
         Assert.Contains("pnr_bak \"$SCRIPT\" BACKUP", root.Script);
+        Assert.Contains("chmod 755 \"$SCRIPT\" ||", root.Script);
         Assert.DoesNotContain("chmod 755", settings.Script);
         Assert.True(d1.SettingsWritten);
         Assert.True(d1.ScriptWritten);

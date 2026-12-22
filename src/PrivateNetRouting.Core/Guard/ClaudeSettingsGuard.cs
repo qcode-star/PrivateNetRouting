@@ -90,6 +90,13 @@ public sealed class ClaudeSettingsGuard(AppConfig config)
         try
         {
             var root = ReadRootOrEmpty(config.Claude.SettingsPath);
+            // an "env" that is not an object is the owner's to fix (Sync refuses it too): Unknown,
+            // not Partial — the file is left untouched and its state is not judgeable
+            if (root.ContainsKey("env") && root["env"] is not JsonObject)
+            {
+                throw new InvalidDataException($"settings.json \"env\" is not a JSON object: {config.Claude.SettingsPath} — fix it by hand, the file is left untouched");
+            }
+
             var env = ReadEnvOf(root);
             var proxy = ClaudeSettingsShape.Text(env?["HTTPS_PROXY"]);
             var noProxy = ClaudeSettingsShape.Text(env?["NO_PROXY"]);
