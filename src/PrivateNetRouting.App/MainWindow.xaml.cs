@@ -255,13 +255,20 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Minimizing hides to the tray (the app keeps running) — same as closing the window.</summary>
+    /// <summary>
+    /// Minimizing hides to the tray (the app keeps running) — same as closing the window. Without a
+    /// tray icon nothing could bring a hidden window back, so it stays an ordinary minimize.
+    /// </summary>
     protected override void OnStateChanged(EventArgs e)
     {
         base.OnStateChanged(e);
         if (WindowState == WindowState.Minimized)
         {
-            Hide();
+            if (_tray is not null)
+            {
+                Hide();
+            }
+
             return;
         }
 
