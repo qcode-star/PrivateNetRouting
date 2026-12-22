@@ -675,9 +675,11 @@ internal static class Program
         var progress = ChainStepProgress();
 
         var restart = false;
+        var keptWithoutProxy = false;
         if (!checkOnly)
         {
-            var answer = ConfirmRestart(runtime.Launcher.InspectRunning(), "Claude", forceRestart);
+            var running = runtime.Launcher.InspectRunning();
+            var answer = ConfirmRestart(running, "Claude", forceRestart);
             if (answer is null)
             {
                 runtime.Launcher.NoteRestartDeclined();
@@ -686,6 +688,8 @@ internal static class Program
             }
 
             restart = answer.Value;
+            // nobody to ask: the start only activates the copy that runs without the proxy
+            keptWithoutProxy = !restart && running.State == RunningAppState.WithoutProxy;
         }
 
         var result = await HandOverOnFailureAsync(
@@ -696,6 +700,12 @@ internal static class Program
         if (result.Outcome == LaunchOutcome.CheckOnly)
         {
             return ReportCheckOnly(result.ProxyResponding, runtime.Launcher.ProxyUrl);
+        }
+
+        if (keptWithoutProxy)
+        {
+            Console.WriteLine("claude is still the running copy without the proxy (nothing restarted); pass --restart");
+            return handedOver ? 0 : 1;
         }
 
         Console.WriteLine(result.RestartedExisting
@@ -903,9 +913,11 @@ internal static class Program
         var progress = ChainStepProgress();
 
         var restart = false;
+        var keptWithoutProxy = false;
         if (!checkOnly)
         {
-            var answer = ConfirmRestart(runtime.CodexLauncher.InspectRunning(), "Codex", forceRestart);
+            var running = runtime.CodexLauncher.InspectRunning();
+            var answer = ConfirmRestart(running, "Codex", forceRestart);
             if (answer is null)
             {
                 runtime.CodexLauncher.NoteRestartDeclined();
@@ -914,6 +926,8 @@ internal static class Program
             }
 
             restart = answer.Value;
+            // nobody to ask: the start only activates the copy that runs without the proxy
+            keptWithoutProxy = !restart && running.State == RunningAppState.WithoutProxy;
         }
 
         var result = await HandOverOnFailureAsync(
@@ -924,6 +938,12 @@ internal static class Program
         if (result.Outcome == CodexLaunchOutcome.CheckOnly)
         {
             return ReportCheckOnly(result.ProxyResponding, runtime.CodexLauncher.ProxyUrl);
+        }
+
+        if (keptWithoutProxy)
+        {
+            Console.WriteLine("codex is still the running copy without the proxy (nothing restarted); pass --restart");
+            return handedOver ? 0 : 1;
         }
 
         Console.WriteLine(result.RestartedExisting
