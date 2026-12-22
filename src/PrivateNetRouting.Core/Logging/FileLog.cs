@@ -1,4 +1,5 @@
 using System.Security.AccessControl;
+using PrivateNetRouting.Core.SystemOps;
 
 namespace PrivateNetRouting.Core.Logging;
 
@@ -47,17 +48,9 @@ internal static class LogRotation
         }
     }
 
-    private static FileStream AcquireRotationLock(string full)
-    {
-        try
-        {
-            return new FileStream(full + LockSuffix, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
-        }
-        catch (IOException ex) when ((ex.HResult & 0xFFFF) is 32 or 33)
-        {
-            throw new IOException($"another process is rotating {Path.GetFileName(full)}", ex);
-        }
-    }
+    private static FileStream AcquireRotationLock(string full) =>
+        ExclusiveFile.TryOpen(full + LockSuffix, options: FileOptions.DeleteOnClose)
+        ?? throw new IOException($"another process is rotating {Path.GetFileName(full)}");
 
     private static void ShiftLocked(string full, int keep)
     {

@@ -13,19 +13,18 @@ public static class FileLock
         var deadline = DateTime.UtcNow + wait;
         while (true)
         {
-            try
+            if (ExclusiveFile.TryOpen(path, FileAccess.Read) is { } stream)
             {
-                return File.Open(path, FileMode.OpenOrCreate, FileAccess.Read, FileShare.None);
+                return stream;
             }
-            catch (IOException) when (DateTime.UtcNow < deadline)
-            {
-                await Task.Delay(50, ct).ConfigureAwait(false);
-            }
-            catch (IOException)
+
+            if (DateTime.UtcNow >= deadline)
             {
                 throw new IOException(
                     $"another process is holding the lock on {targetFile} (waited {wait.TotalSeconds}s)");
             }
+
+            await Task.Delay(50, ct).ConfigureAwait(false);
         }
     }
 

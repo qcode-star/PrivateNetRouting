@@ -1,6 +1,7 @@
 using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.Logging;
 using PrivateNetRouting.Core.Net.Proxy;
+using PrivateNetRouting.Core.SystemOps;
 
 namespace PrivateNetRouting.Core.Chain;
 
@@ -426,28 +427,28 @@ public sealed class ChainSupervisor(
         {
             try
             {
-                var stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
-                if (waiting)
+                if (ExclusiveFile.TryOpen(path, options: FileOptions.DeleteOnClose) is { } stream)
                 {
-                    log.Info("chain: the other process's chain operation is over, proceeding");
-                    Report(progress, LockComponent, ChainStepStatus.Done, "the other operation is over");
-                }
+                    if (waiting)
+                    {
+                        log.Info("chain: the other process's chain operation is over, proceeding");
+                        Report(progress, LockComponent, ChainStepStatus.Done, "the other operation is over");
+                    }
 
-                return stream;
-            }
-            catch (IOException ex) when (IsHeldByAnotherProcess(ex))
-            {
-                if (!waiting)
-                {
-                    waiting = true;
-                    log.Info($"chain: another process runs a chain operation ({path} is held), waiting for it");
-                    Report(progress, LockComponent, ChainStepStatus.Active, "waiting for another process's chain operation");
+                    return stream;
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 log.Warn($"chain: the operation lock {path} cannot be opened, running without it: {ex.Message}");
                 return NoOperationLock.Instance;
+            }
+
+            if (!waiting)
+            {
+                waiting = true;
+                log.Info($"chain: another process runs a chain operation ({path} is held), waiting for it");
+                Report(progress, LockComponent, ChainStepStatus.Active, "waiting for another process's chain operation");
             }
 
             await Task.Delay(50, waitToken).ConfigureAwait(false);
@@ -464,11 +465,7 @@ public sealed class ChainSupervisor(
         var path = OperationLockPath;
         try
         {
-            return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
-        }
-        catch (IOException ex) when (IsHeldByAnotherProcess(ex))
-        {
-            return null;
+            return ExclusiveFile.TryOpen(path, options: FileOptions.DeleteOnClose);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -476,9 +473,6 @@ public sealed class ChainSupervisor(
             return NoOperationLock.Instance;
         }
     }
-
-    /// <summary>ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION: another handle holds the file.</summary>
-    private static bool IsHeldByAnotherProcess(IOException ex) => (ex.HResult & 0xFFFF) is 32 or 33;
 
     private sealed class NoOperationLock : IDisposable
     {

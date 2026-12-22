@@ -188,6 +188,18 @@ public class WatchdogSupervisorTests : IDisposable
         Assert.Equal([22], supervisor.FindStopperPids());
     }
 
+    /// <summary>A lock file that cannot be opened at all is not "held": the start goes on at once.</summary>
+    [Fact]
+    public async Task AnUnopenableSpawnLockDoesNotDelayTheStart()
+    {
+        var lockPath = Path.Combine(_logDir, "watchdog.spawn.lock");
+        Directory.CreateDirectory(lockPath); // a path that never opens as a file
+        var finder = new FakeFinderByName();
+        finder.ByName["pnr.exe"] = [new(22, "pnr.exe watchdog")];
+
+        await Create(finder).StartAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
     /// <summary>
     /// Two starts close together (the GUI and a CLI raise): the second one must wait for the first
     /// spawn to become visible in the process list instead of seeing "no stopper" and spawning again.

@@ -244,15 +244,21 @@ public sealed class WatchdogSupervisor(
         {
             try
             {
-                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+                if (ExclusiveFile.TryOpen(path, options: FileOptions.DeleteOnClose) is { } stream)
+                {
+                    return stream;
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                if (DateTime.UtcNow >= deadline)
-                {
-                    log.Warn($"watchdog: the spawn lock {path} is still held after {SpawnLockWait.TotalSeconds:0}s, starting without it: {ex.Message}");
-                    return NoLock.Instance;
-                }
+                log.Warn($"watchdog: the spawn lock {path} cannot be opened, starting without it: {ex.Message}");
+                return NoLock.Instance;
+            }
+
+            if (DateTime.UtcNow >= deadline)
+            {
+                log.Warn($"watchdog: the spawn lock {path} is still held after {SpawnLockWait.TotalSeconds:0}s, starting without it");
+                return NoLock.Instance;
             }
 
             await Task.Delay(50, ct).ConfigureAwait(false);
