@@ -2,6 +2,8 @@ using System.Runtime.ExceptionServices;
 using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.SystemOps;
 
+using static PrivateNetRouting.Core.Guard.TomlLineEditor;
+
 namespace PrivateNetRouting.Core.Guard;
 
 /// <summary>
@@ -268,7 +270,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
     /// </summary>
     internal static string Apply(string? existing)
     {
-        var newline = existing is not null && existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var newline = NewlineOf(existing);
         var lines = SplitLines(existing ?? "");
         RefuseNonTableFeature(lines);
 
@@ -279,7 +281,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
             ApplyFeature(lines, FeatureKeys[i]);
         }
 
-        return string.Join(newline, lines) + newline;
+        return Join(lines, newline);
     }
 
     /// <summary>
@@ -312,13 +314,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
         }
         else
         {
-            if (lines.Count > 0 && lines[^1].Trim().Length > 0)
-            {
-                lines.Add("");
-            }
-
-            lines.Add($"[{SectionName}]");
-            lines.Add(flagLine);
+            AppendSection(lines, SectionName, [(key, FlagValue)]);
         }
     }
 
@@ -393,7 +389,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
             return existing;
         }
 
-        var newline = existing is not null && existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var newline = NewlineOf(existing);
         var lines = SplitLines(existing ?? "");
         RefuseUnsupportedNetworkShapes(lines);
 
@@ -402,14 +398,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
         if (network is null)
         {
             var domains = FindSection(lines, structural, DomainsSection);
-            var block = new List<string>();
-            if (lines.Count > 0 && lines[^1].Trim().Length > 0)
-            {
-                block.Add("");
-            }
-
-            block.Add($"[{NetworkSection}]");
-            block.AddRange(NetworkKeys.Select(key => $"{key.Key} = {key.Value}"));
+            var block = SectionBlock(lines, NetworkSection, NetworkKeys);
             if (domains is { } bounds)
             {
                 // the sub-table already exists and implicitly defines the parent: the parent
@@ -431,20 +420,14 @@ public sealed class CodexSettingsGuard(AppConfig config)
         var domainSection = FindSection(lines, structural, DomainsSection);
         if (domainSection is null)
         {
-            if (lines.Count > 0 && lines[^1].Trim().Length > 0)
-            {
-                lines.Add("");
-            }
-
-            lines.Add($"[{DomainsSection}]");
-            lines.AddRange(DomainKeys.Select(key => $"{key.Key} = {key.Value}"));
+            AppendSection(lines, DomainsSection, DomainKeys);
         }
         else
         {
             SetSectionKeys(lines, structural, domainSection.Value.Header, domainSection.Value.End, DomainKeys);
         }
 
-        return string.Join(newline, lines) + newline;
+        return Join(lines, newline);
     }
 
     /// <summary>
@@ -463,7 +446,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
             return existing;
         }
 
-        var newline = existing is not null && existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var newline = NewlineOf(existing);
         var lines = SplitLines(existing ?? "");
         RefuseUnsupportedPrivacyShapes(lines, "config.toml", PrivacySections.Select(s => s.Section));
 
@@ -476,17 +459,11 @@ public sealed class CodexSettingsGuard(AppConfig config)
                 continue;
             }
 
-            if (lines.Count > 0 && lines[^1].Trim().Length > 0)
-            {
-                lines.Add("");
-            }
-
-            lines.Add($"[{section}]");
-            lines.AddRange(keys.Select(key => $"{key.Key} = {key.Value}"));
+            AppendSection(lines, section, keys);
         }
 
         ApplyRootSwitch(lines, UpdateCheckKey, UpdateCheckValue);
-        return string.Join(newline, lines) + newline;
+        return Join(lines, newline);
     }
 
     /// <summary>Sets (or inserts above the first table header) a top-level boolean switch.</summary>
@@ -559,7 +536,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
             return existing;
         }
 
-        var newline = existing is not null && existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var newline = NewlineOf(existing);
         var lines = SplitLines(existing ?? "");
         RefuseNonTableFeature(lines);
         RefuseUnsupportedPrivacyShapes(lines, "requirements.toml", ["feedback"]); // no analytics here
@@ -574,17 +551,11 @@ public sealed class CodexSettingsGuard(AppConfig config)
         }
         else
         {
-            if (lines.Count > 0 && lines[^1].Trim().Length > 0)
-            {
-                lines.Add("");
-            }
-
-            lines.Add("[feedback]");
-            lines.Add("enabled = false");
+            AppendSection(lines, "feedback", [("enabled", "false")]);
         }
 
         ApplyRootSwitch(lines, UpdateCheckKey, UpdateCheckValue);
-        return string.Join(newline, lines) + newline;
+        return Join(lines, newline);
     }
 
     /// <summary>
@@ -652,161 +623,8 @@ public sealed class CodexSettingsGuard(AppConfig config)
             return null;
         }
 
-        var newline = existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        return string.Join(newline, kept) + newline;
-    }
-
-    /// <summary>Keys of a section, normalized and with the value's inline comment stripped; null — no such section.</summary>
-    private static Dictionary<string, string>? ReadSectionKeys(IReadOnlyList<string> lines, bool[] structural, string name)
-    {
-        if (FindSection(lines, structural, name) is not { } bounds)
-        {
-            return null;
-        }
-
-        var keys = new Dictionary<string, string>(StringComparer.Ordinal);
-        for (var i = bounds.Header + 1; i < bounds.End; i++)
-        {
-            if (!structural[i])
-            {
-                continue;
-            }
-
-            var trimmed = lines[i].Trim();
-            var key = KeyOf(trimmed);
-            if (key is not null && !keys.ContainsKey(key))
-            {
-                keys[key] = ValueOf(trimmed);
-            }
-        }
-
-        return keys;
-    }
-
-    /// <summary>The section header and the line where it ends (the next header or the end of the file).</summary>
-    private static (int Header, int End)? FindSection(IReadOnlyList<string> lines, bool[] structural, string name)
-    {
-        var header = -1;
-        for (var i = 0; i < lines.Count; i++)
-        {
-            if (!structural[i])
-            {
-                continue;
-            }
-
-            var trimmed = lines[i].Trim();
-            if (!trimmed.StartsWith('[') || trimmed.IndexOf(']') <= 1)
-            {
-                continue;
-            }
-
-            if (header < 0)
-            {
-                if (HeaderName(trimmed) == name)
-                {
-                    header = i;
-                }
-            }
-            else
-            {
-                return (header, i);
-            }
-        }
-
-        return header < 0 ? null : (header, lines.Count);
-    }
-
-    /// <summary>
-    /// The top-level key and its value; null when the key is absent from the root region. A key
-    /// after the first table header belongs to that table, not to the root.
-    /// </summary>
-    private static (int Index, string Value)? FindRootKey(IReadOnlyList<string> lines, bool[] structural, string key)
-    {
-        for (var i = 0; i < lines.Count; i++)
-        {
-            if (!structural[i])
-            {
-                continue;
-            }
-
-            var trimmed = lines[i].Trim();
-            if (trimmed.StartsWith('[') && trimmed.IndexOf(']') > 1)
-            {
-                return null;
-            }
-
-            if (KeyOf(trimmed) == key)
-            {
-                return (i, ValueOf(trimmed));
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>The first table header; -1 — the file has no table header.</summary>
-    private static int FirstHeader(IReadOnlyList<string> lines, bool[] structural)
-    {
-        for (var i = 0; i < lines.Count; i++)
-        {
-            if (!structural[i])
-            {
-                continue;
-            }
-
-            var trimmed = lines[i].Trim();
-            if (trimmed.StartsWith('[') && trimmed.IndexOf(']') > 1)
-            {
-                return i;
-            }
-        }
-
-        return -1;
-    }
-
-    /// <summary>
-    /// Rewrites the maintained keys of a section, inserting the missing ones right after its
-    /// header in the declared order; foreign keys of the section stay where they are.
-    /// </summary>
-    private static void SetSectionKeys(
-        List<string> lines,
-        bool[] structural,
-        int header,
-        int end,
-        IReadOnlyList<(string Key, string Value)> keys)
-    {
-        var existing = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (var i = header + 1; i < end; i++)
-        {
-            if (!structural[i])
-            {
-                continue;
-            }
-
-            var key = KeyOf(lines[i].Trim());
-            if (key is not null && !existing.ContainsKey(key))
-            {
-                existing[key] = i;
-            }
-        }
-
-        var missing = new List<(string Key, string Value)>();
-        foreach (var (key, value) in keys)
-        {
-            if (existing.TryGetValue(NormalizeKey(key), out var index))
-            {
-                lines[index] = ReplaceValueWith(lines[index], value);
-            }
-            else
-            {
-                missing.Add((key, value));
-            }
-        }
-
-        for (var i = missing.Count - 1; i >= 0; i--)
-        {
-            lines.Insert(header + 1, $"{missing[i].Key} = {missing[i].Value}");
-        }
+        var newline = NewlineOf(existing);
+        return Join(kept, newline);
     }
 
     /// <summary>
@@ -914,33 +732,6 @@ public sealed class CodexSettingsGuard(AppConfig config)
         }
     }
 
-    /// <summary>Every structural key line of the TOML text with its current section ("" at the root).</summary>
-    private static IEnumerable<(int Index, string Section, string Key, string Value, string Trimmed)> SectionKeyEntries(
-        IReadOnlyList<string> lines, bool[] structural)
-    {
-        var current = "";
-        for (var i = 0; i < lines.Count; i++)
-        {
-            if (!structural[i])
-            {
-                continue;
-            }
-
-            var trimmed = lines[i].Trim();
-            if (trimmed.StartsWith('[') && trimmed.IndexOf(']') > 1)
-            {
-                current = HeaderName(trimmed);
-                continue;
-            }
-
-            var key = KeyOf(trimmed);
-            if (key is not null)
-            {
-                yield return (i, current, key, ValueOf(trimmed), trimmed);
-            }
-        }
-    }
-
     /// <summary>
     /// A root `analytics = { … }` / `feedback = { … }` inline table or dotted `analytics.*` /
     /// `feedback.*` keys define the same table in a shape the line editor cannot extend without
@@ -958,7 +749,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
             }
 
             var trimmed = lines[i].Trim();
-            if (trimmed.StartsWith('[') && trimmed.IndexOf(']') > 1)
+            if (IsHeader(trimmed))
             {
                 current = HeaderName(trimmed);
                 continue;
@@ -1124,78 +915,6 @@ public sealed class CodexSettingsGuard(AppConfig config)
         return true;
     }
 
-    /// <summary>Top-level comma-separated entries of an inline table body (quotes and nested containers kept intact).</summary>
-    private static List<string> SplitInlineEntries(string body)
-    {
-        var entries = new List<string>();
-        var start = 0;
-        var depth = 0;
-        var quote = '\0';
-        for (var i = 0; i < body.Length; i++)
-        {
-            var c = body[i];
-            if (quote != '\0')
-            {
-                if (c == '\\' && quote == '"')
-                {
-                    i++;
-                }
-                else if (c == quote)
-                {
-                    quote = '\0';
-                }
-
-                continue;
-            }
-
-            if (c is '"' or '\'')
-            {
-                quote = c;
-            }
-            else if (c is '{' or '[')
-            {
-                depth++;
-            }
-            else if (c is '}' or ']')
-            {
-                depth--;
-            }
-            else if (c == ',' && depth == 0)
-            {
-                entries.Add(body[start..i]);
-                start = i + 1;
-            }
-        }
-
-        entries.Add(body[start..]);
-        return entries;
-    }
-
-    private static string Unquote(string value)
-    {
-        var trimmed = value.Trim();
-        return trimmed.Length >= 2 && trimmed[0] == trimmed[^1] && trimmed[0] is '"' or '\''
-            ? trimmed[1..^1]
-            : trimmed;
-    }
-
-    /// <summary>
-    /// Splits a TOML text into lines without terminators, dropping the empty tail of a trailing
-    /// newline (a text without one is written back with a terminator — the usual TOML style).
-    /// </summary>
-    private static List<string> SplitLines(string text)
-    {
-        var lines = text.Length == 0
-            ? []
-            : text.Split('\n').Select(line => line.TrimEnd('\r')).ToList();
-        if (lines.Count > 0 && lines[^1].Length == 0)
-        {
-            lines.RemoveAt(lines.Count - 1);
-        }
-
-        return lines;
-    }
-
     /// <summary>Where the flag lives: the key line (if any) and the bounds of the [features] table.</summary>
     private readonly record struct FlagLocation(
         int KeyIndex,
@@ -1234,7 +953,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
             }
 
             var trimmed = lines[i].Trim();
-            if (trimmed.StartsWith('[') && trimmed.IndexOf(']') > 1)
+            if (IsHeader(trimmed))
             {
                 var name = HeaderName(trimmed);
                 if (sectionStart >= 0 && sectionEnd < 0)
@@ -1278,158 +997,6 @@ public sealed class CodexSettingsGuard(AppConfig config)
         return new FlagLocation(-1, false, inlineValue, sectionStart, sectionEnd < 0 ? lines.Count : sectionEnd, inlineIndex, siblingIndex);
     }
 
-    /// <summary>
-    /// Marks the structural lines: those that start outside any value — not inside a multi-line
-    /// basic (""") or literal (''') string and not inside a multi-line array or inline table.
-    /// Only such a line can be a table header or begin a key; the rest continue the value of the
-    /// key above them (a section header or a key there means nothing).
-    /// </summary>
-    private static bool[] StructuralLines(IReadOnlyList<string> lines)
-    {
-        var structural = new bool[lines.Count];
-        var openString = ""; // the delimiter of an open multi-line string
-        var depth = 0; // open [ and { of a value
-        for (var i = 0; i < lines.Count; i++)
-        {
-            var line = lines[i];
-            structural[i] = openString.Length == 0 && depth == 0;
-            var position = 0;
-            if (structural[i] && line.TrimStart().StartsWith('['))
-            {
-                // a table header: its brackets are not a value
-                continue;
-            }
-
-            while (position < line.Length)
-            {
-                if (openString.Length > 0)
-                {
-                    var close = FindClosing(line, position, openString);
-                    if (close < 0)
-                    {
-                        break;
-                    }
-
-                    position = close + openString.Length;
-                    openString = "";
-                    continue;
-                }
-
-                var c = line[position];
-                if (c == '#')
-                {
-                    break;
-                }
-
-                if (line.AsSpan(position).StartsWith("\"\"\"") || line.AsSpan(position).StartsWith("'''"))
-                {
-                    openString = line.Substring(position, 3);
-                    position += 3;
-                    continue;
-                }
-
-                if (c is '"' or '\'')
-                {
-                    var close = FindClosing(line, position + 1, c.ToString());
-                    // an unterminated one-line string is invalid TOML: the rest of the line is its text
-                    position = close < 0 ? line.Length : close + 1;
-                    continue;
-                }
-
-                if (c is '[' or '{')
-                {
-                    depth++;
-                }
-                else if ((c is ']' or '}') && depth > 0)
-                {
-                    depth--;
-                }
-
-                position++;
-            }
-        }
-
-        return structural;
-    }
-
-    /// <summary>The index of the closing delimiter at or after start; a backslash escapes in basic strings only.</summary>
-    private static int FindClosing(string line, int start, string delimiter)
-    {
-        var escapes = delimiter[0] == '"';
-        for (var i = start; i <= line.Length - delimiter.Length; i++)
-        {
-            if (escapes && line[i] == '\\')
-            {
-                i++;
-                continue;
-            }
-
-            if (string.CompareOrdinal(line, i, delimiter, 0, delimiter.Length) == 0)
-            {
-                return i;
-            }
-        }
-
-        return -1;
-    }
-
-    /// <summary>The first line after the value that begins at keyLine: the next structural line (or the end).</summary>
-    private static int AfterValue(bool[] structural, int keyLine)
-    {
-        var next = keyLine + 1;
-        while (next < structural.Length && !structural[next])
-        {
-            next++;
-        }
-
-        return next;
-    }
-
-    /// <summary>"[features]" → "features"; "[[x]]" → "x"; dotted and quoted parts are normalized.</summary>
-    private static string HeaderName(string trimmed)
-    {
-        var name = StripComment(trimmed).TrimStart('[').TrimEnd(']').Trim();
-        return NormalizeKey(name);
-    }
-
-    /// <summary>Key part of a "key = value" line, dotted and quoted parts normalized; null — not a key line.</summary>
-    private static string? KeyOf(string trimmed)
-    {
-        var eq = trimmed.IndexOf('=');
-        if (eq <= 0 || trimmed.StartsWith('#'))
-        {
-            return null;
-        }
-
-        var key = trimmed[..eq].Trim();
-        return key.Length == 0 ? null : NormalizeKey(key);
-    }
-
-    /// <summary>The line without its trailing # comment (a # inside a quoted string stays).</summary>
-    private static string StripComment(string line)
-    {
-        for (var i = 0; i < line.Length; i++)
-        {
-            if (line[i] == '#')
-            {
-                return line[..i].TrimEnd();
-            }
-
-            if (line[i] is '"' or '\'')
-            {
-                var end = line.IndexOf(line[i], i + 1);
-                if (end < 0)
-                {
-                    break;
-                }
-
-                i = end;
-            }
-        }
-
-        return line;
-    }
-
     /// <summary>`features = { ... }` with the key set to false: an existing value is rewritten, otherwise the key leads the table.</summary>
     private static string SetInlineFlag(string line, string key)
     {
@@ -1445,75 +1012,12 @@ public sealed class CodexSettingsGuard(AppConfig config)
         return line[..(brace + 1)] + insertion + line[(brace + 1)..].TrimStart();
     }
 
-    private static string NormalizeKey(string key) =>
-        string.Join('.', key.Split('.').Select(part => part.Trim().Trim('\'', '"')));
-
-    private static string ValueOf(string trimmed)
-    {
-        var eq = trimmed.IndexOf('=');
-        var value = trimmed[(eq + 1)..];
-        for (var i = 0; i < value.Length; i++)
-        {
-            if (value[i] == '#')
-            {
-                return value[..i].Trim();
-            }
-
-            if (value[i] is '"' or '\'')
-            {
-                var quote = value[i];
-                var end = value.IndexOf(quote, i + 1);
-                if (end < 0)
-                {
-                    break;
-                }
-
-                i = end;
-            }
-        }
-
-        return value.Trim();
-    }
-
     private static bool? ParseBool(string value) => value switch
     {
         "true" => true,
         "false" => false,
         _ => null,
     };
-
-    /// <summary>
-    /// The line with its value replaced; the key spelling, the spacing around '=' and an inline
-    /// comment are kept (the desktop app's own style stays recognizable).
-    /// </summary>
-    private static string ReplaceValueWith(string line, string value)
-    {
-        var eq = line.IndexOf('=');
-        var tail = line[(eq + 1)..];
-        var comment = "";
-        for (var i = 0; i < tail.Length; i++)
-        {
-            if (tail[i] == '#')
-            {
-                comment = "  " + tail[i..].Trim();
-                break;
-            }
-
-            if (tail[i] is '"' or '\'')
-            {
-                var quote = tail[i];
-                var end = tail.IndexOf(quote, i + 1);
-                if (end < 0)
-                {
-                    break;
-                }
-
-                i = end;
-            }
-        }
-
-        return $"{line[..eq].TrimEnd()} = {value}{comment}";
-    }
 
     /// <summary>
     /// The line with its value replaced by `false`; the key spelling, the spacing around '=' and
