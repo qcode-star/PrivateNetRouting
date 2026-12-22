@@ -46,10 +46,11 @@ parent (unelevated)                     elevated copy of the same exe
 
 ## Behavior
 
-**Invocation** (`ElevatedRunner.RunAsync`): already elevated (or bypassed) -> run in-process on
-the thread pool (no UAC); else self-exe via `Process.Start` with `UseShellExecute=true,
-Verb="runas"`, hidden window. A declined UAC (`Win32Exception`) becomes
-`ElevatedResult(false, "UAC declined: …")`.
+**Invocation** (`ElevatedRunner.RunAsync`): both paths hand their blocking work off the caller's
+thread. Already elevated (or bypassed) -> run in-process on the thread pool (no UAC); else
+result-path preparation and self-exe `Process.Start` with `UseShellExecute=true,
+Verb="runas"`, hidden window, run off the caller's thread. A declined UAC (`Win32Exception`)
+becomes `ElevatedResult(false, "UAC declined: …")`.
 
 **Command line**: `<command-marker> --result-file "<path>" [--config "<path>"] [--env
 "NAME=value"]…`. `--env` carries the asking user's profile variables (`APPDATA`,

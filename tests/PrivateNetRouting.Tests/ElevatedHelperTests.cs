@@ -479,6 +479,30 @@ public class ElevatedHelperTests : IDisposable
     }
 
     [Fact]
+    public async Task RunAsPathDoesNotBlockTheCaller()
+    {
+        using var log = new FileLog(Path.Combine(_dir, "runner.log"));
+        var callerThread = Environment.CurrentManagedThreadId;
+        int? startThread = null;
+        using var cts = new CancellationTokenSource();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runner = new ElevatedRunner(new ChainTailscaleConfig(), log, start: _ =>
+        {
+            startThread = Environment.CurrentManagedThreadId;
+            started.TrySetResult();
+            return null;
+        });
+
+        var run = runner.RunAsync("--elevated-test-command", cts.Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.False(run.IsCompleted); // the caller got control back while the helper launch is in flight
+        Assert.NotEqual(callerThread, startThread); // Process.Start with runas never runs on the caller's thread
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+    }
+
+    [Fact]
     public async Task StaleResultFilesAreSweptNewOnesAreKept()
     {
         Directory.CreateDirectory(PinnedDir);

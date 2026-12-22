@@ -315,13 +315,16 @@ public sealed class ElevatedRunner(
     FileLog log,
     bool elevatedBypass = false,
     Func<string, string, int>? executor = null,
-    string? configPath = null) : IElevatedCommandRunner
+    string? configPath = null,
+    Func<ProcessStartInfo, Process?>? start = null) : IElevatedCommandRunner
 {
     /// <summary>Results older than this are leftovers of a helper that outlived its parent's wait.</summary>
     private static readonly TimeSpan StaleResultAge = TimeSpan.FromDays(1);
 
     private readonly Func<string, string, int> _executor =
         executor ?? ((command, resultFile) => ElevatedChainCommands.Execute(command, resultFile, configPath));
+
+    private readonly Func<ProcessStartInfo, Process?> _start = start ?? (info => Process.Start(info));
 
     /// <summary>The config this process runs with — handed to the helper, which may run as another account.</summary>
     private readonly string _configPath = configPath ?? AppConfigStore.GetDefaultConfigPath();
@@ -368,21 +371,26 @@ public sealed class ElevatedRunner(
         // no UAC prompt for an operation that is already cancelled
         ct.ThrowIfCancellationRequested();
 
-        var resultPath = MakeResultPath(command, out var nonce);
-        _ = nonce; // uniqueness is guaranteed by the file name
-        var exe = Environment.ProcessPath
-            ?? throw new InvalidOperationException("failed to determine own executable path");
-
+        // off the caller's thread: both the result-path housekeeping and Process.Start with runas
+        // can block (the caller may be the UI thread)
+        string resultPath;
         try
         {
-            using var _ = Process.Start(new ProcessStartInfo(exe)
+            resultPath = await Task.Run(() =>
             {
-                UseShellExecute = true,
-                Verb = "runas",
-                Arguments = ElevatedHelperArguments.Build(
-                    command, resultPath, _configPath, ElevatedHelperArguments.CurrentProfileEnvironment()),
-                WindowStyle = ProcessWindowStyle.Hidden,
-            });
+                var path = MakeResultPath(command, out _); // uniqueness is guaranteed by the file name
+                var exe = Environment.ProcessPath
+                    ?? throw new InvalidOperationException("failed to determine own executable path");
+                using var started = _start(new ProcessStartInfo(exe)
+                {
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    Arguments = ElevatedHelperArguments.Build(
+                        command, path, _configPath, ElevatedHelperArguments.CurrentProfileEnvironment()),
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                });
+                return path;
+            }, ct).ConfigureAwait(false);
         }
         catch (System.ComponentModel.Win32Exception ex)
         {
