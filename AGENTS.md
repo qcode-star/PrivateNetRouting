@@ -291,8 +291,6 @@ branches or straight into `main` (a personal repository, the main thing is not t
 - `docs/testing.md` — the hands-on testing guide: GUI automation on a locked session (UIA +
   PrintWindow recipes, what works unattended and what does not) and the socks5-for-tailnet
   test setup; read it before a test session instead of rediscovering the methods.
-- `.zcodeignore` — the block above the sync marker is rewritten from `.gitignore`; put agent-only
-  rules below the marker line, or they will be lost on the next sync.
 - `.agents/skills/` is git-ignored and holds the local project skills shared by OpenCode, ZCode and
   Codex; `.claude/skills` is a Windows junction to it for Claude Code. `.zcode/` is git-ignored
   (agent workspace state: plans, reports) and holds no tracked files. Keep scratch files out of

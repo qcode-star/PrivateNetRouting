@@ -20,6 +20,7 @@ x86/
 
 # Agent tooling: workspace-scoped agent state (skills, plans). Not shared through git.
 .zcode/
+.zcodeignore
 .opencode/
 .agents/
 .claude/skills
