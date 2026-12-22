@@ -12,6 +12,8 @@ dot sync, and the 30 s auto-close after a real installation.
 - `src/PrivateNetRouting.App/CodexUpdateWindow.xaml` + `src/PrivateNetRouting.App/CodexUpdateWindow.xaml.cs` — the Codex Store window (3-step rail + the WSL runtime step)
 - `src/PrivateNetRouting.App/StepRail.cs` — `StepRailRow.Apply(ChainStepStatus, detail)` marker vocabulary
 - `src/PrivateNetRouting.App/FormattedRuns.cs` — padded mono runs for detail/countdown lines
+- `src/PrivateNetRouting.App/ChainUserSteps.cs` — the UAC and node-login steps of a bring-up,
+  shared with the main window
 
 ## Behavior
 
@@ -37,6 +39,12 @@ stale runtime is offered (Yes/No, the versions named; the chain is raised by the
 proxy is down), the download drives the same bar and the detail line while the Store rail
 stays as it is, and a success clears the WSL half of the badge. A refusal or a failure is a
 hint — the Store result stays.
+
+**Chain bring-up from a window** (the Claude run, the Codex WSL update, "Launch Claude"/"Launch
+Codex"): a daemon start that needs UAC and a node login show their hint, and the login page
+opens once per URL (the link stays on the detail line; it never reaches the log). Closing the
+window cancels the bring-up, and the main window refreshes its chain card after either window
+closes.
 
 **NoChange**: the install step turns Failed with the `NoChange` detail and the version warning;
 the run finishes "failed"; the update dot **stays**.

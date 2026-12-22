@@ -31,6 +31,7 @@ public partial class CodexUpdateWindow : Window
     private static readonly string[] StepOrder = ["Check", "Download", "Install"];
 
     private readonly ProxyRuntime _runtime;
+    private readonly ChainUserSteps _userSteps; // the WSL update and "Launch Codex" may raise the chain
     private readonly string _logPath;
     private readonly StepRailRow[] _rows;
     private readonly ChainStepStatus[] _states;
@@ -58,6 +59,8 @@ public partial class CodexUpdateWindow : Window
         _runtime = runtime;
         _logPath = runtime.CodexUpdater.Log.FilePath;
         _text = new DetailHintState(DetailText, HintText);
+        _userSteps = new ChainUserSteps(
+            runtime.Log, "Main.Chain.Hint.Uac", "Main.Chain.Hint.Login", key => SetHintKey(key), () => SetHintDirect(""));
         _countdown = new AutoCloseCountdown(CountdownText, AutoCloseSeconds, () => Close());
 
         _rows = new StepRailRow[StepOrder.Length];
@@ -234,6 +237,7 @@ public partial class CodexUpdateWindow : Window
         }
         catch (OperationCanceledException)
         {
+            SetHintDirect(""); // a UAC or login request of the stopped bring-up
             SetDetailKey("Update.Done.Stopped");
             Finish(success: false);
         }
@@ -369,7 +373,7 @@ public partial class CodexUpdateWindow : Window
             SetDetailKey("CodexUpdate.Wsl.RunningFmt", status.WindowsVersion);
             var result = await _runtime.CodexWsl.UpdateAsync(
                 new Progress<UpdateProgress>(OnWslProgress),
-                chainProgress: null,
+                chainProgress: new Progress<ChainStep>(OnChainStep),
                 ct);
             _wslBefore = null;
             SetHintKey("CodexUpdate.Wsl.DoneFmt", result.WindowsVersion);
@@ -412,6 +416,15 @@ public partial class CodexUpdateWindow : Window
                 SetProgressUnknown();
                 SetDetailKey("CodexUpdate.Wsl.InstallFmt", _wslBefore?.WindowsVersion ?? "");
                 break;
+        }
+    }
+
+    private void OnChainStep(ChainStep step)
+    {
+        _userSteps.Apply(step);
+        if (!string.IsNullOrEmpty(step.AuthUrl))
+        {
+            SetDetailDirect(step.Detail); // the link stays on screen if the browser did not open
         }
     }
 
@@ -508,9 +521,15 @@ public partial class CodexUpdateWindow : Window
                 return;
             }
 
-            // the launcher itself will check/bring up the chain and pass the proxy flags and env
-            await _runtime.CodexLauncher.LaunchAsync(LaunchPrompts.OptionsFor(running), null, CancellationToken.None);
+            // the launcher itself will check/bring up the chain and pass the proxy flags and env;
+            // closing the window cancels the bring-up
+            await _runtime.CodexLauncher.LaunchAsync(
+                LaunchPrompts.OptionsFor(running), new Progress<ChainStep>(OnChainStep), _cts?.Token ?? CancellationToken.None);
             SetHintKey("CodexUpdate.Launch.Done");
+        }
+        catch (OperationCanceledException)
+        {
+            SetHintKey("Update.Done.Stopped");
         }
         catch (Exception ex)
         {

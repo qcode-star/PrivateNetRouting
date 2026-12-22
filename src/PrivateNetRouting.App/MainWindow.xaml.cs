@@ -79,7 +79,7 @@ public partial class MainWindow : Window
     private bool _chainBusy;
     private bool _chainBusyCancellable; // the running chain operation is a bring-up — Stop cancels it
     private bool _chainBusyBringingUp; // the busy operation raises the chain — the rail speaks "starting", a stop speaks "stopping"
-    private string? _openedAuthUrl; // the browser opens the login page once per URL
+    private readonly ChainUserSteps _userSteps;
     private string? _chainHintKey; // the current hint's localization key, re-applied on a language change
     private bool _launchBusy;
     private bool _stopBusy; // the owner's manual app stop runs — a launch must not race it
@@ -108,6 +108,8 @@ public partial class MainWindow : Window
         WindowTheme.UseDarkTitleBar(this);
         MaxHeight = SystemParameters.WorkArea.Height; // past the cap the body scrolls instead of growing
         _runtime = runtime;
+        _userSteps = new ChainUserSteps(
+            runtime.Log, "Main.Chain.Hint.Uac", "Main.Chain.Hint.Login", ShowChainHint, HideChainHint);
         _viewModel = new MainViewModel(runtime) { ConfigPath = configPath };
         // the profile's display name distinguishes two windows of the same product
         if (runtime.Profile.DisplayName(runtime.Config) is { } profileName)
@@ -643,39 +645,7 @@ public partial class MainWindow : Window
             }
         }
 
-        if (step.Component == "Daemon")
-        {
-            if (step.Status == ChainStepStatus.Active && step.NeedsUac)
-            {
-                ShowChainHint("Main.Chain.Hint.Uac");
-            }
-            else if (step.Status is ChainStepStatus.Done or ChainStepStatus.Skipped)
-            {
-                HideChainHint();
-            }
-        }
-
-        if (step.Component == "Node")
-        {
-            if (!string.IsNullOrEmpty(step.AuthUrl) && step.AuthUrl != _openedAuthUrl)
-            {
-                _openedAuthUrl = step.AuthUrl;
-                ShowChainHint("Main.Chain.Hint.Login");
-                try
-                {
-                    Process.Start(new ProcessStartInfo(step.AuthUrl) { UseShellExecute = true });
-                    _runtime.Log.Info("node login: the authentication page opened in the browser");
-                }
-                catch (Exception ex)
-                {
-                    _runtime.Log.Warn($"node login: failed to open the browser: {ex.Message}");
-                }
-            }
-            else if (step.Status is ChainStepStatus.Done or ChainStepStatus.Skipped)
-            {
-                HideChainHint();
-            }
-        }
+        _userSteps.Apply(step);
 
         if (!string.IsNullOrEmpty(step.Detail))
         {
@@ -2159,7 +2129,12 @@ public partial class MainWindow : Window
         _codexUpdateWindow = new CodexUpdateWindow(_runtime) { Owner = this };
         _codexUpdateWindow.VersionStateResolved += OnCodexVersionStateResolved;
         _codexUpdateWindow.WslUpdated += ClearCodexWslNotice;
-        _codexUpdateWindow.Closed += (_, _) => _codexUpdateWindow = null;
+        _codexUpdateWindow.Closed += (_, _) =>
+        {
+            _codexUpdateWindow = null;
+            // the WSL update or the launch may have raised the chain under the window
+            _ = RefreshChainAsync();
+        };
         _codexUpdateWindow.Show();
     }
 

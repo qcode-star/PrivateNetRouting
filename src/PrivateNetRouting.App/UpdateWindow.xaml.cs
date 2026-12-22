@@ -36,7 +36,8 @@ public partial class UpdateWindow : Window
     private readonly string _logPath;
     private readonly StepRailRow[] _rows;
     private readonly ChainStepStatus[] _states;
-    private string? _openedAuthUrl; // the browser opens the login page once per URL
+    private readonly ChainUserSteps _userSteps; // the run: "the update continues"
+    private readonly ChainUserSteps _launchSteps; // "Launch Claude": the chain's own wording
     private readonly DispatcherTimer _clock;
     private readonly DetailHintState _text;
     private readonly AutoCloseCountdown _countdown;
@@ -67,6 +68,10 @@ public partial class UpdateWindow : Window
         _runtime = runtime;
         _logPath = runtime.Updater.Log.FilePath;
         _text = new DetailHintState(DetailText, HintText);
+        _userSteps = new ChainUserSteps(
+            runtime.Log, "Update.Hint.Uac", "Update.Hint.Login", key => SetHintKey(key), () => SetHintDirect(""));
+        _launchSteps = new ChainUserSteps(
+            runtime.Log, "Main.Chain.Hint.Uac", "Main.Chain.Hint.Login", key => SetHintKey(key), () => SetHintDirect(""));
         _countdown = new AutoCloseCountdown(CountdownText, AutoCloseSeconds, () => Close());
 
         _rows = new StepRailRow[StepOrder.Length];
@@ -362,38 +367,7 @@ public partial class UpdateWindow : Window
             SetDetailDirect(step.Detail);
         }
 
-        if (step.Component == "Daemon")
-        {
-            if (step.Status == ChainStepStatus.Active && step.NeedsUac)
-            {
-                SetHintKey("Update.Hint.Uac");
-            }
-            else if (step.Status is ChainStepStatus.Done or ChainStepStatus.Skipped)
-            {
-                SetHintDirect("");
-            }
-        }
-
-        if (step.Component == "Node")
-        {
-            if (!string.IsNullOrEmpty(step.AuthUrl) && step.AuthUrl != _openedAuthUrl)
-            {
-                _openedAuthUrl = step.AuthUrl;
-                SetHintKey("Update.Hint.Login");
-                try
-                {
-                    Process.Start(new ProcessStartInfo(step.AuthUrl) { UseShellExecute = true });
-                }
-                catch (Exception)
-                {
-                    // the URL stays in the step line above — the login is possible without the auto-open
-                }
-            }
-            else if (step.Status is ChainStepStatus.Done or ChainStepStatus.Skipped)
-            {
-                SetHintDirect("");
-            }
-        }
+        _userSteps.Apply(step);
     }
 
     private void OnUpdateProgress(UpdateProgress p)
@@ -608,9 +582,15 @@ public partial class UpdateWindow : Window
                 return;
             }
 
-            // the launcher itself will check/bring up the chain and pass the proxy flags
-            await _runtime.Launcher.LaunchAsync(LaunchPrompts.OptionsFor(running), null, CancellationToken.None);
+            // the launcher itself will check/bring up the chain and pass the proxy flags;
+            // closing the window cancels the bring-up
+            await _runtime.Launcher.LaunchAsync(
+                LaunchPrompts.OptionsFor(running), new Progress<ChainStep>(OnLaunchStep), _cts?.Token ?? CancellationToken.None);
             SetHintKey("Update.Launch.Done");
+        }
+        catch (OperationCanceledException)
+        {
+            SetHintKey("Update.Done.Stopped");
         }
         catch (Exception ex)
         {
@@ -619,6 +599,15 @@ public partial class UpdateWindow : Window
         finally
         {
             BtnLaunch.IsEnabled = true;
+        }
+    }
+
+    private void OnLaunchStep(ChainStep step)
+    {
+        _launchSteps.Apply(step);
+        if (!string.IsNullOrEmpty(step.AuthUrl))
+        {
+            SetDetailDirect(step.Detail); // the link stays on screen if the browser did not open
         }
     }
 
