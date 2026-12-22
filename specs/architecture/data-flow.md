@@ -51,8 +51,9 @@ caller -> ChainSupervisor.EnsureRunningAsync(progress, ct)
   3. per-mode steps (each marks ChainRaisedLinks before starting):
        tailscale: Daemon -> Keeper -> [login] -> up -> Proxy -> Health
        socks5/http: Egress -> [Proxy] -> Health     (Proxy omitted when skipped)
-  4. failure of a link -> ChainException(component); rollback stops
-     only the links this call raised
+  4. failure of a link -> ChainException(component); what is already up
+     stays up, a repeated bring-up continues from it
+     cancellation in the GUI -> rollback of the links this call raised, only them
   5. success -> chainRaised hook (watchdog auto-start re-arm)
 
 StopAsync runs strict reverse order (Proxy -> down -> Daemon -> Keeper),
@@ -72,7 +73,8 @@ every watchdog.checkSeconds:
   idle:
     stop app hosts in RUNNING configured WSL distros   (minutes)
     re-check activity (a client started meanwhile keeps the chain)
-    Chain.StopAsync through the orchestrator
+    Chain.TryStopIdleAsync through the orchestrator
+      skipped  -> another operation in flight or activity resumed: wait for the next tick
       success  -> stopper exits
       failure  -> count it; 3 consecutive failures -> give up + exit
 ```
@@ -83,7 +85,7 @@ Detail: [Claude MSIX update](../domains/updater/claude-msix.md).
 
 ```
 check versions (no chain, no UAC)
-  -> UpToDate? stop (NoChange handling)
+  -> UpToDate? stop, nothing is closed
   -> find package URL (manual > feed over live proxy > AppX journal)
   -> ensure chain (health check, else raise)      — ActivityMarker kept fresh
   -> chunked download (resume manifest)           —  ActivityMarker kept fresh

@@ -67,7 +67,8 @@ a stop). An exiting instance ignores shortcut signals.
 
 **Startup checks** (all fire-and-forget, all gated by config): the Claude update check
 (2 s delay), the Codex update check (4 s), the app self-update check (2 s) — read-only, no
-chain, no UAC.
+chain, no UAC. Each runs once per start. The Claude check asks the update feed only over a live
+proxy; with the chain down it has the AppX journal alone and may see no offered version.
 
 ## Invariants
 

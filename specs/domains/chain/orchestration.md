@@ -84,6 +84,9 @@ over without the lock with a warning. Caller cancellation propagates.
 ## Error Handling
 
 - One `ChainException(component, inner)` per failing link; the component names the link.
+- A failed bring-up rolls nothing back: the links it raised stay up, a repeated bring-up skips
+  them, and a stop takes them down. Only a cancelled GUI bring-up or launch rolls back; a cancelled
+  `pnr` command leaves the links up.
 - A stop continues past failures and reports the first as the raised error.
 - `GetStateAsync` hops to the thread pool (no `SynchronizationContext` capture) and composes a
   `ChainState` from live probes only — it never mutates anything.
