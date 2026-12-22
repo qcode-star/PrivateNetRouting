@@ -81,6 +81,7 @@ public partial class MainWindow : Window
     private bool _chainBusyBringingUp; // the busy operation raises the chain — the rail speaks "starting", a stop speaks "stopping"
     private readonly ChainUserSteps _userSteps;
     private string? _chainHintKey; // the current hint's localization key, re-applied on a language change
+    private bool _exiting; // the application exit is under way: no new operation may start
     private bool _launchBusy;
     private bool _stopBusy; // the owner's manual app stop runs — a launch must not race it
     private CancellationTokenSource? _operationCts; // cancels the running chain/launch operation
@@ -1162,7 +1163,7 @@ public partial class MainWindow : Window
 
     private async Task RunGuardAsync(Func<Task> action)
     {
-        if (_guardBusy)
+        if (_exiting || _guardBusy)
         {
             return;
         }
@@ -1289,6 +1290,26 @@ public partial class MainWindow : Window
         return _operationEnded?.Task ?? Task.CompletedTask;
     }
 
+    /// <summary>The update window that is installing right now; the exit is refused over it.</summary>
+    public Window? InstallingUpdateWindow =>
+        _updateWindow is { IsInstalling: true } ? _updateWindow
+        : _codexUpdateWindow is { IsInstalling: true } ? _codexUpdateWindow
+        : null;
+
+    /// <summary>
+    /// The application is exiting: hides the window, refuses new operations and completes once the
+    /// bring-up, the launch and the update windows' runs are cancelled and over.
+    /// </summary>
+    public Task CancelForExitAsync()
+    {
+        _exiting = true;
+        Hide();
+        return Task.WhenAll(
+            CancelChainOperationAsync(),
+            _updateWindow?.CancelAndWaitAsync() ?? Task.CompletedTask,
+            _codexUpdateWindow?.CancelAndWaitAsync() ?? Task.CompletedTask);
+    }
+
     private CancellationTokenSource StartOperationSlot()
     {
         var cts = new CancellationTokenSource();
@@ -1306,7 +1327,7 @@ public partial class MainWindow : Window
 
     private async Task<bool> RunChainBusy(bool bringUp, Func<CancellationToken, Task> action, ChainRaisedLinks? raised = null)
     {
-        if (_chainBusy || _stopBusy)
+        if (_exiting || _chainBusy || _stopBusy)
         {
             return false;
         }
@@ -1576,7 +1597,7 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task RunStopAppAsync(AppStopTarget target)
     {
-        if (_chainBusy || _launchBusy || _stopBusy)
+        if (_exiting || _chainBusy || _launchBusy || _stopBusy)
         {
             return;
         }
@@ -1729,7 +1750,13 @@ public partial class MainWindow : Window
         Func<RunningAppInfo, ChainRaisedLinks, IProgress<ChainStep>?, CancellationToken, Task<AppLaunchOutcome>> launch)
     {
         // one chain/launch operation at a time: the launch writes the same _operationCts slot the
-        // card's operations use, so a concurrent start would leave Stop cancelling the wrong one
+        // card's operations use, so a concurrent start would leave Stop cancelling the wrong one.
+        // A shortcut launch can arrive here after the exit began (it looks for a running copy first)
+        if (_exiting)
+        {
+            return;
+        }
+
         if (_chainBusy || _launchBusy || _stopBusy)
         {
             _viewModel.SetCheckResult("Main.Launch.BusyRetry");
@@ -1844,6 +1871,11 @@ public partial class MainWindow : Window
     {
         // one chain/launch operation at a time, and the flag goes up before the first await: two
         // quick signals must not both pass the guard while the first scan is in flight
+        if (_exiting)
+        {
+            return;
+        }
+
         if (_chainBusy || _launchBusy || _stopBusy)
         {
             if (_stopBusy)

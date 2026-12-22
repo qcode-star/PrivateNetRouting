@@ -383,11 +383,25 @@ public partial class App : Application
         }
 
         _exitStarted = true;
-        _exiting = true;
         // disposing the tray's ContextMenuStrip inside its own Click handler is the classic
         // WinForms ObjectDisposedException path: yield first, so the teardown is posted to the
         // dispatcher and runs after the menu's click message has been fully processed
         await Task.Yield();
+        var window = MainWindow as MainWindow;
+        if (window?.InstallingUpdateWindow is { } installing)
+        {
+            // an installation cut off half-way can leave the app broken: stay, say why
+            installing.Activate();
+            MessageBox.Show(
+                installing, Loc.S("App.Exit.Installing"), installing.Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            _exitStarted = false;
+            return;
+        }
+
+        _exiting = true;
+        // from here on nothing new starts, and what is in flight is cancelled; no await comes
+        // between the check above and this, so no installation can begin in between
+        var cancelled = window?.CancelForExitAsync() ?? Task.CompletedTask;
         _tray?.Dispose();
         _tray = null;
         var runtime = _runtime;
@@ -399,10 +413,8 @@ public partial class App : Application
                 // wait) and would go on in the pool after the exit: cancel it the way the card's
                 // Stop does and wait until its rollback is over — the links it raised itself go
                 // down, the chain is left as it was before the operation
-                if (MainWindow is MainWindow window)
-                {
-                    await window.CancelChainOperationAsync();
-                }
+                // the update windows' runs are waited for the same way
+                await cancelled;
 
                 if (stopChain)
                 {

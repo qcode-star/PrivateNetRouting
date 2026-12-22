@@ -48,8 +48,12 @@ Tray menu: show window | chain up / chain down / launch Claude (enablement mirro
 card's buttons; no Codex tray item; the launch item disappears when `claude.enabled=false`) |
 "Exit" | "Exit with full chain stop".
 
-**Exits** (`ExitFromTrayAsync`, idempotent): cancel any bring-up/launch in flight and wait for
-its rollback (the chain is left as it was before that operation); then either stop the chain
+**Exits** (`ExitFromTrayAsync`, idempotent): while an update window is installing (the span in
+which it refuses to close) the exit is refused with a message and nothing changes. Otherwise the
+main window is hidden, new operations are refused, and the exit cancels any bring-up/launch in
+flight — the update windows' runs and launches included — and waits for
+its rollback (the chain is left as it was before that operation; only an update run's own chain
+step is not rolled back, as with the window's "Stop"); then either stop the chain
 ("Exit with full chain stop") or hand the in-process proxy listener over to a detached worker
 ("Exit") so the chain keeps serving. A started idle stopper outlives both exits (its own
 process). A manual app stop is not a chain operation: the exit neither cancels nor waits for it

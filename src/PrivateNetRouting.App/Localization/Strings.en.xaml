@@ -369,6 +369,7 @@
     <!-- Application-level errors (the global exception net and the startup failure) -->
     <s:String x:Key="App.Error.Title">PrivateNetRouting</s:String>
     <s:String x:Key="App.Error.UnhandledFmt">An unexpected error occurred: {0}&#10;&#10;The application keeps running; the details are in the log.</s:String>
+    <s:String x:Key="App.Exit.Installing">An update is being installed. Wait for it to finish, then exit again.</s:String>
     <s:String x:Key="App.Error.ExitStopFmt">The chain could not be stopped before exit: {0}&#10;&#10;Parts of it may still be running; check with "pnr chain status" and stop it with "pnr chain down".</s:String>
     <s:String x:Key="App.Error.ExitDetachFmt">The proxy could not be handed over to a background worker: {0}&#10;&#10;The proxy stopped with the application, so Claude and Codex lose their connection until the chain is raised again.</s:String>
     <s:String x:Key="App.Error.StartupFmt">PrivateNetRouting cannot start: {0}&#10;&#10;Check the configuration file: {1}</s:String>

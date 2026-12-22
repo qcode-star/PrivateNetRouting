@@ -41,6 +41,8 @@ public partial class CodexUpdateWindow : Window
     private readonly Stopwatch _watch = new();
 
     private CancellationTokenSource? _cts;
+    private Task _run = Task.CompletedTask; // the update run in flight (or the last one)
+    private Task _launch = Task.CompletedTask; // the same for the launch button
     private CodexWslStatus? _wslBefore;
     private string? _beforeVersion;
     private bool _terminal;
@@ -108,7 +110,8 @@ public partial class CodexUpdateWindow : Window
         {
             if (_cts is null && !_terminal)
             {
-                await StartAsync();
+                _run = StartAsync();
+                await _run;
             }
         };
     }
@@ -121,6 +124,22 @@ public partial class CodexUpdateWindow : Window
 
     /// <summary>A WSL runtime update finished: the caller drops the stale-runtime badge.</summary>
     public event Action? WslUpdated;
+
+    /// <summary>
+    /// Whether the Store holds the package — the same span in which the window refuses to close.
+    /// </summary>
+    public bool IsInstalling => !_terminal && (_installQueued || _states[2] == ChainStepStatus.Active);
+
+    /// <summary>
+    /// The application is exiting: cancels the run and the launch and completes once both are
+    /// over. The window takes no more input. Not for a run that <see cref="IsInstalling"/>.
+    /// </summary>
+    public Task CancelAndWaitAsync()
+    {
+        IsEnabled = false;
+        _cts?.Cancel();
+        return Task.WhenAll(_run, _launch);
+    }
 
     /// <summary>Full cycle: check → Store download → Store install.</summary>
     private async Task StartAsync()
@@ -197,6 +216,7 @@ public partial class CodexUpdateWindow : Window
                     Loc.S("CodexUpdate.Title"),
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Question);
+                ct.ThrowIfCancellationRequested(); // the application exit does not wait for an answer
                 if (answer != MessageBoxResult.Yes)
                 {
                     SetDetailKey("CodexUpdate.Done.Declined");
@@ -364,6 +384,7 @@ public partial class CodexUpdateWindow : Window
             Loc.S("CodexUpdate.Title"),
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
+        ct.ThrowIfCancellationRequested();
         if (answer != MessageBoxResult.Yes)
         {
             SetHintKey("CodexUpdate.Wsl.Skipped");
@@ -511,9 +532,11 @@ public partial class CodexUpdateWindow : Window
         _cts?.Cancel();
     }
 
-    private void OnRetry(object sender, RoutedEventArgs e) => _ = StartAsync();
+    private void OnRetry(object sender, RoutedEventArgs e) => _run = StartAsync();
 
-    private async void OnLaunchCodex(object sender, RoutedEventArgs e)
+    private void OnLaunchCodex(object sender, RoutedEventArgs e) => _launch = LaunchAsync();
+
+    private async Task LaunchAsync()
     {
         BtnLaunch.IsEnabled = false;
         var raised = new ChainRaisedLinks(); // a cancelled launch stops only what it started itself
@@ -522,7 +545,9 @@ public partial class CodexUpdateWindow : Window
             // the same contract as the main window's button: a copy that runs without the proxy is
             // offered a restart (its flags never reach a running single-instance app otherwise)
             var running = await Task.Run(() => _runtime.CodexLauncher.InspectRunning());
-            if (!LaunchPrompts.ConfirmRestart(this, running, "App.Name.Codex"))
+            var confirmed = LaunchPrompts.ConfirmRestart(this, running, "App.Name.Codex");
+            _cts?.Token.ThrowIfCancellationRequested(); // cancelled while the question was open
+            if (!confirmed)
             {
                 _runtime.CodexLauncher.NoteRestartDeclined();
                 SetHintKey("Main.Launch.RestartDeclined");

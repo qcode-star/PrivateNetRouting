@@ -369,6 +369,7 @@
     <!-- Application-level errors (the global exception net and the startup failure) -->
     <s:String x:Key="App.Error.Title">PrivateNetRouting</s:String>
     <s:String x:Key="App.Error.UnhandledFmt">Произошла непредвиденная ошибка: {0}&#10;&#10;Приложение продолжает работать; подробности — в журнале.</s:String>
+    <s:String x:Key="App.Exit.Installing">Идёт установка обновления. Дождитесь её окончания и выйдите снова.</s:String>
     <s:String x:Key="App.Error.ExitStopFmt">Не удалось остановить цепочку перед выходом: {0}&#10;&#10;Часть её может продолжать работать; проверьте командой «pnr chain status» и остановите «pnr chain down».</s:String>
     <s:String x:Key="App.Error.ExitDetachFmt">Не удалось передать прокси фоновому процессу: {0}&#10;&#10;Прокси остановился вместе с приложением, поэтому Claude и Codex потеряют соединение, пока цепочка не будет поднята снова.</s:String>
     <s:String x:Key="App.Error.StartupFmt">PrivateNetRouting не может запуститься: {0}&#10;&#10;Проверьте файл конфигурации: {1}</s:String>

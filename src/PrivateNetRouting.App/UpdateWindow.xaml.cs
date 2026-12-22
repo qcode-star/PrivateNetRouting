@@ -46,6 +46,8 @@ public partial class UpdateWindow : Window
     private readonly object _sampleGate = new();
 
     private CancellationTokenSource? _cts;
+    private Task _run = Task.CompletedTask; // the update run in flight (or the last one)
+    private Task _launch = Task.CompletedTask; // the same for the launch button
     private TaskCompletionSource<bool>? _pauseDecision;
     private UpdatePhase _phase = UpdatePhase.Check;
     private string? _packageFile;
@@ -119,7 +121,8 @@ public partial class UpdateWindow : Window
         {
             if (_cts is null && !_terminal)
             {
-                await StartAsync(null);
+                _run = StartAsync(null);
+                await _run;
             }
         };
     }
@@ -130,6 +133,21 @@ public partial class UpdateWindow : Window
     /// finds the version current, or an installation that replaced it, leaves that line stale.
     /// </summary>
     public event Action<UpdateCheckResult>? VersionStateResolved;
+
+    /// <summary>Whether the package is being installed right now — nothing may interrupt it.</summary>
+    public bool IsInstalling => !_terminal && _phase == UpdatePhase.Install;
+
+    /// <summary>
+    /// The application is exiting: cancels the run and the launch and completes once both are
+    /// over. The window takes no more input. Not for a run that <see cref="IsInstalling"/>.
+    /// </summary>
+    public Task CancelAndWaitAsync()
+    {
+        IsEnabled = false;
+        _pauseDecision?.TrySetResult(false);
+        _cts?.Cancel();
+        return Task.WhenAll(_run, _launch);
+    }
 
     /// <summary>Full cycle: check → chain → download → package verification → pause → install.</summary>
     private async Task StartAsync(string? manualUrl)
@@ -222,6 +240,7 @@ public partial class UpdateWindow : Window
                     Loc.S("Update.Title"),
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Question) == MessageBoxResult.Yes;
+                ct.ThrowIfCancellationRequested(); // the application exit does not wait for an answer
                 if (!raise)
                 {
                     UrlPanel.Visibility = Visibility.Visible;
@@ -288,6 +307,7 @@ public partial class UpdateWindow : Window
                 _pauseDecision = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 var installNow = await _pauseDecision.Task;
                 _pauseDecision = null;
+                ct.ThrowIfCancellationRequested();
                 BtnInstallNow.Visibility = Visibility.Collapsed;
                 BtnDefer.Visibility = Visibility.Collapsed;
                 if (!installNow)
@@ -554,7 +574,7 @@ public partial class UpdateWindow : Window
 
     private void OnDefer(object sender, RoutedEventArgs e) => _pauseDecision?.TrySetResult(false);
 
-    private void OnRetry(object sender, RoutedEventArgs e) => _ = StartAsync(null);
+    private void OnRetry(object sender, RoutedEventArgs e) => _run = StartAsync(null);
 
     private void OnContinueWithUrl(object sender, RoutedEventArgs e)
     {
@@ -564,10 +584,12 @@ public partial class UpdateWindow : Window
             return;
         }
 
-        _ = StartAsync(url);
+        _run = StartAsync(url);
     }
 
-    private async void OnLaunchClaude(object sender, RoutedEventArgs e)
+    private void OnLaunchClaude(object sender, RoutedEventArgs e) => _launch = LaunchAsync();
+
+    private async Task LaunchAsync()
     {
         BtnLaunch.IsEnabled = false;
         var raised = new ChainRaisedLinks(); // a cancelled launch stops only what it started itself
@@ -576,7 +598,9 @@ public partial class UpdateWindow : Window
             // A copy that survived the update without our proxy would swallow the new start
             // (single instance): the same offer as in the main window.
             var running = await Task.Run(() => _runtime.Launcher.InspectRunning());
-            if (!LaunchPrompts.ConfirmRestart(this, running, "App.Name.Claude"))
+            var confirmed = LaunchPrompts.ConfirmRestart(this, running, "App.Name.Claude");
+            _cts?.Token.ThrowIfCancellationRequested(); // cancelled while the question was open
+            if (!confirmed)
             {
                 _runtime.Launcher.NoteRestartDeclined();
                 SetHintKey("Update.Launch.Declined");
