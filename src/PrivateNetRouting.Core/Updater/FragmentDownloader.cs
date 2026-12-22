@@ -177,7 +177,7 @@ public sealed class FragmentDownloader(HttpClient http, ClaudeUpdateConfig confi
                 }
             }
 
-            await Task.WhenAll(workers);
+            await Task.WhenAll(workers).ConfigureAwait(false);
 
             var bad = pending.Where(chunk => !IsComplete(chunk)).ToList();
             if (bad.Count > 0)
@@ -186,6 +186,14 @@ public sealed class FragmentDownloader(HttpClient http, ClaudeUpdateConfig confi
             }
         }
 
+        // copying a whole package takes seconds: never on the caller's thread (with nothing left
+        // to download there was no await yet, so this is still the update window's UI thread)
+        await Task.Run(() => Assemble(chunks, url, targetFile, partsDir, expectedLength)).ConfigureAwait(false);
+        log.Info($"updater: package assembled: {targetFile} ({ByteSize.Format(expectedLength)})");
+    }
+
+    private static void Assemble(IReadOnlyList<Chunk> chunks, string url, string targetFile, string partsDir, long expectedLength)
+    {
         // assemble next to the target and swap it in one rename: a failure or a killed process
         // never leaves a truncated target that looks complete
         var assembling = targetFile + ".assembling";
@@ -199,9 +207,8 @@ public sealed class FragmentDownloader(HttpClient http, ClaudeUpdateConfig confi
             TryDeleteFile(assembling);
         }
 
-        WriteCompleteManifest(manifestPath, url, expectedLength);
+        WriteCompleteManifest(CompleteManifestPath(targetFile), url, expectedLength);
         DeletePartsQuietly(partsDir);
-        log.Info($"updater: package assembled: {targetFile} ({ByteSize.Format(expectedLength)})");
     }
 
     /// <summary>The sidecar manifest of a fully assembled package: what URL and size it belongs to.</summary>

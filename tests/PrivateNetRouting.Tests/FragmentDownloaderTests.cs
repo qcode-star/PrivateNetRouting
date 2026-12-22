@@ -111,6 +111,58 @@ public class FragmentDownloaderTests : IDisposable
         Assert.All(_handler.Requests, r => Assert.True(r.From is not null && r.To is not null && r.To - r.From + 1 == 10));
     }
 
+    /// <summary>
+    /// The update window calls the download from the UI thread: nothing of it may come back there,
+    /// or the assembly of a large package freezes the window.
+    /// </summary>
+    [Fact]
+    public async Task DownloadDoesNotReturnToTheCallersSynchronizationContext()
+    {
+        var target = Path.Combine(_root, "app.msix");
+        // the answers arrive late: the caller really waits for the workers
+        using var http = new HttpClient(new DelayingHandler(new RecordingHandler()));
+        var downloader = new FragmentDownloader(http, new ClaudeUpdateConfig { ChunkBytes = 10, ParallelChunks = 6 }, _log);
+        var context = new CountingContext();
+        var previous = SynchronizationContext.Current;
+        Task download;
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            download = downloader.DownloadAsync("https://pkg.example.com/app.msix", target, RecordingHandler.ContentLength, null, CancellationToken.None);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        await download;
+
+        Assert.Equal(0, context.Posts);
+        Assert.Equal(RecordingHandler.Payload, await File.ReadAllBytesAsync(target));
+    }
+
+    private sealed class DelayingHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(100, cancellationToken);
+            return await base.SendAsync(request, cancellationToken);
+        }
+    }
+
+    private sealed class CountingContext : SynchronizationContext
+    {
+        private int _posts;
+
+        public int Posts => Volatile.Read(ref _posts);
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            Interlocked.Increment(ref _posts);
+            base.Post(d, state);
+        }
+    }
+
     [Fact]
     public async Task DownloadResumesExistingParts()
     {
