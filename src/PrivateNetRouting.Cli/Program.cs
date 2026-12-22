@@ -228,6 +228,13 @@ internal static class Program
             return 1;
         }
 
+        // before the config is loaded: a typo must not create the default config file
+        if (action is not ("status" or "up" or "down"))
+        {
+            Console.Error.WriteLine($"unknown action: {action} (status | up | down)");
+            return 1;
+        }
+
         var config = LoadConfig();
         await using var runtime = ProxyRuntime.FromConfig(config, profile: _profile);
         var progress = ChainStepProgress();
@@ -271,8 +278,7 @@ internal static class Program
                 return 0;
 
             default:
-                Console.Error.WriteLine($"unknown action: {action} (status | up | down)");
-                return 1;
+                throw new InvalidOperationException($"unhandled chain action: {action}");
         }
     }
 
