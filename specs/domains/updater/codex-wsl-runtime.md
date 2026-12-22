@@ -56,8 +56,8 @@ stale runtime sets the Codex update badge (the same dot as a Store update) with 
 wording, and the tray balloon names both halves when they coincide. The install itself runs
 only from the window's confirmation.
 
-**After a Store pass**: the window checks the WSL runtime together with the Store catalog; on
-an up-to-date Store or a finished install it offers the WSL update (Yes/No, the versions
+**After a Store pass**: the window shows the Store result first and reads the WSL runtime after
+it; on an up-to-date Store or a finished install it offers the WSL update (Yes/No, the versions
 named), drives the same progress bar, and clears the badge when it succeeds. A refusal or a
 failure is a hint — the Store result stays as it is.
 

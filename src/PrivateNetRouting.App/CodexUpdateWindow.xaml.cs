@@ -151,10 +151,6 @@ public partial class CodexUpdateWindow : Window
             SetDetailKey("CodexUpdate.Check.Running");
             var check = await _runtime.CodexUpdater.CheckAsync(ct);
             VersionStateResolved?.Invoke(check);
-            // the WSL half is read-only here (no chain, no distro started); the update runs
-            // after the Store pass, where the status is read again because the package
-            // (and with it the Windows CLI version) may have changed
-            _wslBefore = await CheckWslAsync(ct);
             if (check.StoreUnavailable)
             {
                 SetStep(0, ChainStepStatus.Failed);
@@ -173,6 +169,8 @@ public partial class CodexUpdateWindow : Window
                 }
 
                 SetDetailKey("CodexUpdate.Check.UpToDateFmt", check.Installed.Version);
+                // asked only after the Store answer is on screen: a slow distro must not hide it
+                _wslBefore = await CheckWslAsync(ct);
                 await OfferWslUpdateAsync(ct);
                 Finish(success: true);
                 return;
