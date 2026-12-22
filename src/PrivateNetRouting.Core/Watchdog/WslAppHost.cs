@@ -15,6 +15,9 @@ public enum WslHostState
 
     /// <summary>Some processes remain — the stop was not confirmed.</summary>
     Stuck,
+
+    /// <summary>The pass itself failed (wsl.exe): nothing is known about the hosts.</summary>
+    Failed,
 }
 
 public sealed record WslHostStopResult(WslHostState State, string Detail);

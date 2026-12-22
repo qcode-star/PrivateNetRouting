@@ -1644,7 +1644,7 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// The owner's manual stop of one app: its Windows processes and its hosts in the running
-    /// configured WSL distros, in parallel. Not a chain operation — no operation slot, no rail,
+    /// configured WSL distros, one after the other. Not a chain operation — no operation slot, no rail,
     /// no cancel: the two stop buttons gray out until Core returns, the launch waits for it, and
     /// the result line reports what was found and what survived. The chain is not touched.
     /// </summary>
@@ -1680,23 +1680,31 @@ public partial class MainWindow : Window
     /// <summary>The result line of a manual stop: nothing / done / not everything stopped.</summary>
     private void ReportAppStop(AppStopResult result, string appNameKey)
     {
-        var wsl = result.Wsl is null
-            ? "Main.Stop.Wsl.NoDistros"
-            : result.Wsl.State switch
-            {
-                WslHostState.Stopped => "Main.Stop.Wsl.Stopped",
-                WslHostState.Stuck => "Main.Stop.Wsl.Stuck",
-                _ => "Main.Stop.Wsl.None",
-            };
-        if (result.SomethingSurvived)
+        var wsl = result.Wsl switch
+        {
+            null => Loc.S("Main.Stop.Wsl.NoDistros"),
+            { State: WslHostState.Stopped } => Loc.S("Main.Stop.Wsl.Stopped"),
+            { State: WslHostState.Stuck } => Loc.S("Main.Stop.Wsl.Stuck"),
+            { State: WslHostState.Failed } failed => Loc.F("Main.Stop.Wsl.FailedFmt", failed.Detail),
+            _ => Loc.S("Main.Stop.Wsl.None"),
+        };
+        if (result.Windows.ScanFailed)
+        {
+            _viewModel.SetCheckResult("Main.Stop.ScanFailedFmt", Loc.S(appNameKey), wsl);
+        }
+        else if (result.SomethingSurvived)
         {
             _viewModel.SetCheckResult(
-                "Main.Stop.PartialFmt", Loc.S(appNameKey), result.Windows.Survived.Count, Loc.S(wsl));
+                "Main.Stop.PartialFmt", Loc.S(appNameKey), result.Windows.Survived.Count, wsl);
         }
         else if (result.AnythingStopped)
         {
             _viewModel.SetCheckResult(
-                "Main.Stop.DoneFmt", Loc.S(appNameKey), result.Windows.Closed, Loc.S(wsl));
+                "Main.Stop.DoneFmt", Loc.S(appNameKey), result.Windows.Closed, wsl);
+        }
+        else if (result.Wsl is { State: WslHostState.Failed })
+        {
+            _viewModel.SetCheckResult("Main.Stop.WindowsNothingFmt", Loc.S(appNameKey), wsl);
         }
         else
         {

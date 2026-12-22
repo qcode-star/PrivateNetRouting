@@ -162,6 +162,43 @@ public class AppStopTests : IDisposable
     }
 
     [Fact]
+    public async Task AFailedProcessScanIsNotReportedAsNotRunning()
+    {
+        ClaudeRunning(101);
+        _finder.ScanError = new InvalidOperationException("WMI is broken");
+
+        var result = await Create().StopAsync(AppStopTarget.Claude, CancellationToken.None);
+
+        Assert.True(result.Windows.ScanFailed);
+        Assert.False(result.Windows.AnythingClosed);
+        Assert.Empty(_claudeCloser.GracefulCalls); // nothing is closed on a guess
+    }
+
+    [Fact]
+    public async Task AWslFailureKeepsTheWindowsHalfOfTheResult()
+    {
+        ClaudeRunning(101);
+        _wsl.Error = new IOException("wsl.exe is missing");
+
+        var result = await Create().StopAsync(AppStopTarget.Claude, CancellationToken.None);
+
+        Assert.Equal(1, result.Windows.Closed);
+        Assert.Equal(WslHostState.Failed, result.Wsl?.State);
+        Assert.Contains("wsl.exe is missing", result.Wsl?.Detail);
+    }
+
+    [Fact]
+    public async Task ACancelledStopStaysCancelled()
+    {
+        using var cancelled = new CancellationTokenSource();
+        _wsl.Error = new OperationCanceledException();
+        cancelled.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Create().StopAsync(AppStopTarget.Claude, cancelled.Token));
+    }
+
+    [Fact]
     public async Task WslPassRunsAfterTheWindowsClose()
     {
         ClaudeRunning(101);
@@ -222,9 +259,16 @@ public class AppStopTests : IDisposable
 
         public Func<int>? ReadCloserCalls { get; set; }
 
+        public Exception? Error { get; set; }
+
         public Task<string> RunAsync(IReadOnlyList<string> arguments, string? standardInput, Encoding outputEncoding, CancellationToken ct)
         {
             Calls.Add(string.Join(' ', arguments));
+            if (Error is not null)
+            {
+                throw Error;
+            }
+
             if (arguments[0] == "--list")
             {
                 return Task.FromResult(ListResponse);

@@ -22,7 +22,8 @@ with their parent, so a split into closed and killed would mislead.
 
 ## Error Handling
 
-- A failed scan is a warning and "not running": nothing is closed on a guess.
+- A failed scan is a warning: a launch goes on as with "not running", a close reports that it could not
+  check. Nothing is closed on a guess.
 - A process we cannot open is counted as existing, but never closed or killed; survivors are reported,
   not retried.
 

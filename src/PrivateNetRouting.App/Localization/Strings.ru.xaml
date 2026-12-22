@@ -124,6 +124,9 @@
     <s:String x:Key="Main.Stop.Wsl.Stopped">остановлено</s:String>
     <s:String x:Key="Main.Stop.Wsl.Stuck">не подтверждено</s:String>
     <s:String x:Key="Main.Stop.Wsl.NoDistros">дистрибутивы WSL не настроены</s:String>
+    <s:String x:Key="Main.Stop.ScanFailedFmt">{0}: не удалось проверить процессы Windows — WSL: {1}</s:String>
+    <s:String x:Key="Main.Stop.WindowsNothingFmt">{0} в Windows не был запущен — WSL: {1}</s:String>
+    <s:String x:Key="Main.Stop.Wsl.FailedFmt">не проверено ({0})</s:String>
 
     <!-- Профиль браузера: создаётся один раз диалогом, дальше запускается как есть -->
     <s:String x:Key="Main.Browser.Done">Браузер запущен со своим профилем (выход отвечает)</s:String>

@@ -124,6 +124,9 @@
     <s:String x:Key="Main.Stop.Wsl.Stopped">stopped</s:String>
     <s:String x:Key="Main.Stop.Wsl.Stuck">not confirmed</s:String>
     <s:String x:Key="Main.Stop.Wsl.NoDistros">no WSL distros configured</s:String>
+    <s:String x:Key="Main.Stop.ScanFailedFmt">{0}: could not check the Windows processes — WSL: {1}</s:String>
+    <s:String x:Key="Main.Stop.WindowsNothingFmt">{0} was not running on Windows — WSL: {1}</s:String>
+    <s:String x:Key="Main.Stop.Wsl.FailedFmt">not checked ({0})</s:String>
 
     <!-- Browser profile: created once through the dialog, then started as it is -->
     <s:String x:Key="Main.Browser.Done">Browser started with its own profile (the egress answers)</s:String>

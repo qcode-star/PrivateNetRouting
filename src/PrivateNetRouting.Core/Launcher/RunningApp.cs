@@ -279,6 +279,9 @@ public sealed class WindowsRunningAppCloser : IRunningAppCloser, IDisposable
 /// </summary>
 public sealed record RunningAppCloseResult(int ClosedGracefully, int Killed, IReadOnlyList<int> Survived, int Scanned = 0)
 {
+    /// <summary>The process list could not be read: nothing was closed and nothing is known.</summary>
+    public bool ScanFailed { get; init; }
+
     public static RunningAppCloseResult Nothing { get; } = new(0, 0, []);
 
     public bool AnythingClosed => Scanned - Survived.Count > 0;
@@ -317,7 +320,10 @@ public sealed class RunningApp(
     public static string PackageInstallMarker(string packageName) => $@"\WindowsApps\{packageName}_";
 
     /// <summary>Scan for the processes of the application and compare their flags with our proxy.</summary>
-    public RunningAppInfo Inspect()
+    public RunningAppInfo Inspect() => TryInspect() ?? RunningAppInfo.NotRunning;
+
+    /// <summary>The scan; null — it failed, so nobody knows whether the app runs.</summary>
+    private RunningAppInfo? TryInspect()
     {
         IReadOnlyList<FoundProcess> processes;
         try
@@ -327,7 +333,7 @@ public sealed class RunningApp(
         catch (Exception ex)
         {
             log.Warn($"{logPrefix}: process scan failed: {ex.Message}");
-            return RunningAppInfo.NotRunning;
+            return null;
         }
 
         if (commandLineMarkers is not null)
@@ -397,7 +403,12 @@ public sealed class RunningApp(
     /// </summary>
     public async Task<RunningAppCloseResult> CloseAsync(string appName, string purpose, TimeSpan graceful, CancellationToken ct)
     {
-        var processes = Inspect().Processes;
+        if (TryInspect() is not { } info)
+        {
+            return RunningAppCloseResult.Nothing with { ScanFailed = true };
+        }
+
+        var processes = info.Processes;
         if (processes.Count == 0)
         {
             return RunningAppCloseResult.Nothing;

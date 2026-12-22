@@ -86,7 +86,10 @@ internal sealed class FakeProcessFinder : IProcessFinder
 
     public IReadOnlyList<FoundProcess> Find(string processName, string commandLineContains) => Processes;
 
-    public IReadOnlyList<FoundProcess> FindByNameContains(string namePart) => Processes;
+    /// <summary>Thrown by the name scan instead of answering (a broken WMI).</summary>
+    public Exception? ScanError { get; set; }
+
+    public IReadOnlyList<FoundProcess> FindByNameContains(string namePart) => ScanError is null ? Processes : throw ScanError;
 
     public FoundProcess? FindById(int processId) => Processes.FirstOrDefault(process => process.Id == processId);
 }

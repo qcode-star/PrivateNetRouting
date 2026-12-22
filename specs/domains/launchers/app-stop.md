@@ -25,7 +25,10 @@ The operation cannot be cancelled and never paints the chain rail; launches wait
 
 ## Error Handling
 
-- A `wsl.exe` failure faults the WSL half only; the Windows half may already be done.
+- A `wsl.exe` failure is the state of the WSL half, with its reason, and keeps the Windows half —
+  `AWslFailureKeepsTheWindowsHalfOfTheResult`; a cancellation stays one — `ACancelledStopStaysCancelled`.
+- A failed process scan is "not checked", never "not running" —
+  `AFailedProcessScanIsNotReportedAsNotRunning`.
 - A survivor or a stuck distro is reported, never retried —
   `WindowsSurvivorsAndAStuckWslStopAreReported`.
 

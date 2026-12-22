@@ -87,7 +87,15 @@ public sealed class AppStopper(
             stopClaude: target == AppStopTarget.Claude,
             stopCodex: target == AppStopTarget.Codex,
             _wsl);
-        return await stopper.StopAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await stopper.StopAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // the Windows half is already done: its result must not be lost with this one
+            return new WslHostStopResult(WslHostState.Failed, ex.Message);
+        }
     }
 
     private void LogWsl(AppStopTarget target, WslHostStopResult? wsl)
@@ -101,7 +109,7 @@ public sealed class AppStopper(
             ? ("Claude", "launcher", claude.Log)
             : ("Codex", "codex-launcher", codex.Log);
         var line = $"{prefix}: {name} WSL hosts: {wsl.State} {wsl.Detail}";
-        if (wsl.State == WslHostState.Stuck)
+        if (wsl.State is WslHostState.Stuck or WslHostState.Failed)
         {
             log.Warn(line);
         }
