@@ -146,7 +146,11 @@ public partial class BrowserProfileWindow : Window
         _loading = false;
     }
 
-    private void OnKindChanged(object sender, RoutedEventArgs e) => RefreshState(kindChanged: true);
+    private void OnKindChanged(object sender, RoutedEventArgs e)
+    {
+        _detectedExecutables.Clear(); // a new choice searches again, a browser installed meanwhile included
+        RefreshState(kindChanged: true);
+    }
 
     // a change that is not the window's own (loading the config, a suggestion) is the user's: typed
     // and picked paths alike must survive a later switch of the browser family
@@ -239,18 +243,13 @@ public partial class BrowserProfileWindow : Window
             return manual;
         }
 
-        if (_detectedExecutables.TryGetValue(kind, out var detected) && detected is not null)
+        // a miss is remembered too: the search is not repeated on every keystroke
+        if (!_detectedExecutables.TryGetValue(kind, out var detected))
         {
-            return detected;
+            _detectedExecutables[kind] = detected = _profiles.FindExecutable(kind);
         }
 
-        var found = _profiles.FindExecutable(kind);
-        if (found is not null)
-        {
-            _detectedExecutables[kind] = found;
-        }
-
-        return found;
+        return detected;
     }
 
     /// <summary>

@@ -65,7 +65,7 @@ public partial class MainWindow : Window
     private ChainState? _lastChainState;
     private GuardSnapshot? _lastGuards;
     private bool _guardBusy;
-    private bool _guardPolling; // a guard timer poll is in flight — the next tick waits for it
+    private bool _guardPolling; // a guard poll is in flight — the next one is dropped
     private bool _refreshPolling; // a status snapshot is being collected off the UI thread
     private bool _configReloading;
     private bool _closed;
@@ -171,28 +171,12 @@ public partial class MainWindow : Window
         // guard statuses — read-only (registry/hosts/NRPT/firewall/WSL), but NRPT and firewall
         // are read by PowerShell cmdlets — polled less often than chain state
         _guardTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
-        _guardTimer.Tick += async (_, _) =>
-        {
-            if (_guardPolling)
-            {
-                return;
-            }
-
-            _guardPolling = true;
-            try
-            {
-                await RefreshGuardsAsync();
-            }
-            finally
-            {
-                _guardPolling = false;
-            }
-        };
+        _guardTimer.Tick += async (_, _) => await PollGuardsAsync();
         _guardTimer.Start();
         IsVisibleChanged += (_, _) => UpdatePollingTimers();
         Loc.LanguageChanged += OnLanguageChanged;
         _ = RefreshStatusAsync();
-        _ = RefreshGuardsAsync();
+        _ = PollGuardsAsync();
     }
 
     /// <summary>
@@ -225,7 +209,7 @@ public partial class MainWindow : Window
         _ = RefreshStatusAsync();
         _ = RefreshChainAsync();
         _ = RefreshIdleStopAsync();
-        _ = RefreshGuardsAsync();
+        _ = PollGuardsAsync();
     }
 
     /// <summary>Counter snapshot off the UI thread: the TCP table and process lookups are not free.</summary>
@@ -720,6 +704,28 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// The timer, the button and showing the window ask for the same read: one in flight is enough.
+    /// (After an operation or a config reload the status is re-read regardless.)
+    /// </summary>
+    private async Task PollGuardsAsync()
+    {
+        if (_guardPolling)
+        {
+            return;
+        }
+
+        _guardPolling = true;
+        try
+        {
+            await RefreshGuardsAsync();
+        }
+        finally
+        {
+            _guardPolling = false;
+        }
+    }
+
+    /// <summary>
     /// Direct-access guards: statuses are read in full (registry, hosts, NRPT/firewall,
     /// settings.json, WSL) and color the card; "Refresh" and the timer — the same path.
     /// </summary>
@@ -1190,7 +1196,7 @@ public partial class MainWindow : Window
         _ => Loc.S("Main.Guard.Wsl.CodexEnvUnchanged"),
     };
 
-    private async void OnRefreshGuards(object sender, RoutedEventArgs e) => await RefreshGuardsAsync();
+    private async void OnRefreshGuards(object sender, RoutedEventArgs e) => await PollGuardsAsync();
 
     private async Task RunGuardAsync(Func<Task> action)
     {
@@ -3132,12 +3138,18 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     /// <summary>External upstream: the reachability word comes from the last chain snapshot.</summary>
     private void RefreshEgressState()
     {
-        (_upstreamState, _upstreamBrush) = _lastChainState?.UpstreamReachable switch
+        var (state, brush) = _lastChainState?.UpstreamReachable switch
         {
             true => (Loc.S("Main.Chain.Egress.Reachable"), Theme.Ok),
             false => (Loc.S("Main.Chain.Egress.NoRoute"), Theme.Bad),
             _ => (Loc.S("Main.State.Unknown"), Theme.TextMuted),
         };
+        if (state == _upstreamState && brush == _upstreamBrush)
+        {
+            return;
+        }
+
+        (_upstreamState, _upstreamBrush) = (state, brush);
         OnPropertyChanged(nameof(UpstreamState));
         OnPropertyChanged(nameof(UpstreamBrush));
     }

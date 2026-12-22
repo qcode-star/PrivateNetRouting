@@ -173,7 +173,7 @@ public partial class App : Application
         ProxyRuntime runtime = _runtime;
         Dispatcher.BeginInvoke(
             DispatcherPriority.ApplicationIdle,
-            new Action(() => AppIcons.RefreshShortcuts(iconVariant, _profile, runtime.Log)));
+            new Action(() => _ = Task.Run(() => AppIcons.RefreshShortcuts(iconVariant, _profile, runtime.Log))));
 
         var window = new MainWindow(_runtime, _profile.ConfigPath, config.Ui.Language);
         MainWindow = window;
