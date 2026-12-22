@@ -17,12 +17,13 @@ Registry: `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings` —
 `ProxyServer.pnr-saved`, `ProxyOverride.pnr-saved`, `ProxyEnable.pnr-saved`.
 
 **Enable** (`Enable(server, bypass)`): save the owner's `ProxyServer`/`ProxyOverride`/
-enabled-state once (skipped when the current values are already ours or the save already holds
-the current value), write the record **first** (a crash between writes never leaves our value
+enabled-state once (skipped when the current values are already ours, or when the save already
+holds the current server, override and enabled-state), write the record **first** (a crash between writes never leaves our value
 without a record), then the values, `ProxyEnable=1`, and a WinINET settings-change notification.
 
-**Disable** (`Disable(ourServer?)`): "ours" = the recorded value matches, or the current server
-equals our endpoint (legacy pre-record builds). Outcomes (`SystemProxyDisableOutcome`):
+**Disable** (`Disable(ourServer?)`): "ours" = the current server matches the recorded value;
+only when no record exists (a pre-record build) does a server equal to our endpoint count as
+ours. The status judges ownership by the same rule. Outcomes (`SystemProxyDisableOutcome`):
 
 | Ours? | Save present? | Action |
 |---|---|---|

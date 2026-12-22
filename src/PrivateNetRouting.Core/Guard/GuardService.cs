@@ -158,7 +158,7 @@ public sealed class GuardService(
         try
         {
             sysProxyStatus = systemProxy.Read();
-            if (!sysProxyStatus.Ours
+            if (!sysProxyStatus.Ours && !sysProxyStatus.HasRecord
                 && string.Equals(sysProxyStatus.Server, SystemProxyServer(config), StringComparison.OrdinalIgnoreCase))
             {
                 // our own address without the ownership record (a build that predates it): the

@@ -20,7 +20,7 @@ public partial class GuardTests
         AppConfig config,
         FakeEgressPolicyStore policy,
         FakeBanSystemOps banOps,
-        FakeSystemProxyStore sysProxy,
+        ISystemProxyStore sysProxy,
         FakeElevatedRunner elevated,
         out FileLog log,
         Func<CancellationToken, Task<bool>>? chainHealth = null,

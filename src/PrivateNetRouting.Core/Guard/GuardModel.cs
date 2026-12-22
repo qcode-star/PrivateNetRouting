@@ -158,6 +158,9 @@ public sealed record SystemProxyStatus(bool Enabled, string? Server, string? Ove
 {
     public bool Ours { get; init; }
 
+    /// <summary>An ownership record exists: then only the recorded address counts as ours.</summary>
+    public bool HasRecord { get; init; }
+
     /// <summary>guard.manageSystemProxy: false — this profile does not own the per-user switch.</summary>
     public bool Managed { get; init; } = true;
 

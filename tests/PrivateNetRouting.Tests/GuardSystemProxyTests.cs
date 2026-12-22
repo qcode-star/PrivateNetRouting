@@ -140,6 +140,34 @@ public partial class GuardTests
     }
 
     [Fact]
+    public async Task SysProxyStatusDoesNotClaimOurAddressOverAnotherRecord()
+    {
+        var keyPath = NewSysProxyKey();
+        try
+        {
+            var config = new AppConfig();
+            config.ForwardProxy.Listen = "127.0.0.1:18082";
+            config.Guard.HostsFile = Path.Combine(_tempDir, "hosts-sysproxy-record");
+            var store = new WinInetSystemProxyStore(keyPath);
+            store.Enable("127.0.0.1:18081", "localhost");
+            using (var key = Registry.CurrentUser.OpenSubKey(keyPath, writable: true))
+            {
+                key!.SetValue("ProxyServer", "127.0.0.1:18082");
+            }
+
+            var service = MakeService(config, new FakeEgressPolicyStore(), new FakeBanSystemOps(), store, new FakeElevatedRunner(), out _);
+            var snapshot = await service.GetStatusAsync(CancellationToken.None);
+
+            Assert.False(snapshot.SystemProxy.Ours);
+            Assert.Equal(SystemProxyDisableOutcome.LeftForeign, store.Disable("127.0.0.1:18082"));
+        }
+        finally
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(keyPath, false);
+        }
+    }
+
+    [Fact]
     public void SysProxyEnablePreservesTheUserSettingsAndDisableRestoresThem()
     {
         var keyPath = NewSysProxyKey();

@@ -76,6 +76,7 @@ public sealed class WinInetSystemProxyStore : ISystemProxyStore
             key.GetValue("ProxyOverride") as string)
         {
             Ours = IsOurs(key, server),
+            HasRecord = key.GetValue(OursServerName) is not null,
             PacScript = key.GetValue("AutoConfigURL") is string pac && pac.Trim().Length > 0,
             AutoDetect = ReadAutoDetect(),
         };
