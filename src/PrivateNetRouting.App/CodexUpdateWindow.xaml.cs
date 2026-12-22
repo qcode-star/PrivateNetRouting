@@ -516,6 +516,7 @@ public partial class CodexUpdateWindow : Window
     private async void OnLaunchCodex(object sender, RoutedEventArgs e)
     {
         BtnLaunch.IsEnabled = false;
+        var raised = new ChainRaisedLinks(); // a cancelled launch stops only what it started itself
         try
         {
             // the same contract as the main window's button: a copy that runs without the proxy is
@@ -531,11 +532,12 @@ public partial class CodexUpdateWindow : Window
             // the launcher itself will check/bring up the chain and pass the proxy flags and env;
             // closing the window cancels the bring-up
             await _runtime.CodexLauncher.LaunchAsync(
-                LaunchPrompts.OptionsFor(running), new Progress<ChainStep>(OnChainStep), _cts?.Token ?? CancellationToken.None);
+                LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised }, new Progress<ChainStep>(OnChainStep), _cts?.Token ?? CancellationToken.None);
             SetHintKey("CodexUpdate.Launch.Done");
         }
         catch (OperationCanceledException)
         {
+            await RollBackLaunchAsync(raised);
             SetHintKey("Update.Done.Stopped");
         }
         catch (Exception ex)
@@ -545,6 +547,23 @@ public partial class CodexUpdateWindow : Window
         finally
         {
             BtnLaunch.IsEnabled = true;
+        }
+    }
+
+    private async Task RollBackLaunchAsync(ChainRaisedLinks raised)
+    {
+        if (!raised.Any)
+        {
+            return;
+        }
+
+        try
+        {
+            await _runtime.Chain.StopRaisedAsync(raised, null, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _runtime.Log.Warn($"launch cancel: the raised chain links were not stopped: {ex.Message}");
         }
     }
 

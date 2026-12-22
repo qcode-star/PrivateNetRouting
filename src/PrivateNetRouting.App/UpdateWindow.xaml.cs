@@ -570,6 +570,7 @@ public partial class UpdateWindow : Window
     private async void OnLaunchClaude(object sender, RoutedEventArgs e)
     {
         BtnLaunch.IsEnabled = false;
+        var raised = new ChainRaisedLinks(); // a cancelled launch stops only what it started itself
         try
         {
             // A copy that survived the update without our proxy would swallow the new start
@@ -585,11 +586,12 @@ public partial class UpdateWindow : Window
             // the launcher itself will check/bring up the chain and pass the proxy flags;
             // closing the window cancels the bring-up
             await _runtime.Launcher.LaunchAsync(
-                LaunchPrompts.OptionsFor(running), new Progress<ChainStep>(OnLaunchStep), _cts?.Token ?? CancellationToken.None);
+                LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised }, new Progress<ChainStep>(OnLaunchStep), _cts?.Token ?? CancellationToken.None);
             SetHintKey("Update.Launch.Done");
         }
         catch (OperationCanceledException)
         {
+            await RollBackLaunchAsync(raised);
             SetHintKey("Update.Done.Stopped");
         }
         catch (Exception ex)
@@ -608,6 +610,23 @@ public partial class UpdateWindow : Window
         if (!string.IsNullOrEmpty(step.AuthUrl))
         {
             SetDetailDirect(step.Detail); // the link stays on screen if the browser did not open
+        }
+    }
+
+    private async Task RollBackLaunchAsync(ChainRaisedLinks raised)
+    {
+        if (!raised.Any)
+        {
+            return;
+        }
+
+        try
+        {
+            await _runtime.Chain.StopRaisedAsync(raised, null, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            _runtime.Log.Warn($"launch cancel: the raised chain links were not stopped: {ex.Message}");
         }
     }
 

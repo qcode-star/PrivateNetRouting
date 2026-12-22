@@ -44,7 +44,7 @@ during the WSL update "Close" is enabled and closing asks for confirmation.
 **Chain bring-up from a window** (the Claude run, the Codex WSL update, "Launch Claude"/"Launch
 Codex"): a daemon start that needs UAC and a node login show their hint, and the login page
 opens once per URL (the link stays on the detail line; it never reaches the log). Closing the
-window cancels the bring-up, and the main window refreshes its chain card after either window
+window cancels the bring-up (a launch also stops the chain links it had already started), and the main window refreshes its chain card after either window
 closes.
 
 **NoChange**: the install step turns Failed with the `NoChange` detail and the version warning;
