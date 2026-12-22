@@ -624,19 +624,7 @@ public sealed class WslConfigGuard(
                 {{PnrBakFn}}
                 umask 077
                 SETTINGS="$HOME/.claude/settings.json"
-                mkdir -p "$HOME/.claude" || { echo "FAILED: cannot create $HOME/.claude"; exit 1; }
-                NEW=$(mktemp /tmp/.pnr-settings-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-                trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
-                echo '{{DistroPayload(json)}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-                if [ -f "$SETTINGS" ] && cmp -s "$NEW" "$SETTINGS"; then
-                    echo SETTINGS=unchanged
-                else
-                    if [ -f "$SETTINGS" ]; then pnr_bak "$SETTINGS" BACKUP || { echo "FAILED: backup of $SETTINGS"; exit 1; }; fi
-                    pnr_put "$NEW" "$SETTINGS" || exit 1
-                    echo SETTINGS=written
-                fi
-                rm -f "$NEW" || true
-                pnr_prune "$SETTINGS"
+                {{BuildWriteBlock("SETTINGS", "SETTINGS", "settings", json, directory: "\"$HOME/.claude\"")}}
                 echo PNR=ok
                 """);
             settingsOutput = await wsl.RunAsync(["-d", distro.Name, "-u", distro.User, "--", "bash", "-s"], settingsScript, Encoding.UTF8, ct);
@@ -649,20 +637,7 @@ public sealed class WslConfigGuard(
                 {{PnrBakFn}}
                 umask 077
                 SCRIPT={{BashQuote(scriptPath)}}
-                NEW=$(mktemp /tmp/.pnr-startup-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-                trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
-                echo '{{DistroPayload(scriptContent)}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-                mkdir -p "$(dirname "$SCRIPT")" || { echo "FAILED: cannot create $(dirname "$SCRIPT")"; exit 1; }
-                if [ -f "$SCRIPT" ] && cmp -s "$NEW" "$SCRIPT"; then
-                    echo SCRIPT=unchanged
-                else
-                    if [ -f "$SCRIPT" ]; then pnr_bak "$SCRIPT" BACKUP || { echo "FAILED: backup of $SCRIPT"; exit 1; }; fi
-                    pnr_put "$NEW" "$SCRIPT" || exit 1
-                    chmod 755 "$SCRIPT" || { echo "FAILED: cannot chmod $SCRIPT"; exit 1; }
-                    echo SCRIPT=written
-                fi
-                rm -f "$NEW" || true
-                pnr_prune "$SCRIPT"
+                {{BuildWriteBlock("SCRIPT", "SCRIPT", "startup", scriptContent, mode: "755")}}
                 echo PNR=ok
                 """);
             scriptOutput = await wsl.RunAsync(["-d", distro.Name, "-u", "root", "--", "bash", "-s"], rootScript, Encoding.UTF8, ct);
@@ -688,20 +663,7 @@ public sealed class WslConfigGuard(
                     {{PnrBakFn}}
                     umask 077
                     ENVFILE={{BashQuote(envPath)}}
-                    NEW=$(mktemp /tmp/.pnr-codexenv-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-                    trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
-                    echo '{{DistroPayload(envContent)}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-                    mkdir -p "$(dirname "$ENVFILE")" || { echo "FAILED: cannot create $(dirname "$ENVFILE")"; exit 1; }
-                    if [ -f "$ENVFILE" ] && cmp -s "$NEW" "$ENVFILE"; then
-                        echo ENVFILE=unchanged
-                    else
-                        if [ -f "$ENVFILE" ]; then pnr_bak "$ENVFILE" BACKUP || { echo "FAILED: backup of $ENVFILE"; exit 1; }; fi
-                        pnr_put "$NEW" "$ENVFILE" || exit 1
-                        chmod 644 "$ENVFILE" || { echo "FAILED: cannot chmod $ENVFILE"; exit 1; }
-                        echo ENVFILE=written
-                    fi
-                    rm -f "$NEW" || true
-                    pnr_prune "$ENVFILE"
+                    {{BuildWriteBlock("ENVFILE", "ENVFILE", "codexenv", envContent, mode: "644")}}
                     echo PNR=ok
                     """);
                 var envOutput = await wsl.RunAsync(["-d", distro.Name, "-u", "root", "--", "bash", "-s"], envScript, Encoding.UTF8, ct);
@@ -738,20 +700,7 @@ public sealed class WslConfigGuard(
                         {{PnrBakFn}}
                         umask 077
                         CFG="$HOME/.codex/config.toml"
-                        mkdir -p "$HOME/.codex" || { echo "FAILED: cannot create $HOME/.codex"; exit 1; }
-                        NEW=$(mktemp /tmp/.pnr-codexcfg-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-                        trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
-                        echo '{{DistroPayload(updated)}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-                        if [ -f "$CFG" ] && cmp -s "$NEW" "$CFG"; then
-                            echo CODEXCFG=unchanged
-                        else
-                            if [ -f "$CFG" ]; then pnr_bak "$CFG" BACKUP || { echo "FAILED: backup of $CFG"; exit 1; }; fi
-                            pnr_put "$NEW" "$CFG" || exit 1
-                            chmod 600 "$CFG" || { echo "FAILED: cannot chmod $CFG"; exit 1; }
-                            echo CODEXCFG=written
-                        fi
-                        rm -f "$NEW" || true
-                        pnr_prune "$CFG"
+                        {{BuildWriteBlock("CFG", "CODEXCFG", "codexcfg", updated, mode: "600", directory: "\"$HOME/.codex\"")}}
                         echo PNR=ok
                         """);
                     var configOutput = await wsl.RunAsync(["-d", distro.Name, "-u", distro.User, "--", "bash", "-s"], configScript, Encoding.UTF8, ct);
@@ -1658,6 +1607,42 @@ public sealed class WslConfigGuard(
     /// foreign command (adoption only) and the wsl.conf edit (when the command must
     /// change). Every block is the usual idempotent write: compare, backup, replace.
     /// </summary>
+    /// <summary>
+    /// The one way a sync writes a file inside a distro. The file is the value of the shell
+    /// variable; the block needs <see cref="PnrBakFn"/>. The payload goes to /tmp first, an
+    /// identical file is left alone, a differing one is backed up and replaced atomically.
+    /// Prints <c>marker=written</c> or <c>marker=unchanged</c>.
+    /// </summary>
+    private static string BuildWriteBlock(
+        string variable,
+        string marker,
+        string tag,
+        string content,
+        string backupLabel = "BACKUP",
+        string? mode = null,
+        string? directory = null)
+    {
+        var file = $"\"${variable}\"";
+        var chmod = mode is null ? "" : $"\n    chmod {mode} {file} || {{ echo \"FAILED: cannot chmod ${variable}\"; exit 1; }}";
+        var parent = directory ?? $"\"$(dirname {file})\"";
+        var parentName = parent[1..^1];
+        return NormalizeLf($$"""
+            NEW=$(mktemp /tmp/.pnr-{{tag}}-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
+            trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
+            echo '{{DistroPayload(content)}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
+            mkdir -p {{parent}} || { echo "FAILED: cannot create {{parentName}}"; exit 1; }
+            if [ -f {{file}} ] && cmp -s "$NEW" {{file}}; then
+                echo {{marker}}=unchanged
+            else
+                if [ -f {{file}} ]; then pnr_bak {{file}} {{backupLabel}} || { echo "FAILED: backup of ${{variable}}"; exit 1; }; fi
+                pnr_put "$NEW" {{file}} || exit 1{{chmod}}
+                echo {{marker}}=written
+            fi
+            rm -f "$NEW" || true
+            pnr_prune {{file}}
+            """);
+    }
+
     private static string BuildBootSyncScript(
         WslBootPlan plan,
         string runnerPath,
@@ -1672,20 +1657,7 @@ public sealed class WslConfigGuard(
             {{PnrBakFn}}
             umask 077
             RUNNER={{BashQuote(runnerPath)}}
-            NEW=$(mktemp /tmp/.pnr-runner-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-            trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
-            echo '{{DistroPayload(BuildBootRunner(startupDir))}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-            mkdir -p "$(dirname "$RUNNER")" || { echo "FAILED: cannot create $(dirname "$RUNNER")"; exit 1; }
-            if [ -f "$RUNNER" ] && cmp -s "$NEW" "$RUNNER"; then
-                echo RUNNER=unchanged
-            else
-                if [ -f "$RUNNER" ]; then pnr_bak "$RUNNER" BACKUP_RUNNER || { echo "FAILED: backup of $RUNNER"; exit 1; }; fi
-                pnr_put "$NEW" "$RUNNER" || exit 1
-                chmod 755 "$RUNNER" || { echo "FAILED: cannot chmod $RUNNER"; exit 1; }
-                echo RUNNER=written
-            fi
-            rm -f "$NEW" || true
-            pnr_prune "$RUNNER"
+            {{BuildWriteBlock("RUNNER", "RUNNER", "runner", BuildBootRunner(startupDir), backupLabel: "BACKUP_RUNNER", mode: "755")}}
 
             """);
 
@@ -1693,20 +1665,7 @@ public sealed class WslConfigGuard(
         {
             sb.Append($$"""
                 USERCMD={{BashQuote(userCommandPath)}}
-                NEW=$(mktemp /tmp/.pnr-usercmd-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-                trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
-                echo '{{DistroPayload(BuildUserCommandScript(userCommand))}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-                mkdir -p "$(dirname "$USERCMD")" || { echo "FAILED: cannot create $(dirname "$USERCMD")"; exit 1; }
-                if [ -f "$USERCMD" ] && cmp -s "$NEW" "$USERCMD"; then
-                    echo USERCMD=unchanged
-                else
-                    if [ -f "$USERCMD" ]; then pnr_bak "$USERCMD" BACKUP_USERCMD || { echo "FAILED: backup of $USERCMD"; exit 1; }; fi
-                    pnr_put "$NEW" "$USERCMD" || exit 1
-                    chmod 755 "$USERCMD" || { echo "FAILED: cannot chmod $USERCMD"; exit 1; }
-                    echo USERCMD=written
-                fi
-                rm -f "$NEW" || true
-                pnr_prune "$USERCMD"
+                {{BuildWriteBlock("USERCMD", "USERCMD", "usercmd", BuildUserCommandScript(userCommand), backupLabel: "BACKUP_USERCMD", mode: "755")}}
 
                 """);
         }
@@ -1715,19 +1674,7 @@ public sealed class WslConfigGuard(
         {
             sb.Append($$"""
                 WSLCONF="/etc/wsl.conf"
-                NEW=$(mktemp /tmp/.pnr-wslconf-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-                trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
-                echo '{{DistroPayload(wslConfText)}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
-                if [ -f "$WSLCONF" ] && cmp -s "$NEW" "$WSLCONF"; then
-                    echo WSLCONF=unchanged
-                else
-                    if [ -f "$WSLCONF" ]; then pnr_bak "$WSLCONF" BACKUP_WSLCONF || { echo "FAILED: backup of $WSLCONF"; exit 1; }; fi
-                    pnr_put "$NEW" "$WSLCONF" || exit 1
-                    chmod 644 "$WSLCONF" || { echo "FAILED: cannot chmod $WSLCONF"; exit 1; }
-                    echo WSLCONF=written
-                fi
-                rm -f "$NEW" || true
-                pnr_prune "/etc/wsl.conf"
+                {{BuildWriteBlock("WSLCONF", "WSLCONF", "wslconf", wslConfText, backupLabel: "BACKUP_WSLCONF", mode: "644")}}
 
                 """);
         }
