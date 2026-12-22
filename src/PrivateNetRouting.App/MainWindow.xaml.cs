@@ -664,7 +664,7 @@ public partial class MainWindow : Window
                 try
                 {
                     Process.Start(new ProcessStartInfo(step.AuthUrl) { UseShellExecute = true });
-                    _runtime.Log.Info($"node login: the authentication page opened in the browser ({step.AuthUrl})");
+                    _runtime.Log.Info("node login: the authentication page opened in the browser");
                 }
                 catch (Exception ex)
                 {
