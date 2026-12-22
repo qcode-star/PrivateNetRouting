@@ -200,6 +200,8 @@ public class Socks5ClientTests
     {
         Assert.Throws<ArgumentException>(() => new Socks5Client("127.0.0.1:1080", password: "x"));
         Assert.Throws<ArgumentException>(() => new Socks5Client("127.0.0.1:1080", user: "alice"));
+        Assert.Throws<ArgumentException>(() => new Socks5Client("127.0.0.1:1080", new string('u', 256), "secret"));
+        Assert.Throws<ArgumentException>(() => new Socks5Client("127.0.0.1:1080", "alice", new string('p', 256)));
         _ = new Socks5Client("127.0.0.1:1080"); // no credentials — fine
         _ = new Socks5Client("127.0.0.1:1080", "alice", "s3cret"); // both — fine
     }
@@ -276,6 +278,8 @@ public class Socks5ClientTests
     [InlineData("127.0.0.1:")]
     [InlineData("127.0.0.1:70000")]
     [InlineData("127.0.0.1:-1")]
+    [InlineData("127.0.0.1:+80")]
+    [InlineData("127.0.0.1: 80")]
     [InlineData("127.0.0.1:99999999999")] // used to surface as OverflowException
     public void ParseEndPointRejects(string value)
     {

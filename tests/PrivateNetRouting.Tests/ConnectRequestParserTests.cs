@@ -137,6 +137,16 @@ public class ConnectRequestParserTests
     }
 
     [Fact]
+    public void RejectsAnOverlongRequestLine()
+    {
+        var firstLine = "CONNECT " + new string('a', 3000) + ".example.com:443 HTTP/1.1";
+        var ok = ConnectRequestParser.TryParse(Encoding.Latin1.GetBytes(firstLine + "\r\n\r\n"), out _, out var error);
+
+        Assert.False(ok);
+        Assert.Contains("too long", error);
+    }
+
+    [Fact]
     public void RejectsWithoutCarriageReturn()
     {
         var ok = ConnectRequestParser.TryParse("CONNECT example.com:443 HTTP/1.1\n\n"u8, out _, out _);

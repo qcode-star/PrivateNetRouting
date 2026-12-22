@@ -68,17 +68,97 @@ public sealed class AppConfig
 
     public ProfileConfig Profile { get; set; } = new();
 
-    /// <summary>Hosts names of the local ban: the union of the Claude and Codex lists.</summary>
+    private readonly object _derivedGate = new();
+    private IReadOnlyList<string>? _banHosts;
+    private (List<string> Claude, int ClaudeCount, List<string> Codex, int CodexCount) _banHostsKey;
+    private IReadOnlyList<string>? _banTrees;
+    private (List<string> Claude, int ClaudeCount, List<string> Codex, int CodexCount) _banTreesKey;
+    private IReadOnlyList<string>? _firewallSubnets;
+    private (List<string> Claude, int ClaudeCount, List<string> Codex, int CodexCount) _firewallSubnetsKey;
+    private IReadOnlyList<string>? _allBanNames;
+    private (IReadOnlyList<string> Hosts, int HostsCount, IReadOnlyList<string> Trees, int TreesCount) _allBanNamesKey;
+
+    /// <summary>Hosts names of the local ban: the union of the Claude and Codex lists (cached per list state).</summary>
     [JsonIgnore]
-    public IReadOnlyList<string> BanHosts => Claude.BanHosts.Concat(Codex.BanHosts).ToArray();
+    public IReadOnlyList<string> BanHosts
+    {
+        get
+        {
+            lock (_derivedGate)
+            {
+                var key = (Claude.BanHosts, Claude.BanHosts.Count, Codex.BanHosts, Codex.BanHosts.Count);
+                if (_banHosts is null || key != _banHostsKey)
+                {
+                    _banHosts = Claude.BanHosts.Concat(Codex.BanHosts).ToArray();
+                    _banHostsKey = key;
+                }
+
+                return _banHosts;
+            }
+        }
+    }
 
     /// <summary>NRPT subtree apexes of the local ban: the union of the Claude and Codex lists.</summary>
     [JsonIgnore]
-    public IReadOnlyList<string> BanTrees => Claude.BanTrees.Concat(Codex.BanTrees).ToArray();
+    public IReadOnlyList<string> BanTrees
+    {
+        get
+        {
+            lock (_derivedGate)
+            {
+                var key = (Claude.BanTrees, Claude.BanTrees.Count, Codex.BanTrees, Codex.BanTrees.Count);
+                if (_banTrees is null || key != _banTreesKey)
+                {
+                    _banTrees = Claude.BanTrees.Concat(Codex.BanTrees).ToArray();
+                    _banTreesKey = key;
+                }
+
+                return _banTrees;
+            }
+        }
+    }
 
     /// <summary>Firewall outbound Block subnets: the union of the Claude and Codex lists.</summary>
     [JsonIgnore]
-    public IReadOnlyList<string> FirewallSubnets => Claude.FirewallSubnets.Concat(Codex.FirewallSubnets).ToArray();
+    public IReadOnlyList<string> FirewallSubnets
+    {
+        get
+        {
+            lock (_derivedGate)
+            {
+                var key = (Claude.FirewallSubnets, Claude.FirewallSubnets.Count, Codex.FirewallSubnets, Codex.FirewallSubnets.Count);
+                if (_firewallSubnets is null || key != _firewallSubnetsKey)
+                {
+                    _firewallSubnets = Claude.FirewallSubnets.Concat(Codex.FirewallSubnets).ToArray();
+                    _firewallSubnetsKey = key;
+                }
+
+                return _firewallSubnets;
+            }
+        }
+    }
+
+    /// <summary>Every ban name (hosts and trees) in one cached list, for the forward proxy's direct route.</summary>
+    [JsonIgnore]
+    internal IReadOnlyList<string> AllBanNames
+    {
+        get
+        {
+            lock (_derivedGate)
+            {
+                var hosts = BanHosts;
+                var trees = BanTrees;
+                var key = (hosts, hosts.Count, trees, trees.Count);
+                if (_allBanNames is null || key != _allBanNamesKey)
+                {
+                    _allBanNames = hosts.Concat(trees).ToArray();
+                    _allBanNamesKey = key;
+                }
+
+                return _allBanNames;
+            }
+        }
+    }
 }
 
 /// <summary>

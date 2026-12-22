@@ -21,6 +21,7 @@ public sealed record ConnectRequest(string Host, int Port, bool IsProbe = false)
 public static class ConnectRequestParser
 {
     public const int MaxHeaderBytes = 64 * 1024;
+    public const int MaxRequestLineBytes = 2048;
     public const int DefaultPort = 443;
 
     /// <summary>The header our own health probes put on their CONNECT (see <see cref="ProxyHealthCheck"/>).</summary>
@@ -34,6 +35,12 @@ public static class ConnectRequestParser
         if (lineEnd < 0)
         {
             error = "no request line terminator";
+            return false;
+        }
+
+        if (lineEnd > MaxRequestLineBytes)
+        {
+            error = "request line too long";
             return false;
         }
 
@@ -170,17 +177,81 @@ public static class ConnectRequestParser
     /// <summary>Whether the header block (the part after the request line) holds the probe marker header.</summary>
     private static bool HasProbeHeader(ReadOnlySpan<byte> headers)
     {
-        foreach (var raw in System.Text.Encoding.Latin1.GetString(headers).Split('\n'))
+        ReadOnlySpan<byte> probe = "X-Pnr-Probe"u8;
+        var start = 0;
+        while (start < headers.Length)
         {
-            var colon = raw.IndexOf(':');
-            if (colon > 0
-                && raw[..colon].Trim().Equals(ProbeHeaderName, StringComparison.OrdinalIgnoreCase))
+            var relativeEnd = headers[start..].IndexOf((byte)'\n');
+            var line = relativeEnd < 0 ? headers[start..] : headers.Slice(start, relativeEnd);
+            if (!line.IsEmpty && line[^1] == (byte)'\r')
             {
-                return true;
+                line = line[..^1];
             }
+
+            var colon = line.IndexOf((byte)':');
+            if (colon > 0)
+            {
+                var name = line[..colon];
+                while (!name.IsEmpty && name[0] is (byte)' ' or (byte)'\t')
+                {
+                    name = name[1..];
+                }
+
+                while (!name.IsEmpty && name[^1] is (byte)' ' or (byte)'\t')
+                {
+                    name = name[..^1];
+                }
+
+                if (EqualsIgnoreCaseAscii(name, probe))
+                {
+                    return true;
+                }
+            }
+
+            if (relativeEnd < 0)
+            {
+                break;
+            }
+
+            start += relativeEnd + 1;
         }
 
         return false;
+    }
+
+    private static bool EqualsIgnoreCaseAscii(ReadOnlySpan<byte> left, ReadOnlySpan<byte> right)
+    {
+        if (left.Length != right.Length)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < left.Length; i++)
+        {
+            var a = left[i];
+            var b = right[i];
+            if (a == b)
+            {
+                continue;
+            }
+
+            if (a is >= (byte)'A' and <= (byte)'Z')
+            {
+                a = (byte)(a + 32);
+            }
+
+            if (b is >= (byte)'A' and <= (byte)'Z')
+            {
+                b = (byte)(b + 32);
+            }
+
+            if (a != b)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>

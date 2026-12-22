@@ -58,6 +58,38 @@ public class AppConfigTests : IDisposable
     }
 
     [Fact]
+    public void ValidatorRejectsAnIncompleteOrOverlongSocks5CredentialPair()
+    {
+        var config = new AppConfig();
+        config.Chain.Mode = "socks5";
+        config.Chain.Socks5.User = "alice";
+        config.Chain.Socks5.Password = "";
+        Assert.Contains(AppConfigValidator.Validate(config), e => e.StartsWith("chain.socks5:", StringComparison.Ordinal));
+
+        config.Chain.Socks5.Password = new string('p', 256);
+        Assert.Contains(AppConfigValidator.Validate(config), e => e.Contains("1..255 UTF-8 bytes", StringComparison.Ordinal));
+
+        config.Chain.Socks5.Password = "secret";
+        Assert.DoesNotContain(AppConfigValidator.Validate(config), e => e.StartsWith("chain.socks5:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void DerivedBanListsFollowInPlaceChanges()
+    {
+        var config = new AppConfig();
+        config.Claude.BanHosts.Clear();
+        config.Codex.BanHosts.Clear();
+        config.Claude.BanTrees.Clear();
+        config.Codex.BanTrees.Clear();
+        Assert.Empty(config.BanHosts);
+        config.Claude.BanHosts.Add("one.example");
+        Assert.Contains("one.example", config.BanHosts);
+        config.Codex.BanTrees.Add("two.example");
+        Assert.Contains("two.example", config.BanTrees);
+        Assert.Contains("two.example", config.AllBanNames);
+    }
+
+    [Fact]
     public void LoadOrCreateCreatesFileWithDefaults()
     {
         Assert.False(File.Exists(_path));

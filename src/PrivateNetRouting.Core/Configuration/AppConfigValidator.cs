@@ -146,6 +146,7 @@ public static class AppConfigValidator
         {
             case ChainMode.Socks5:
                 Endpoint("chain.socks5.upstream", config.Chain.Socks5.Upstream, errors);
+                CheckSocks5Credentials(config.Chain.Socks5, errors);
                 break;
             case ChainMode.Http:
                 Endpoint("chain.http.upstream", config.Chain.Http.Upstream, errors);
@@ -157,6 +158,24 @@ public static class AppConfigValidator
         }
 
         Port("forwardProxy.healthCheckPort", config.ForwardProxy.HealthCheckPort, errors);
+    }
+
+    /// <summary>SOCKS5 credentials are an RFC 1929 pair: both empty or both present, each 1..255 UTF-8 bytes.</summary>
+    private static void CheckSocks5Credentials(ChainSocks5Config socks5, List<string> errors)
+    {
+        var hasUser = socks5.User.Length > 0;
+        var hasPassword = socks5.Password.Length > 0;
+        if (hasUser != hasPassword)
+        {
+            errors.Add("chain.socks5: user and password must be set together");
+            return;
+        }
+
+        if (hasUser && (System.Text.Encoding.UTF8.GetByteCount(socks5.User) > 255
+                        || System.Text.Encoding.UTF8.GetByteCount(socks5.Password) > 255))
+        {
+            errors.Add("chain.socks5: user and password must be 1..255 UTF-8 bytes");
+        }
     }
 
     /// <summary>

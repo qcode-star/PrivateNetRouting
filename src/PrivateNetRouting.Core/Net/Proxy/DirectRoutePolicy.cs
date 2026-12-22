@@ -20,14 +20,36 @@ namespace PrivateNetRouting.Core.Net.Proxy;
 public static class DirectRoutePolicy
 {
     /// <summary>Whether a CONNECT to this host (normalized as the parser yields it) leaves this machine directly.</summary>
-    public static bool GoesDirect(string host, IEnumerable<string> bypassZones, IEnumerable<string> banNames)
+    public static bool GoesDirect(string host, IEnumerable<string> bypassZones, IEnumerable<string> banNames) =>
+        GoesDirectNormalized(
+            host,
+            BypassZone.NormalizeAll(bypassZones),
+            BypassZone.NormalizeAll(banNames));
+
+    /// <summary>As <see cref="GoesDirect(string, IEnumerable{string}, IEnumerable{string})"/> with pre-normalized lists.</summary>
+    public static bool GoesDirectNormalized(string host, IReadOnlyList<string> bypassZones, IReadOnlyList<string> banNames)
     {
-        if (IPAddress.TryParse(host, out _) || !IsInside(host, bypassZones))
+        if (IPAddress.TryParse(host, out _) || !IsInsideNormalized(host, bypassZones))
         {
             return false;
         }
 
-        return !IsInside(host, banNames);
+        return !IsInsideNormalized(host, banNames);
+    }
+
+    private static bool IsInsideNormalized(string host, IReadOnlyList<string> zones)
+    {
+        for (var i = 0; i < zones.Count; i++)
+        {
+            var zone = zones[i];
+            if (host.Equals(zone, StringComparison.OrdinalIgnoreCase)
+                || host.EndsWith("." + zone, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The zone itself or anything under it: ordinal, case-insensitive; a zone accepts the same spellings as the bypass lists (bare, leading dot, wildcard).</summary>

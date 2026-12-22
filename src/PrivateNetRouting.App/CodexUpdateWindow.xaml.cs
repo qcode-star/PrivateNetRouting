@@ -45,6 +45,7 @@ public partial class CodexUpdateWindow : Window
     private string? _beforeVersion;
     private bool _terminal;
     private bool _installRegistered;
+    private bool _installQueued;
     private DateTimeOffset _detailRefreshAt;
     private string? _detailKey;
     private object?[] _detailArgs = [];
@@ -129,7 +130,9 @@ public partial class CodexUpdateWindow : Window
         var ct = _cts.Token;
         _terminal = false;
         _installRegistered = false;
+        _installQueued = false;
         _beforeVersion = null;
+        BtnClose.IsEnabled = true;
         _watch.Restart();
         _clock.Start();
         ElapsedText.Text = "0:00";
@@ -208,7 +211,7 @@ public partial class CodexUpdateWindow : Window
             var update = await _runtime.CodexUpdater.UpdateAsync(
                 new Progress<UpdateProgress>(OnUpdateProgress),
                 ct,
-                handle => _installHandle = handle);
+                OnInstallHandle);
             // the poll walk lights Download itself; make sure both are settled
             SetStep(1, ChainStepStatus.Done);
             if (!update.VersionChanged)
@@ -245,6 +248,17 @@ public partial class CodexUpdateWindow : Window
             SetDetailDirect(ex.Message);
             Finish(success: false);
         }
+    }
+
+    /// <summary>
+    /// The Store accepted the item: from here on the package may already be registered by the
+    /// Store in the background, so closing the window must not cancel it until the run settles.
+    /// </summary>
+    private void OnInstallHandle(IStoreInstallHandle handle)
+    {
+        _installHandle = handle;
+        _installQueued = true;
+        BtnClose.IsEnabled = false;
     }
 
     private void OnUpdateProgress(UpdateProgress p)
@@ -428,6 +442,7 @@ public partial class CodexUpdateWindow : Window
         _terminal = true;
         _clock.Stop();
         _installHandle = null;
+        _installQueued = false;
         if (success && progressFull)
         {
             SetProgress(100);
@@ -564,9 +579,9 @@ public partial class CodexUpdateWindow : Window
     {
         if (!_terminal)
         {
-            // the Store is registering the new package (the install step) — closing now would
-            // leave the registration half-observed; a download can be cancelled like in the Claude window
-            if (_states[2] == ChainStepStatus.Active)
+            // the Store item is queued or already registering the new package — closing now would
+            // leave the registration half-observed; Stop cancels it while the item is still moving
+            if (_installQueued || _states[2] == ChainStepStatus.Active)
             {
                 e.Cancel = true;
                 SetHintKey("Update.Install.NoClose");

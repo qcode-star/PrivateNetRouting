@@ -73,7 +73,14 @@ public sealed partial class TailscaleNetmapDohSource(ChainTailscaleConfig tailsc
             KillIfRunning(process);
         }
 
-        return await ParseEndpointsAsync(stdout, ResolveHostAsync, ct, log, _reported);
+        try
+        {
+            return await ParseEndpointsAsync(stdout, ResolveHostAsync, cts.Token, log, _reported).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"{tailscale.CliPath} debug netmap resolution did not finish within {NetmapTimeout.TotalSeconds:F0}s");
+        }
     }
 
     /// <summary>A hung or abandoned child must not outlive the call (timeout, cancellation).</summary>

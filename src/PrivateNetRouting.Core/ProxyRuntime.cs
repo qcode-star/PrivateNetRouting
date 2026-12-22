@@ -249,7 +249,7 @@ public sealed class ProxyRuntime : IAsyncDisposable
                 // the providers read the live config so a reload updates the route without a restart
                 direct: new DirectRoute(
                     () => config.BypassDomains,
-                    () => config.BanHosts.Concat(config.BanTrees),
+                    () => config.AllBanNames,
                     new SystemDnsResolver(),
                     new TcpDirectDialer()));
 

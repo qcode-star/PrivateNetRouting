@@ -65,6 +65,10 @@ public partial class MainWindow : Window
     private ChainState? _lastChainState;
     private GuardSnapshot? _lastGuards;
     private bool _guardBusy;
+    private bool _guardPolling; // a guard timer poll is in flight — the next tick waits for it
+    private bool _refreshPolling; // a status snapshot is being collected off the UI thread
+    private bool _configReloading;
+    private bool _closed;
     private int _chainEpoch; // bumped when an operation begins and ends: a snapshot taken across a bump is stale
     private int _chainRefreshSeq; // issue order of the chain snapshots
     private int _chainAppliedSeq; // the newest snapshot already painted — an older one finishing late is dropped
@@ -122,7 +126,6 @@ public partial class MainWindow : Window
                 : TailscaleRailKeys);
         UpstreamListenersLabel.Text = Loc.S(_externalUpstream ? "Main.EgressListeners" : "Main.TailscaleListeners");
         _rail.Reset(RailStage.Unknown);
-        _viewModel.Refresh();
         SyncIdleStopBox();
         _chainCardExpanded = _runtime.Config.Ui.ChainCardExpanded;
         _guardsCardExpanded = _runtime.Config.Ui.GuardsCardExpanded;
@@ -134,7 +137,7 @@ public partial class MainWindow : Window
         _busyClock.Tick += (_, _) => BusyElapsed.Text = FormatElapsed(_busyWatch.Elapsed);
 
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _refreshTimer.Tick += (_, _) => _viewModel.Refresh();
+        _refreshTimer.Tick += async (_, _) => await RefreshStatusAsync();
         _refreshTimer.Start();
 
         _chainTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
@@ -163,10 +166,88 @@ public partial class MainWindow : Window
         // guard statuses — read-only (registry/hosts/NRPT/firewall/WSL), but NRPT and firewall
         // are read by PowerShell cmdlets — polled less often than chain state
         _guardTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
-        _guardTimer.Tick += async (_, _) => await RefreshGuardsAsync();
+        _guardTimer.Tick += async (_, _) =>
+        {
+            if (_guardPolling)
+            {
+                return;
+            }
+
+            _guardPolling = true;
+            try
+            {
+                await RefreshGuardsAsync();
+            }
+            finally
+            {
+                _guardPolling = false;
+            }
+        };
         _guardTimer.Start();
+        IsVisibleChanged += (_, _) => UpdatePollingTimers();
         Loc.LanguageChanged += OnLanguageChanged;
+        _ = RefreshStatusAsync();
         _ = RefreshGuardsAsync();
+    }
+
+    /// <summary>
+    /// The polling timers run only while the window is visible: hidden in the tray there is
+    /// nobody to read the rows, and each tick costs a TCP table / WMI / PowerShell probe.
+    /// </summary>
+    private void UpdatePollingTimers()
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        if (!IsVisible)
+        {
+            _refreshTimer.Stop();
+            _chainTimer.Stop();
+            _guardTimer.Stop();
+            return;
+        }
+
+        if (_refreshTimer.IsEnabled)
+        {
+            return;
+        }
+
+        _refreshTimer.Start();
+        _chainTimer.Start();
+        _guardTimer.Start();
+        _ = RefreshStatusAsync();
+        _ = RefreshChainAsync();
+        _ = RefreshIdleStopAsync();
+        _ = RefreshGuardsAsync();
+    }
+
+    /// <summary>Counter snapshot off the UI thread: the TCP table and process lookups are not free.</summary>
+    private async Task RefreshStatusAsync()
+    {
+        if (_refreshPolling || _closed)
+        {
+            return;
+        }
+
+        _refreshPolling = true;
+        try
+        {
+            var snapshot = await Task.Run(() => _viewModel.CaptureRefresh());
+            if (!_closed)
+            {
+                _viewModel.ApplyRefresh(snapshot);
+            }
+        }
+        catch (Exception)
+        {
+            // the next tick retries; a failed counter read must not take the window down
+        }
+        finally
+        {
+            _refreshPolling = false;
+        }
     }
 
     /// <summary>Minimizing hides to the tray (the app keeps running) — same as closing the window.</summary>
@@ -202,6 +283,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _closed = true;
         _refreshTimer.Stop();
         _chainTimer.Stop();
         _guardTimer.Stop();
@@ -613,6 +695,22 @@ public partial class MainWindow : Window
     }
 
     private static string FormatElapsed(TimeSpan elapsed) => $"{(int)elapsed.TotalMinutes}:{elapsed.Seconds:00}";
+
+    /// <summary>
+    /// The auto-start of the last chain raise runs off the raise path; the card waits for it a
+    /// bounded moment so the next poll redraws the row instead of letting the operation linger.
+    /// </summary>
+    private async Task WaitForIdleStopAutoStartAsync()
+    {
+        try
+        {
+            await _runtime.WatchdogControl.LastAutoStart.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        catch (TimeoutException)
+        {
+            _runtime.Log.Warn("watchdog: the auto start of the last raise is still pending — the next poll will show the stopper");
+        }
+    }
 
     /// <summary>
     /// Direct-access guards: statuses are read in full (registry, hosts, NRPT/firewall,
@@ -1101,8 +1199,13 @@ public partial class MainWindow : Window
     /// </summary>
     public async Task ChainUpAsync()
     {
-        if (_chainBusy || _launchBusy)
+        if (_chainBusy || _launchBusy || _stopBusy)
         {
+            if (_stopBusy)
+            {
+                _viewModel.SetCheckResult("Main.Launch.BusyRetry");
+            }
+
             return;
         }
 
@@ -1140,6 +1243,12 @@ public partial class MainWindow : Window
         if (_launchBusy)
         {
             _operationCts?.Cancel();
+            return;
+        }
+
+        if (_stopBusy)
+        {
+            _viewModel.SetCheckResult("Main.Launch.BusyRetry");
             return;
         }
 
@@ -1195,7 +1304,7 @@ public partial class MainWindow : Window
 
     private async Task<bool> RunChainBusy(bool bringUp, Func<CancellationToken, Task> action, ChainRaisedLinks? raised = null)
     {
-        if (_chainBusy)
+        if (_chainBusy || _stopBusy)
         {
             return false;
         }
@@ -1258,7 +1367,7 @@ public partial class MainWindow : Window
             // a raise re-arms the stopper in the background (watchdog.autoStart) — wait for the
             // spawn so the row shows it immediately; a stop takes the stopper down with the
             // chain — the row must not wait for the next poll either
-            await _runtime.WatchdogControl.LastAutoStart;
+            await WaitForIdleStopAutoStartAsync();
             await RefreshIdleStopAsync();
         }
     }
@@ -1278,15 +1387,18 @@ public partial class MainWindow : Window
             return;
         }
 
-        // the shared config follows the click at once, in click order: an await in between would let
-        // a quick on→off finish its writes out of order and leave the other value in memory
-        var enabled = IdleStopBox.IsChecked == true;
-        _runtime.Config.Watchdog.AutoStart = enabled;
         _idleStopBusy = true;
         _viewModel.SetIdleStopBusy(true);
+        var previous = _runtime.Config.Watchdog.AutoStart;
+        var enabled = IdleStopBox.IsChecked == true;
+        var saved = false;
         try
         {
+            // the file is the source of truth: persist first, then let the live config and the
+            // control follow — a failed write leaves the checkbox and memory on the old value
             await AppConfigStore.UpdateAsync(config => config.Watchdog.AutoStart = enabled, _viewModel.ConfigPath);
+            saved = true;
+            _runtime.Config.Watchdog.AutoStart = enabled;
             if (!enabled)
             {
                 await _runtime.WatchdogControl.StopAsync(CancellationToken.None);
@@ -1309,12 +1421,28 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            if (saved)
+            {
+                // the persisted preference succeeded but the action failed: roll the choice back
+                try
+                {
+                    await AppConfigStore.UpdateAsync(config => config.Watchdog.AutoStart = previous, _viewModel.ConfigPath);
+                }
+                catch (Exception rollbackEx)
+                {
+                    _runtime.Log.Warn($"idle stop: cannot roll the preference back to {previous}: {rollbackEx.Message}");
+                }
+
+                _runtime.Config.Watchdog.AutoStart = previous;
+            }
+
             _viewModel.SetCheckResult("Main.ErrorFmt", ex.Message);
         }
         finally
         {
             _idleStopBusy = false;
             _viewModel.SetIdleStopBusy(false);
+            SyncIdleStopBox();
             await RefreshIdleStopAsync();
         }
     }
@@ -1324,6 +1452,14 @@ public partial class MainWindow : Window
     {
         if (_idleStopBusy)
         {
+            return;
+        }
+
+        // with auto-start off and the chain down there is nothing that could have spawned a
+        // stopper: skip the WMI scan until one of the two changes
+        if (!_runtime.Config.Watchdog.AutoStart && _lastChainState?.IsFullyUp != true)
+        {
+            _viewModel.UpdateIdleStop(running: false, enabled: false);
             return;
         }
 
@@ -1366,11 +1502,24 @@ public partial class MainWindow : Window
     /// process was built with — when the file holds different values, the result line says so
     /// and the application restart applies them.
     /// </summary>
-    private void OnConfigReload(object sender, RoutedEventArgs e)
+    private async void OnConfigReload(object sender, RoutedEventArgs e)
     {
+        if (_configReloading)
+        {
+            return;
+        }
+
+        _configReloading = true;
         try
         {
-            _runtime.ReloadConfig();
+            // file I/O with retries, validation and the shortcut COM/files stay off the UI thread
+            var iconVariant = await Task.Run(() =>
+            {
+                _runtime.ReloadConfig();
+                var variant = AppIconVariants.Resolve(_runtime.Config);
+                AppIcons.RefreshShortcuts(variant, _runtime.Profile, _runtime.Log);
+                return variant;
+            });
             SyncIdleStopBox();
             _chainCardExpanded = _runtime.Config.Ui.ChainCardExpanded;
             _guardsCardExpanded = _runtime.Config.Ui.GuardsCardExpanded;
@@ -1379,10 +1528,8 @@ public partial class MainWindow : Window
             _tray?.ShowLaunchClaude(_runtime.Config.Claude.Enabled);
             // the icon identity follows the reloaded apps as well: claude.enabled / codex.enabled
             // decide whether the profile wears a brand icon
-            var iconVariant = AppIconVariants.Resolve(_runtime.Config);
             AppIcons.Select(iconVariant);
             _tray?.SetIcon(AppIcons.TrayIcon);
-            AppIcons.RefreshShortcuts(iconVariant, _runtime.Profile, _runtime.Log);
             var preference = _runtime.Config.Ui.Language;
             Loc.Apply(AppLanguage.Resolve(preference, CultureInfo.CurrentUICulture));
             FillLanguages(preference);
@@ -1393,6 +1540,10 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             _viewModel.SetCheckResult("Main.ErrorFmt", ex.Message);
+        }
+        finally
+        {
+            _configReloading = false;
         }
     }
 
@@ -1484,7 +1635,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_chainBusy || _launchBusy)
+        if (_chainBusy || _launchBusy || _stopBusy)
         {
             // the same interlock the tray path applies: a launch must not race a chain operation;
             // the shortcut click is not dropped silently — the result line says why
@@ -1521,7 +1672,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_chainBusy || _launchBusy)
+        if (_chainBusy || _launchBusy || _stopBusy)
         {
             _viewModel.SetCheckResult("Main.Launch.BusyRetry");
             return;
@@ -1556,7 +1707,7 @@ public partial class MainWindow : Window
     {
         // one chain/launch operation at a time: the launch writes the same _operationCts slot the
         // card's operations use, so a concurrent start would leave Stop cancelling the wrong one
-        if (_chainBusy || _launchBusy)
+        if (_chainBusy || _launchBusy || _stopBusy)
         {
             _viewModel.SetCheckResult("Main.Launch.BusyRetry");
             return;
@@ -1621,7 +1772,7 @@ public partial class MainWindow : Window
             _viewModel.SetLaunchBusy(false);
             EndOperation();
             SettleChainCardAfterOperation(success);
-            await _runtime.WatchdogControl.LastAutoStart; // the raise re-arms the stopper — show it right away
+            await WaitForIdleStopAutoStartAsync(); // the raise re-arms the stopper — show it right away
             await RefreshChainAsync();
             await RefreshIdleStopAsync();
         }
@@ -1642,7 +1793,7 @@ public partial class MainWindow : Window
     /// </summary>
     public async void LaunchBrowserFromShortcut()
     {
-        if (_chainBusy || _launchBusy)
+        if (_chainBusy || _launchBusy || _stopBusy)
         {
             // a shortcut click during a chain operation is not dropped silently
             _viewModel.SetCheckResult("Main.Launch.BusyRetry");
@@ -1656,8 +1807,13 @@ public partial class MainWindow : Window
     {
         // one chain/launch operation at a time, and the flag goes up before the first await: two
         // quick signals must not both pass the guard while the first scan is in flight
-        if (_chainBusy || _launchBusy)
+        if (_chainBusy || _launchBusy || _stopBusy)
         {
+            if (_stopBusy)
+            {
+                _viewModel.SetCheckResult("Main.Launch.BusyRetry");
+            }
+
             return;
         }
 
@@ -1675,7 +1831,7 @@ public partial class MainWindow : Window
             _viewModel.SetLaunchBusy(false);
             EndOperation();
             SettleChainCardAfterOperation(success);
-            await _runtime.WatchdogControl.LastAutoStart; // the raise re-arms the stopper — show it right away
+            await WaitForIdleStopAutoStartAsync(); // the raise re-arms the stopper — show it right away
             await RefreshChainAsync();
             await RefreshIdleStopAsync();
         }
@@ -1845,8 +2001,13 @@ public partial class MainWindow : Window
     private async Task RunCodexLaunchAsync()
     {
         // the same single-operation rule as the Claude launch (one _operationCts slot)
-        if (_chainBusy || _launchBusy)
+        if (_chainBusy || _launchBusy || _stopBusy)
         {
+            if (_stopBusy)
+            {
+                _viewModel.SetCheckResult("Main.Launch.BusyRetry");
+            }
+
             return;
         }
 
@@ -1909,7 +2070,7 @@ public partial class MainWindow : Window
             _viewModel.SetLaunchBusy(false);
             EndOperation();
             SettleChainCardAfterOperation(success);
-            await _runtime.WatchdogControl.LastAutoStart; // the raise re-arms the stopper — show it right away
+            await WaitForIdleStopAutoStartAsync(); // the raise re-arms the stopper — show it right away
             await RefreshChainAsync();
             await RefreshIdleStopAsync();
         }
@@ -2516,7 +2677,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
     /// <summary>Bring-up is offered while something in the chain is not up; state unknown — enabled.</summary>
     public bool CanChainUp =>
-        !_chainOperationRunning && !_launchRunning && (_lastChainState is null || !_lastChainState.IsFullyUp);
+        !_chainOperationRunning && !_launchRunning && !_stopRunning
+        && (_lastChainState is null || !_lastChainState.IsFullyUp);
 
     /// <summary>
     /// The stop is offered while any chain component is up (state unknown — enabled), and stays
@@ -2534,6 +2696,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             if (_launchRunning)
             {
                 return true;
+            }
+
+            if (_stopRunning)
+            {
+                return false;
             }
 
             return _lastChainState is null || HasAnythingUp(_lastChainState);
@@ -2621,11 +2788,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public void SetLaunchBusy(bool busy)
     {
         _launchRunning = busy;
-        if (busy)
-        {
-            ChainSummary = Loc.S("Main.Launch.Busy");
-            ChainStateBrush = Theme.Accent;
-        }
+        RestoreChainSummary();
 
         OnPropertyChanged(nameof(CanLaunch));
         OnPropertyChanged(nameof(CanStopApps));
@@ -2634,30 +2797,67 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>
-    /// The manual app stop: the buttons gray out while it runs, the launch waits for it, the
-    /// chain card is not touched (this is not a chain operation and it is not cancellable).
+    /// The manual app stop: the buttons gray out while it runs, the launch and chain operations
+    /// wait for it, the chain card is not touched (this is not a chain operation and it is not
+    /// cancellable).
     /// </summary>
     public void SetStopBusy(bool busy)
     {
         _stopRunning = busy;
         OnPropertyChanged(nameof(CanStopApps));
         OnPropertyChanged(nameof(CanLaunch));
+        OnPropertyChanged(nameof(CanChainUp));
+        OnPropertyChanged(nameof(CanChainDown));
     }
 
     public void SetChainBusy(bool busy, bool cancellable = false)
     {
         _chainOperationRunning = busy;
         _chainOperationCancellable = cancellable;
-        if (busy)
-        {
-            ChainSummary = Loc.S("Main.Chain.Busy");
-            ChainStateBrush = Theme.Accent;
-        }
+        RestoreChainSummary();
 
         OnPropertyChanged(nameof(CanChainUp));
         OnPropertyChanged(nameof(CanChainDown));
         OnPropertyChanged(nameof(CanStopApps));
         OnPropertyChanged(nameof(CanLaunch));
+    }
+
+    /// <summary>Paints the summary word and dot for the current operation/state instead of leaving a stale busy word.</summary>
+    private void RestoreChainSummary()
+    {
+        if (_chainOperationRunning)
+        {
+            ChainSummary = Loc.S("Main.Chain.Busy");
+            ChainStateBrush = Theme.Accent;
+            return;
+        }
+
+        if (_launchRunning)
+        {
+            ChainSummary = Loc.S("Main.Launch.Busy");
+            ChainStateBrush = Theme.Accent;
+            return;
+        }
+
+        if (_chainStateError is not null)
+        {
+            ChainSummary = Loc.F("Main.Chain.StateUnknownFmt", _chainStateError);
+            ChainStateBrush = Theme.TextMuted;
+            return;
+        }
+
+        if (_lastChainState is { } state)
+        {
+            ChainSummary = state.IsFullyUp
+                ? Loc.S("Main.Chain.FullUp")
+                : state.IsStopped ? Loc.S("Main.Chain.Stopped") : Loc.S("Main.Chain.Partial");
+            ChainStateBrush = state.IsFullyUp ? Theme.Ok : HasAnythingUp(state) ? Theme.Warn : Theme.Idle;
+        }
+        else
+        {
+            ChainSummary = "…";
+            ChainStateBrush = Theme.TextMuted;
+        }
     }
 
     public void SetCheckResult(string key, params object?[] args)
@@ -2679,29 +2879,97 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(CanIdleStop));
     }
 
-    public void Refresh()
+    /// <summary>The raw values of one status snapshot: collected off the UI thread, applied on it.</summary>
+    public sealed record RefreshSnapshot(
+        bool SkipProxy,
+        string SkippedAddress,
+        bool ProxyRunning,
+        IReadOnlyList<string> ListenerEndpoints,
+        bool CountersAreLocal,
+        int ActiveConnections,
+        long TotalConnections,
+        long FailedConnections,
+        bool ExternalUpstream,
+        bool HttpMode,
+        string HttpUpstream,
+        string SocksUpstream,
+        string SocksUser,
+        string TailscaleHttpListen,
+        string TailscaleSocksListen,
+        bool? TailscaleHttpListening,
+        bool? TailscaleSocksListening,
+        bool TailscaleListenFailed);
+
+    /// <summary>Collects the counter/listener snapshot without touching WPF objects; safe on a worker thread.</summary>
+    public RefreshSnapshot CaptureRefresh()
+    {
+        var proxy = _runtime.ProxyControl;
+        var config = _runtime.Config;
+        var chain = config.Chain;
+        bool? httpListening = null;
+        bool? socksListening = null;
+        var listenFailed = false;
+        if (!_externalUpstream)
+        {
+            try
+            {
+                var http = Socks5Client.ParseEndPoint(chain.Tailscale.HttpListen).Port;
+                var socks = Socks5Client.ParseEndPoint(chain.Tailscale.SocksListen).Port;
+                httpListening = _tcpTable.GetListeners(http).Count > 0;
+                socksListening = _tcpTable.GetListeners(socks).Count > 0;
+            }
+            catch (Exception)
+            {
+                listenFailed = true;
+            }
+        }
+
+        var localCounters = proxy.CountersAreLocal;
+        var endpoints = proxy.IsRunning ? proxy.ListenerEndpoints : [];
+        return new RefreshSnapshot(
+            _skipProxy,
+            _skipProxy ? AppProxyEndpoint.Address(config) : "",
+            proxy.IsRunning,
+            endpoints,
+            localCounters,
+            localCounters ? proxy.ActiveConnections : 0,
+            localCounters ? proxy.TotalConnections : 0,
+            localCounters ? proxy.FailedConnections : 0,
+            _externalUpstream,
+            chain.EffectiveMode == ChainMode.Http,
+            chain.Http.Upstream,
+            chain.Socks5.Upstream,
+            chain.Socks5.User,
+            chain.Tailscale.HttpListen,
+            chain.Tailscale.SocksListen,
+            httpListening,
+            socksListening,
+            listenFailed);
+    }
+
+    /// <summary>Applies a collected snapshot on the UI thread.</summary>
+    public void ApplyRefresh(RefreshSnapshot snapshot)
     {
         // the port is the truth: in detached mode the listener is held by the worker, the card shows it
-        var proxy = _runtime.ProxyControl;
-        if (_skipProxy)
+        if (snapshot.SkipProxy)
         {
             // the local proxy does not exist in this shape — the row says what the clients get instead
-            Endpoints = Loc.F("Main.Proxy.SkippedFmt", AppProxyEndpoint.Address(_runtime.Config));
+            Endpoints = Loc.F("Main.Proxy.SkippedFmt", snapshot.SkippedAddress);
         }
         else
         {
-            Endpoints = proxy.IsRunning && proxy.ListenerEndpoints.Count > 0
-                ? string.Join(", ", proxy.ListenerEndpoints)
+            Endpoints = snapshot.ProxyRunning && snapshot.ListenerEndpoints.Count > 0
+                ? string.Join(", ", snapshot.ListenerEndpoints)
                 : "—";
         }
 
         // a detached worker holds the listener: its counters live in its own process, ours would read 0
-        if (proxy.CountersAreLocal)
+        if (snapshot.CountersAreLocal)
         {
-            ActiveConnections = proxy.ActiveConnections.ToString();
-            TotalConnections = proxy.TotalConnections.ToString();
-            FailedConnections = proxy.FailedConnections.ToString();
-            FailedBrush = proxy.FailedConnections > 0 ? Theme.Bad : Theme.TextSecondary;
+            ActiveConnections = snapshot.ActiveConnections.ToString();
+            TotalConnections = snapshot.TotalConnections.ToString();
+            FailedConnections = snapshot.FailedConnections.ToString();
+            FailedBrush = snapshot.FailedConnections > 0 ? Theme.Bad : Theme.TextSecondary;
         }
         else
         {
@@ -2709,45 +2977,43 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             FailedBrush = Theme.TextSecondary;
         }
 
-        if (_externalUpstream)
+        if (snapshot.ExternalUpstream)
         {
-            UpstreamListeners = _runtime.Config.Chain.EffectiveMode == ChainMode.Http
-                ? _runtime.Config.Chain.Http.Upstream
-                : WithUser(_runtime.Config.Chain.Socks5.Upstream, _runtime.Config.Chain.Socks5.User);
+            UpstreamListeners = snapshot.HttpMode
+                ? snapshot.HttpUpstream
+                : WithUser(snapshot.SocksUpstream, snapshot.SocksUser);
             RefreshEgressState();
         }
         else
         {
-            UpstreamListeners = $"{_runtime.Config.Chain.Tailscale.HttpListen}, {_runtime.Config.Chain.Tailscale.SocksListen}";
-            RefreshTailscaleState();
+            UpstreamListeners = $"{snapshot.TailscaleHttpListen}, {snapshot.TailscaleSocksListen}";
+            ApplyTailscaleListeners(snapshot);
         }
     }
+
+    public void Refresh() => ApplyRefresh(CaptureRefresh());
 
     /// <summary>
     /// The daemon's listeners live in the sidecar process: the row just reports whether anything
     /// listens on its ports (a TCP table read, no connection is made). Silent listeners
     /// are the normal resting state of a stopped chain, so they stay neutral.
     /// </summary>
-    private void RefreshTailscaleState()
+    private void ApplyTailscaleListeners(RefreshSnapshot snapshot)
     {
-        try
-        {
-            var http = Socks5Client.ParseEndPoint(_runtime.Config.Chain.Tailscale.HttpListen).Port;
-            var socks = Socks5Client.ParseEndPoint(_runtime.Config.Chain.Tailscale.SocksListen).Port;
-            var httpListening = _tcpTable.GetListeners(http).Count > 0;
-            var socksListening = _tcpTable.GetListeners(socks).Count > 0;
-            (UpstreamState, UpstreamBrush) = (httpListening, socksListening) switch
-            {
-                (true, true) => (Loc.S("Main.Chain.Daemon.Listening"), Theme.Ok),
-                (false, false) => (Loc.S("Main.Chain.Daemon.NoListener"), Theme.Idle),
-                _ => (Loc.S("Main.Listeners.Partial"), Theme.Warn),
-            };
-        }
-        catch (Exception)
+        if (snapshot.TailscaleListenFailed || snapshot.TailscaleHttpListening is not { } httpListening
+            || snapshot.TailscaleSocksListening is not { } socksListening)
         {
             UpstreamState = Loc.S("Main.State.Unknown");
             UpstreamBrush = Theme.TextMuted;
+            return;
         }
+
+        (UpstreamState, UpstreamBrush) = (httpListening, socksListening) switch
+        {
+            (true, true) => (Loc.S("Main.Chain.Daemon.Listening"), Theme.Ok),
+            (false, false) => (Loc.S("Main.Chain.Daemon.NoListener"), Theme.Idle),
+            _ => (Loc.S("Main.Listeners.Partial"), Theme.Warn),
+        };
     }
 
     /// <summary>External upstream: the reachability word comes from the last chain snapshot.</summary>
@@ -2816,22 +3082,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(UpdateBadgeToolTip));
         OnPropertyChanged(nameof(CodexUpdateBadgeToolTip));
         UpdateIdleStop(_idleStopRunning, _runtime.Config.Watchdog.AutoStart);
-        if (_chainOperationRunning)
-        {
-            ChainSummary = Loc.S("Main.Chain.Busy");
-        }
-        else if (_launchRunning)
-        {
-            ChainSummary = Loc.S("Main.Launch.Busy");
-        }
-        else if (_chainStateError is not null)
-        {
-            ChainSummary = Loc.F("Main.Chain.StateUnknownFmt", _chainStateError);
-        }
-        else if (_lastChainState is not null)
-        {
-            UpdateChain(_lastChainState);
-        }
+        RestoreChainSummary();
     }
 
     public void Dispose() => Loc.LanguageChanged -= OnLanguageChanged;

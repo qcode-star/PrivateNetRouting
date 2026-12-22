@@ -605,6 +605,62 @@ public class ElevatedHelperTests : IDisposable
         Assert.True(File.Exists(resultPath + ElevatedRunner.CancelSuffix));
     }
 
+    [Fact]
+    public async Task AResultWrittenInTheLastDelayIntervalIsStillReturned()
+    {
+        var resultPath = Path.Combine(_dir, "elevated-start-daemon=0a1b2c3d.result");
+        Directory.CreateDirectory(Path.GetDirectoryName(resultPath)!);
+        var writer = Task.Run(async () =>
+        {
+            await Task.Delay(50);
+            File.WriteAllText(resultPath, "ok late result");
+        });
+
+        var result = await ElevatedRunner.WaitForResultAsync(resultPath, TimeSpan.FromMilliseconds(100), CancellationToken.None);
+
+        await writer;
+        Assert.NotNull(result);
+        Assert.True(result.Ok);
+        Assert.Equal("late result", result.Detail);
+    }
+
+    [Fact]
+    public async Task ACancelledBypassCommandMarksTheCancelAndCleansTheResult()
+    {
+        using var gate = new ManualResetEventSlim();
+        var started = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var log = new FileLog(Path.Combine(_dir, "cancel-bypass.log"));
+        var runner = new ElevatedRunner(new ChainTailscaleConfig(), log, elevatedBypass: true, executor: (_, resultFile) =>
+        {
+            started.TrySetResult(resultFile);
+            gate.Wait(TimeSpan.FromSeconds(10));
+            return 0;
+        });
+        using var cts = new CancellationTokenSource();
+        var run = runner.RunAsync(ElevatedChainCommands.StartDaemon, cts.Token);
+        var path = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        gate.Set();
+        Assert.True(File.Exists(path + ElevatedRunner.CancelSuffix));
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task AHelperWithACancelMarkerDoesNotStopTheChain()
+    {
+        var resultFile = Path.Combine(PinnedDir, "elevated-stop-chain=0a1b2c3d.result");
+        Directory.CreateDirectory(PinnedDir);
+        File.WriteAllText(resultFile + ElevatedRunner.CancelSuffix, string.Empty);
+
+        var code = await Task.Run(() => ElevatedChainCommands.Execute(
+            ElevatedChainCommands.StopChain, resultFile, WriteTailscaleConfig($@"\\.\pipe\pnr-test-{Guid.NewGuid():N}")));
+
+        Assert.Equal(0, code);
+        Assert.StartsWith("ok cancelled before the stop", File.ReadAllText(resultFile));
+    }
+
     /// <summary>The helper checks the marker before doing anything else: a cancelled bring-up starts nothing.</summary>
     [Fact]
     public async Task AHelperWithACancelMarkerDoesNotStartTheDaemon()

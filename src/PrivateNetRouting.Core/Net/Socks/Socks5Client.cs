@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -31,12 +32,25 @@ public sealed class Socks5Client
         (_user, _password) = NormalizeCredentials(user, password);
     }
 
-    /// <summary>Credentials go together and only both; empty values mean no authentication.</summary>
+    /// <summary>Credentials go together, only both, and each fits the 1..255 byte field of RFC 1929.</summary>
     private static (string? User, string? Password) NormalizeCredentials(string? user, string? password)
     {
-        return string.IsNullOrEmpty(user) != string.IsNullOrEmpty(password)
-            ? throw new ArgumentException("socks5: upstream user and password must be set together")
-            : (string.IsNullOrEmpty(user) ? null : user, string.IsNullOrEmpty(password) ? null : password);
+        if (string.IsNullOrEmpty(user) != string.IsNullOrEmpty(password))
+        {
+            throw new ArgumentException("socks5: upstream user and password must be set together");
+        }
+
+        if (string.IsNullOrEmpty(user))
+        {
+            return (null, null);
+        }
+
+        if (Encoding.UTF8.GetByteCount(user) > 255 || Encoding.UTF8.GetByteCount(password!) > 255)
+        {
+            throw new ArgumentException("socks5: username and password must be 1..255 UTF-8 bytes");
+        }
+
+        return (user, password);
     }
 
     /// <summary>
@@ -239,7 +253,8 @@ public sealed class Socks5Client
 
         var host = hostPort[..separator];
         // port 0 stays valid: a listen address may ask the OS for an ephemeral port
-        if (!int.TryParse(hostPort[(separator + 1)..], out var port) || port is < 0 or > 65535)
+        if (!int.TryParse(hostPort[(separator + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var port)
+            || port is < 0 or > 65535)
         {
             throw new FormatException($"expected a port in 0..65535 in '{hostPort}'");
         }

@@ -51,7 +51,7 @@ public static class ElevatedChainCommands
             var detail = command switch
             {
                 StartDaemon => StartDaemonCore(config, log, resultFile),
-                StopChain => StopChainCore(config, log),
+                StopChain => StopChainCore(config, log, resultFile),
                 _ => $"unknown command: {command}",
             };
             ElevatedHelperTrust.WriteResultFile(resultFile, $"ok {detail}");
@@ -190,8 +190,14 @@ public static class ElevatedChainCommands
         throw new IOException($"daemon listener did not come up within {chain.Tailscale.DaemonWaitSeconds}s; daemon.err.log: {errTail}");
     }
 
-    private static string StopChainCore(AppConfig config, FileLog log)
+    private static string StopChainCore(AppConfig config, FileLog log, string resultFile)
     {
+        if (File.Exists(resultFile + ElevatedRunner.CancelSuffix))
+        {
+            log.Info("elevated: the stop was cancelled by the asking side — nothing is stopped");
+            return "cancelled before the stop";
+        }
+
         var chain = config.Chain;
         if (TryPinCli(config, log))
         {
@@ -321,25 +327,37 @@ public sealed class ElevatedRunner(
         {
             ct.ThrowIfCancellationRequested();
             var bypassResult = MakeResultPath(command, out _);
-            // off the caller's thread: the command polls with sleeps and waits on the sidecar CLI,
-            // and the caller may be the UI thread of an elevated GUI
-            var code = await Task.Run(() => _executor(command, bypassResult), CancellationToken.None).ConfigureAwait(false);
-            // the helper reports the detail through the same result file; what it wrote is what is shown
-            var reported = ReadResult(bypassResult);
-            DeleteQuietly(bypassResult);
-            var detail = reported is not null && reported.Detail.Length > 0
-                ? reported.Detail
-                : code == 0 ? "executed in the current process" : "failed (see log)";
-            if (code == 0)
+            try
             {
-                log.Info($"elevated {command}: {detail}");
-            }
-            else
-            {
-                log.Error($"elevated {command}: {detail}");
-            }
+                // off the caller's thread: the command polls with sleeps and waits on the sidecar CLI,
+                // and the caller may be the UI thread of an elevated GUI. Cancellation is honored
+                // while waiting; the helper sees the cancel marker and aborts what it started.
+                var code = await Task.Run(() => _executor(command, bypassResult), ct).WaitAsync(ct).ConfigureAwait(false);
+                // the helper reports the detail through the same result file; what it wrote is what is shown
+                var reported = ReadResult(bypassResult);
+                var detail = reported is not null && reported.Detail.Length > 0
+                    ? reported.Detail
+                    : code == 0 ? "executed in the current process" : "failed (see log)";
+                if (code == 0)
+                {
+                    log.Info($"elevated {command}: {detail}");
+                }
+                else
+                {
+                    log.Error($"elevated {command}: {detail}");
+                }
 
-            return new ElevatedResult(code == 0, detail);
+                return new ElevatedResult(code == 0, detail);
+            }
+            catch (OperationCanceledException)
+            {
+                MarkCancelled(bypassResult);
+                throw;
+            }
+            finally
+            {
+                DeleteQuietly(bypassResult);
+            }
         }
 
         // no UAC prompt for an operation that is already cancelled
@@ -367,11 +385,21 @@ public sealed class ElevatedRunner(
             return new ElevatedResult(false, $"UAC declined: {ex.Message}");
         }
 
-        var result = await WaitForResultAsync(
-            resultPath,
-            TimeSpan.FromSeconds(config.UacWaitSeconds),
-            ct,
-            () => MarkCancelled(resultPath)).ConfigureAwait(false);
+        ElevatedResult? result;
+        try
+        {
+            result = await WaitForResultAsync(
+                resultPath,
+                TimeSpan.FromSeconds(config.UacWaitSeconds),
+                ct,
+                () => MarkCancelled(resultPath)).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            DeleteQuietly(resultPath);
+            throw;
+        }
+
         if (result is not null)
         {
             DeleteQuietly(resultPath);
@@ -388,6 +416,10 @@ public sealed class ElevatedRunner(
             return result;
         }
 
+        // a UAC prompt confirmed after the deadline must not start the daemon behind the caller's
+        // back: the marker aborts the helper, and the unconsumed result path is cleaned up
+        MarkCancelled(resultPath);
+        DeleteQuietly(resultPath);
         log.Error($"elevated {command}: UAC/start not confirmed within {config.UacWaitSeconds}s");
         return new ElevatedResult(false, $"UAC/start not confirmed within {config.UacWaitSeconds}s");
     }
@@ -417,7 +449,8 @@ public sealed class ElevatedRunner(
                 await Task.Delay(500, ct);
             }
 
-            return null;
+            // the helper may have written its result in the last delay interval
+            return ReadResult(resultPath);
         }
         catch (OperationCanceledException)
         {

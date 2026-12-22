@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Net;
 using System.Net.Sockets;
 using PrivateNetRouting.Core.Chain;
@@ -451,7 +452,11 @@ public sealed class ForwardProxyService : IForwardProxyInstance, IAsyncDisposabl
             {
                 // a client that never finished its request (a port scan, an idle pre-connect) or
                 // left mid-way: not a proxy failure, nothing to answer
-                _log.Debug($"forward-proxy: {DescribeRemote(client)}: no complete request ({(ex is OperationCanceledException ? "timeout" : ex.Message)})");
+                if (_log.IsDebugEnabled)
+                {
+                    _log.Debug($"forward-proxy: {DescribeRemote(client)}: no complete request ({(ex is OperationCanceledException ? "timeout" : ex.Message)})");
+                }
+
                 return;
             }
 
@@ -542,7 +547,10 @@ public sealed class ForwardProxyService : IForwardProxyInstance, IAsyncDisposabl
                 }
             }
 
-            _log.Debug($"forward-proxy: {target} -> {route}");
+            if (_log.IsDebugEnabled)
+            {
+                _log.Debug($"forward-proxy: {target} -> {route}");
+            }
 
             // a peer that vanished without a FIN (a WSL distro shut down, a dropped link) would
             // otherwise leave the tunnel relaying nothing forever and counted as activity
@@ -569,7 +577,10 @@ public sealed class ForwardProxyService : IForwardProxyInstance, IAsyncDisposabl
         {
             // the tunnel was already handed to the client: a 502 now would inject bytes into its
             // TLS stream — the connection is just closed, and it is not a failed CONNECT
-            _log.Debug($"forward-proxy: {DescribeRemote(client)} -> {target}: tunnel ended with an error: {ex.Message}");
+            if (_log.IsDebugEnabled)
+            {
+                _log.Debug($"forward-proxy: {DescribeRemote(client)} -> {target}: tunnel ended with an error: {ex.Message}");
+            }
         }
         catch (Exception ex)
         {
@@ -649,7 +660,10 @@ public sealed class ForwardProxyService : IForwardProxyInstance, IAsyncDisposabl
             }
             catch (Exception) when (i < addresses.Count - 1 && !stopToken.IsCancellationRequested)
             {
-                _log.Debug($"forward-proxy: {target}: dialing {addresses[i]} failed, trying the next address");
+                if (_log.IsDebugEnabled)
+                {
+                    _log.Debug($"forward-proxy: {target}: dialing {addresses[i]} failed, trying the next address");
+                }
             }
         }
     }
@@ -697,7 +711,7 @@ public sealed class ForwardProxyService : IForwardProxyInstance, IAsyncDisposabl
 
     private static async Task PumpAsync(NetworkStream from, NetworkStream to, CancellationToken ct)
     {
-        var buffer = new byte[64 * 1024];
+        var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
         var cleanEnd = false;
         try
         {
@@ -723,6 +737,10 @@ public sealed class ForwardProxyService : IForwardProxyInstance, IAsyncDisposabl
         catch (SocketException)
         {
         }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
 
         try
         {
@@ -742,38 +760,49 @@ public sealed class ForwardProxyService : IForwardProxyInstance, IAsyncDisposabl
     /// <summary>
     /// Reads the header up to \r\n\r\n with a size limit and returns it together with the bytes
     /// that arrived behind it in the same reads; null — the client left silently or the header is too long.
+    /// The read buffer is pooled and scanned incrementally; only the exact header and leftover
+    /// are copied out.
     /// </summary>
     private static async Task<(byte[] Header, byte[] Leftover)?> ReadHeaderAsync(NetworkStream stream, CancellationToken ct)
     {
-        var buffer = new MemoryStream();
-        var chunk = new byte[8192];
-        while (true)
+        const int chunkSize = 8192;
+        var buffer = ArrayPool<byte>.Shared.Rent(ConnectRequestParser.MaxHeaderBytes + chunkSize);
+        var length = 0;
+        try
         {
-            var read = await stream.ReadAsync(chunk, ct);
-            if (read == 0)
+            while (true)
             {
-                return null;
-            }
-
-            buffer.Write(chunk, 0, read);
-            var length = (int)buffer.Length;
-            var end = buffer.GetBuffer().AsSpan(0, length).IndexOf("\r\n\r\n"u8);
-            if (end >= 0)
-            {
-                var headerLength = end + 4;
-                if (headerLength > ConnectRequestParser.MaxHeaderBytes)
+                var read = await stream.ReadAsync(buffer.AsMemory(length, Math.Min(chunkSize, buffer.Length - length)), ct);
+                if (read == 0)
                 {
                     return null;
                 }
 
-                var all = buffer.GetBuffer();
-                return (all[..headerLength], all[headerLength..length]);
-            }
+                var searchFrom = Math.Max(0, length - 3);
+                length += read;
+                var relative = buffer.AsSpan(searchFrom, length - searchFrom).IndexOf("\r\n\r\n"u8);
+                if (relative >= 0)
+                {
+                    var headerLength = searchFrom + relative + 4;
+                    if (headerLength > ConnectRequestParser.MaxHeaderBytes)
+                    {
+                        return null;
+                    }
 
-            if (length > ConnectRequestParser.MaxHeaderBytes)
-            {
-                return null;
+                    var header = buffer.AsSpan(0, headerLength).ToArray();
+                    var leftover = buffer.AsSpan(headerLength, length - headerLength).ToArray();
+                    return (header, leftover);
+                }
+
+                if (length > ConnectRequestParser.MaxHeaderBytes || length == buffer.Length)
+                {
+                    return null;
+                }
             }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 
