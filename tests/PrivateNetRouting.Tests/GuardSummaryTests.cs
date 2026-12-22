@@ -286,6 +286,27 @@ public partial class GuardTests
     }
 
     [Fact]
+    public async Task AnEmptyProxyEnvPathIsNotADriftOfTheCodexSync()
+    {
+        var runner = new FakeWslRunner
+        {
+            Installed = ["d1"],
+            Running = ["d1"],
+            ProbeOutput = _ => WslProbeInSync("u1")
+                .Replace("PROXYENV=present\nPNR_CODEX_PROXY_PORT=18082\n" + CodexNoProxyLine, "PROXYENV=missing\n", StringComparison.Ordinal),
+        };
+        var config = WslConfig("on", ("d1", "u1"));
+        config.Wsl.ProxyEnvPath = "";
+        var guard = new WslConfigGuard(config, runner, gatewayProvider: () => IPAddress.Parse("192.0.2.1"));
+
+        var status = await guard.ReadAsync(CancellationToken.None);
+
+        var distro = Assert.Single(status.Distros);
+        Assert.Equal("", distro.Reason);
+        Assert.Equal(GuardState.On, distro.State);
+    }
+
+    [Fact]
     public async Task WslProbeOmitsTheStartupScriptBlockForAnEmptyPath()
     {
         var runner = new FakeWslRunner { Installed = ["d1"], Running = ["d1"], ProbeOutput = _ => WslProbeInSync("u1") };

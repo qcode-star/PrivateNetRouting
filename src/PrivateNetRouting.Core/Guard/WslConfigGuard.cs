@@ -331,7 +331,9 @@ public sealed class WslConfigGuard(
                 distro.User,
                 BootRunnerPath(config.Wsl.StartupScriptPath),
                 config.Wsl.SyncClaude,
-                config.Wsl.SyncCodex);
+                config.Wsl.SyncCodex,
+                // no path configured: the sync writes no env file, so none is expected
+                config.Wsl.SyncCodex && !string.IsNullOrWhiteSpace(config.Wsl.ProxyEnvPath));
             var evaluation = Evaluate(read, expected);
             if (config.Wsl.SyncClaude && expectedProxy is null)
             {
@@ -788,7 +790,8 @@ public sealed class WslConfigGuard(
         string User,
         string RunnerPath,
         bool ClaudeExpected,
-        bool ProxyEnvExpected);
+        bool ProxyEnvExpected,
+        bool ProxyEnvFileExpected);
 
     /// <summary>A string value of the "env" object of the distro settings.json; null — absent.</summary>
     private static string? SettingsEnv(WslRead read, string name) =>
@@ -1919,25 +1922,28 @@ public sealed class WslConfigGuard(
             // the Codex layer inside the distro: the flag off (so the core keeps reqwest's env proxy
             // behavior and reads the exported proxy env) and the managed-proxy block that chains
             // sandboxed commands through that env
-            proxyEnvOk = read.ProxyEnvPresent
-                && read.ProxyEnvPort == expected.Port
-                && read.ProxyEnvHost == expected.Host
-                && read.ProxyEnvNoProxy == expected.NoProxy;
-            if (!read.ProxyEnvPresent)
+            if (expected.ProxyEnvFileExpected)
             {
-                mismatches.Add("codex proxy env file not found");
-            }
-            else if (read.ProxyEnvPort != expected.Port)
-            {
-                mismatches.Add($"codex proxy env PORT={read.ProxyEnvPort?.ToString() ?? "<none>"} (expected {expected.Port})");
-            }
-            else if (read.ProxyEnvHost != expected.Host)
-            {
-                mismatches.Add($"codex proxy env host={read.ProxyEnvHost ?? "<gateway>"} (expected {expected.Host ?? "<gateway>"})");
-            }
-            else if (read.ProxyEnvNoProxy != expected.NoProxy)
-            {
-                mismatches.Add("codex proxy env NO_PROXY differs from the config");
+                proxyEnvOk = read.ProxyEnvPresent
+                    && read.ProxyEnvPort == expected.Port
+                    && read.ProxyEnvHost == expected.Host
+                    && read.ProxyEnvNoProxy == expected.NoProxy;
+                if (!read.ProxyEnvPresent)
+                {
+                    mismatches.Add("codex proxy env file not found");
+                }
+                else if (read.ProxyEnvPort != expected.Port)
+                {
+                    mismatches.Add($"codex proxy env PORT={read.ProxyEnvPort?.ToString() ?? "<none>"} (expected {expected.Port})");
+                }
+                else if (read.ProxyEnvHost != expected.Host)
+                {
+                    mismatches.Add($"codex proxy env host={read.ProxyEnvHost ?? "<gateway>"} (expected {expected.Host ?? "<gateway>"})");
+                }
+                else if (read.ProxyEnvNoProxy != expected.NoProxy)
+                {
+                    mismatches.Add("codex proxy env NO_PROXY differs from the config");
+                }
             }
 
             codexConfigOk = CodexSettingsGuard.ConfigUpToDate(read.CodexConfigText);
