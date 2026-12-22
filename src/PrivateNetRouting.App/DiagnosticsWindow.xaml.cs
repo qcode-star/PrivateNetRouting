@@ -32,8 +32,19 @@ public partial class DiagnosticsWindow : Window
         WindowTheme.UseDarkTitleBar(this);
         _runtime = runtime;
         Loc.LanguageChanged += OnLanguageChanged;
+        KeyDown += OnWindowKeyDown;
         RenderTitles();
         _ = RefreshAsync();
+    }
+
+    /// <summary>The window has no Close button for IsCancel to sit on: Esc closes it here.</summary>
+    private void OnWindowKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Escape && !e.Handled)
+        {
+            e.Handled = true;
+            Close();
+        }
     }
 
     protected override void OnClosed(EventArgs e)

@@ -317,6 +317,8 @@
     <s:String x:Key="Update.Button.OpenLog">Open log</s:String>
     <s:String x:Key="Update.Log.Missing">The log file has not been created yet.</s:String>
     <s:String x:Key="Update.Button.Close">Close</s:String>
+    <s:String x:Key="Update.Progress.Name">Update progress</s:String>
+    <s:String x:Key="Update.Url.Name">Download address</s:String>
     <s:String x:Key="Update.Button.Retry">Retry</s:String>
     <s:String x:Key="Update.Button.LaunchClaude">Launch Claude</s:String>
     <s:String x:Key="Update.Button.InstallNow">Install now</s:String>

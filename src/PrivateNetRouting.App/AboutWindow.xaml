@@ -18,7 +18,7 @@
                 <Run x:Name="SiteRun" FontFamily="{StaticResource Font.Mono}"/>
             </Hyperlink>
         </TextBlock>
-        <Button x:Name="BtnClose" MinWidth="110" Margin="0,20,0,0" HorizontalAlignment="Right"
+        <Button x:Name="BtnClose" IsDefault="True" IsCancel="True" MinWidth="110" Margin="0,20,0,0" HorizontalAlignment="Right"
                 Style="{StaticResource GhostButton}" Click="OnClose"/>
     </StackPanel>
 </Window>

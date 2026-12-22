@@ -54,7 +54,7 @@
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <ProgressBar x:Name="Progress" Grid.Column="0" Minimum="0" Maximum="100" VerticalAlignment="Center"/>
+            <ProgressBar x:Name="Progress" AutomationProperties.Name="{DynamicResource Update.Progress.Name}" Grid.Column="0" Minimum="0" Maximum="100" VerticalAlignment="Center"/>
             <TextBlock x:Name="ProgressText" Grid.Column="1" Style="{StaticResource Text.Mono}" MinWidth="44"
                        TextAlignment="Right" VerticalAlignment="Center" Margin="12,0,0,0"/>
         </Grid>
@@ -64,11 +64,11 @@
         <WrapPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
             <Button x:Name="BtnStop" MinWidth="110" Style="{StaticResource SecondaryButton}" Click="OnStop"/>
             <Button x:Name="BtnLog" MinWidth="110" Margin="8,0,0,0" Style="{StaticResource GhostButton}" Click="OnOpenLog"/>
-            <Button x:Name="BtnRetry" MinWidth="110" Margin="8,0,0,0" Visibility="Collapsed"
+            <Button x:Name="BtnRetry" IsDefault="True" MinWidth="110" Margin="8,0,0,0" Visibility="Collapsed"
                     Style="{StaticResource SecondaryButton}" Click="OnRetry"/>
-            <Button x:Name="BtnLaunch" MinWidth="140" Margin="8,0,0,0" Visibility="Collapsed"
+            <Button x:Name="BtnLaunch" IsDefault="True" MinWidth="140" Margin="8,0,0,0" Visibility="Collapsed"
                     Style="{StaticResource CodexButton}" Click="OnLaunchCodex"/>
-            <Button x:Name="BtnClose" MinWidth="110" Margin="8,0,0,0" Style="{StaticResource GhostButton}" Click="OnCloseClick"/>
+            <Button x:Name="BtnClose" IsCancel="True" MinWidth="110" Margin="8,0,0,0" Style="{StaticResource GhostButton}" Click="OnCloseClick"/>
         </WrapPanel>
     </Grid>
 </Window>

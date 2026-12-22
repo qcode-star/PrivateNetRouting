@@ -317,6 +317,8 @@
     <s:String x:Key="Update.Button.OpenLog">Открыть лог</s:String>
     <s:String x:Key="Update.Log.Missing">Файл журнала ещё не создан.</s:String>
     <s:String x:Key="Update.Button.Close">Закрыть</s:String>
+    <s:String x:Key="Update.Progress.Name">Ход обновления</s:String>
+    <s:String x:Key="Update.Url.Name">Адрес загрузки</s:String>
     <s:String x:Key="Update.Button.Retry">Повторить</s:String>
     <s:String x:Key="Update.Button.LaunchClaude">Запустить Claude</s:String>
     <s:String x:Key="Update.Button.InstallNow">Установить сейчас</s:String>
