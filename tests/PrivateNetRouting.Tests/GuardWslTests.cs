@@ -1204,4 +1204,20 @@ public partial class GuardTests
         Assert.Contains(runner.Scripts, s => s.Script.Contains("CODEXCFG=written", StringComparison.Ordinal));
         Assert.DoesNotContain(runner.Scripts, s => s.Script.Contains("SETTINGS=written", StringComparison.Ordinal));
     }
+
+    [Theory]
+    [InlineData(false, "", null, "")]
+    [InlineData(false, "", "warn", "warn")]
+    [InlineData(false, "why", null, "why")]
+    [InlineData(false, "why", "warn", "why; warn")]
+    [InlineData(true, "why", null, "d1: {0}")]
+    [InlineData(true, "why", "warn", "d1: {0}; warn")]
+    public void WslDescribeKeepsTheWarningApartFromTheRest(bool distro, string reason, string? warning, string expected)
+    {
+        IReadOnlyList<WslDistroStatus> distros = distro ? [new("d1", true, GuardState.Off, null, null, "")] : [];
+        var status = new WslConfigStatus(GuardState.Off, distros, 18082, null, reason, warning);
+
+        var line = $"{GuardText.State(GuardState.Off)} (claude script -, codex proxy env missing)";
+        Assert.Equal(expected.Replace("{0}", line, StringComparison.Ordinal), status.Describe());
+    }
 }

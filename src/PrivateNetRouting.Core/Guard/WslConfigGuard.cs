@@ -61,12 +61,19 @@ public sealed record WslConfigStatus(
     public static WslConfigStatus LayerOff(string reason) => new(GuardState.Off, [], 0, null, reason);
 
     /// <summary>The CLI-friendly status line of the WSL layer.</summary>
-    public string Describe() =>
-        Distros.Count == 0
-            ? Reason
-            : string.Join("; ", Distros.Select(d =>
-                $"{d.Distro}: {GuardText.State(d.State)}{(d.Sync ? "" : " (sync off)")} (claude script {(d.ScriptPort?.ToString() ?? "-")}, codex proxy env {(d.ProxyEnvPresent ? d.ProxyEnvPort?.ToString() ?? "present" : "missing")}){(d.Reason.Length > 0 ? $" - {d.Reason}" : "")}"))
-            + (Warning is null ? "" : (Distros.Count == 0 && Reason.Length > 0 ? "; " : "") + Warning);
+    public string Describe()
+    {
+        var parts = Distros.Count == 0
+            ? [Reason]
+            : Distros.Select(d =>
+                $"{d.Distro}: {GuardText.State(d.State)}{(d.Sync ? "" : " (sync off)")} (claude script {(d.ScriptPort?.ToString() ?? "-")}, codex proxy env {(d.ProxyEnvPresent ? d.ProxyEnvPort?.ToString() ?? "present" : "missing")}){(d.Reason.Length > 0 ? $" - {d.Reason}" : "")}").ToList();
+        if (Warning is not null)
+        {
+            parts.Add(Warning);
+        }
+
+        return string.Join("; ", parts.Where(part => part.Length > 0));
+    }
 }
 
 public sealed record WslDistroSyncResult(
