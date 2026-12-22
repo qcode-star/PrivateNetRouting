@@ -22,4 +22,11 @@
     <ProjectReference Include="..\..\src\PrivateNetRouting.Core\PrivateNetRouting.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="..\..\src\PrivateNetRouting.App\Localization\Strings.*.xaml">
+      <Link>Localization\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
 </Project>

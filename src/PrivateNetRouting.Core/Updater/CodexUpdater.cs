@@ -143,7 +143,7 @@ public sealed class CodexUpdater(
                     {
                         case StoreInstallPhase.Completed:
                             var after = await appx.GetInstalledAsync(config.Codex.PackageName, ct).ConfigureAwait(false) ?? installed;
-                            var changed = !string.Equals(after.Version, installed.Version, StringComparison.Ordinal);
+                            var changed = IsVersionAdvance(installed.Version, after.Version);
                             if (changed)
                             {
                                 log.Info($"codex-updater: installed {installed.Version} -> {after.Version}");
@@ -253,7 +253,7 @@ public sealed class CodexUpdater(
         try
         {
             var after = await appx.GetInstalledAsync(config.Codex.PackageName, ct).ConfigureAwait(false);
-            return after is not null && !string.Equals(after.Version, before.Version, StringComparison.Ordinal)
+            return after is not null && IsVersionAdvance(before.Version, after.Version)
                 ? after
                 : null;
         }
@@ -304,6 +304,12 @@ public sealed class CodexUpdater(
             log.Warn($"codex-updater: cannot cancel the Store item: {ex.Message}");
         }
     }
+
+    /// <summary>Whether the registered version moved forward (same versions in other formats are equal).</summary>
+    private static bool IsVersionAdvance(string before, string after) =>
+        PackageVersion.Compare(after, before) is { } order
+            ? order > 0
+            : !string.Equals(after, before, StringComparison.Ordinal);
 
     private static void Report(IProgress<UpdateProgress>? progress, StoreInstallStatus status)
     {

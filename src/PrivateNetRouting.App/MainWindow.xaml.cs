@@ -1966,7 +1966,11 @@ public partial class MainWindow : Window
                 RaisedLinks = raised,
             };
             var result = await _runtime.Browser.LaunchAsync(options, new Progress<ChainStep>(OnChainStep), cts.Token);
-            if (result.Outcome == BrowserLaunchOutcome.Cancelled)
+            if (result.Outcome == BrowserLaunchOutcome.AlreadyRunning)
+            {
+                _viewModel.SetCheckResult("Main.Browser.AlreadyRunning");
+            }
+            else if (result.Outcome == BrowserLaunchOutcome.Cancelled)
             {
                 _viewModel.SetCheckResult("Main.Browser.EgressDownDeclined");
             }

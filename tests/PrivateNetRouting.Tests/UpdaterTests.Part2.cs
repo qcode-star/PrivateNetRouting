@@ -48,7 +48,7 @@ public partial class UpdaterTests
     public async Task APackageOfTheInstalledVersionBehindAnUnknownAddressIsUpToDate()
     {
         _appx.Installed = new InstalledPackage("Claude", "2.26455.1.0", MatchingPublisher, @"C:\WindowsApps\Claude", "Claude_abc123");
-        var updater = Create(journalUrl: "https://downloads.claude.ai/releases/win32/arm64/2.26455.1/Claude-x.msix");
+        var updater = Create(journalUrl: "https://downloads.claude.ai/somewhere/else/Claude-x.msix");
 
         var result = await updater.RunAsync(UpdateOptions.Default, null, null, CancellationToken.None);
 

@@ -65,9 +65,10 @@ public sealed class CodexVersionManifest(
         {
             using var document = JsonDocument.Parse(json);
             var root = document.RootElement;
-            if (root.TryGetProperty("storeProductId", out var id)
-                && id.ValueKind == JsonValueKind.String
-                && !string.Equals(id.GetString(), expectedStoreProductId, StringComparison.OrdinalIgnoreCase))
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("storeProductId", out var id)
+                || id.ValueKind != JsonValueKind.String
+                || !string.Equals(id.GetString(), expectedStoreProductId, StringComparison.OrdinalIgnoreCase))
             {
                 return null;
             }

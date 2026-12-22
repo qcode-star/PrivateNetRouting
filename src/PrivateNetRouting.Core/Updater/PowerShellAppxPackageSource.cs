@@ -34,7 +34,7 @@ public sealed class PowerShellAppxPackageSource(IPowerShellExecutor powershell, 
     public async Task<InstalledPackage?> GetInstalledAsync(string packageName, CancellationToken ct)
     {
         var script =
-            "Get-AppxPackage -Name '" + packageName.Replace("'", "''") + "' | " +
+            "Get-AppxPackage -Name " + ShellQuoting.PowerShellSingleQuote(packageName) + " | " +
             // [version] and not the bare property: a string sort puts 2.9.0.0 above 2.26454.2.0
             "Sort-Object { if ($_.Version) { [version]$_.Version } else { [version]'0.0.0.0' } } -Descending | " +
             "Select-Object -First 1 -Property Name,Version,Publisher,InstallLocation,PackageFamilyName | " +
@@ -67,7 +67,7 @@ public sealed class PowerShellAppxPackageSource(IPowerShellExecutor powershell, 
     }
 
     internal static string AddPackageScript(string packageFile, bool forceApplicationShutdown) =>
-        "Add-AppxPackage -Path '" + packageFile.Replace("'", "''") + "'"
+        "Add-AppxPackage -Path " + ShellQuoting.PowerShellSingleQuote(packageFile)
         + (forceApplicationShutdown ? " -ForceApplicationShutdown" : "");
 
     /// <summary>JSON of a single package from ConvertTo-Json; empty output — no package.</summary>

@@ -629,6 +629,20 @@ public class BrowserLauncherTests : IDisposable
     }
 
     [Fact]
+    public async Task ASecondLaunchOnTheSameLauncherDoesNotStartTheBrowserTwice()
+    {
+        using var listener = StartListener(out var port);
+        var launcher = Create(ConfiguredConfig(egressPort: port));
+
+        var first = await launcher.LaunchAsync(BrowserLauncherOptions.Default, null, CancellationToken.None);
+        var second = await launcher.LaunchAsync(BrowserLauncherOptions.Default, null, CancellationToken.None);
+
+        Assert.Equal(BrowserLaunchOutcome.Launched, first.Outcome);
+        Assert.Equal(BrowserLaunchOutcome.AlreadyRunning, second.Outcome);
+        Assert.Single(_started);
+    }
+
+    [Fact]
     public void IsOurBrowserRunningMatchesTheProfileDirectory()
     {
         var config = ConfiguredConfig();

@@ -48,28 +48,15 @@ public class LocalizationDictionariesTests
 
     private static IEnumerable<string> DictionaryLanguages()
     {
-        var directory = Path.Combine(
-            RepoRoot(), "src", "PrivateNetRouting.App", "Localization");
+        var directory = Path.Combine(AppContext.BaseDirectory, "Localization");
         return Directory.EnumerateFiles(directory, "Strings.*.xaml")
             .Select(Path.GetFileNameWithoutExtension)
             .Select(name => name!["Strings.".Length..]);
     }
 
-    private static string RepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "PrivateNetRouting.slnx")))
-        {
-            dir = dir.Parent;
-        }
-
-        return dir?.FullName ?? throw new InvalidOperationException("repo root not found");
-    }
-
     private static Dictionary<string, string> Load(string language)
     {
-        var path = Path.Combine(
-            RepoRoot(), "src", "PrivateNetRouting.App", "Localization", $"Strings.{language}.xaml");
+        var path = Path.Combine(AppContext.BaseDirectory, "Localization", $"Strings.{language}.xaml");
         return XDocument.Load(path)
             .Descendants(XName.Get("String", XamlNamespace))
             .ToDictionary(

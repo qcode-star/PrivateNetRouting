@@ -81,6 +81,9 @@ public enum BrowserLaunchOutcome
 
     /// <summary>The owner refused the question about a dead egress: nothing was started.</summary>
     Cancelled,
+
+    /// <summary>Our browser instance is already running on the profile: no second instance was started.</summary>
+    AlreadyRunning,
 }
 
 public sealed record BrowserLaunchResult(BrowserLaunchOutcome Outcome, bool EgressResponded, TimeSpan Elapsed);
@@ -107,6 +110,11 @@ public sealed class BrowserLauncher(
 {
     private readonly Func<ProcessStartInfo, Process?> _startProcess = startProcess ?? (psi => Process.Start(psi));
     private readonly Func<string, bool> _fileExists = fileExists ?? File.Exists;
+
+    /// <summary>Serialises launches in this process; the WMI visibility grace covers the next caller.</summary>
+    private readonly SemaphoreSlim _launchGate = new(1, 1);
+    private DateTime _lastLaunchUtc = DateTime.MinValue;
+    private static readonly TimeSpan LaunchVisibilityGrace = TimeSpan.FromSeconds(5);
 
     /// <summary>Browser launcher log.</summary>
     public FileLog Log => log;
@@ -186,6 +194,22 @@ public sealed class BrowserLauncher(
             throw new InvalidOperationException("the browser profile is not created yet");
         }
 
+        await _launchGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await LaunchLockedAsync(options, progress, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _launchGate.Release();
+        }
+    }
+
+    private async Task<BrowserLaunchResult> LaunchLockedAsync(
+        BrowserLauncherOptions options,
+        IProgress<ChainStep>? progress,
+        CancellationToken ct)
+    {
         EnsureProfileFolderIsOurs();
         var watch = Stopwatch.StartNew();
         WarnAboutChainEgressResolution();
@@ -199,6 +223,12 @@ public sealed class BrowserLauncher(
         {
             log.Info("browser: check-only, browser is not started");
             return new BrowserLaunchResult(BrowserLaunchOutcome.CheckOnly, reachable, watch.Elapsed);
+        }
+
+        if (IsOurBrowserRunning() || DateTime.UtcNow - _lastLaunchUtc < LaunchVisibilityGrace)
+        {
+            log.Info("browser: already running with our profile — not starting a second instance");
+            return new BrowserLaunchResult(BrowserLaunchOutcome.AlreadyRunning, reachable, watch.Elapsed);
         }
 
         if (!reachable)
@@ -232,6 +262,7 @@ public sealed class BrowserLauncher(
         }
 
         LaunchBrowser(options);
+        _lastLaunchUtc = DateTime.UtcNow;
         return new BrowserLaunchResult(BrowserLaunchOutcome.Launched, reachable, watch.Elapsed);
     }
 

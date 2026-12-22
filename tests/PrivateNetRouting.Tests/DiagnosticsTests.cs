@@ -225,6 +225,24 @@ public class DiagnosticsTests : IDisposable
         Assert.Contains(_tempDir, Section(summary, "logs").Single(l => l.Name == "logs").Value);
     }
 
+    [Fact]
+    public async Task AMarkerStampedInTheFutureIsReportedAsIgnored()
+    {
+        var marker = Path.Combine(_tempDir, "future-marker");
+        File.WriteAllText(marker, string.Empty);
+        File.SetLastWriteTimeUtc(marker, DateTime.UtcNow.AddHours(1));
+        var service = MakeService(out var config, out var proxy, out var table, out _, out _, out _);
+        var proxyPort = ParsePort(config.ForwardProxy.Listen);
+        config.ForwardProxy.ActivityMarkerPath = marker;
+        proxy.IsRunning = true;
+        table.Listeners[proxyPort] = [new TcpListenerEntry(IPAddress.Loopback, proxyPort, Environment.ProcessId, "testhost")];
+
+        var line = Section(await service.GetSummaryAsync(CancellationToken.None), "proxy").Single(l => l.Name == "activity");
+
+        Assert.Contains("marker in the future", line.Value);
+        Assert.Equal(DiagMark.Warn, line.Mark);
+    }
+
     /// <summary>
     /// A listener held by another of our processes (a detached worker, or the GUI while this
     /// summary is built by the CLI): the pid line must name the owner from the TCP table, never

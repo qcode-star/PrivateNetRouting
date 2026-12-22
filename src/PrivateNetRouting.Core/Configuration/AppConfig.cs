@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
 using PrivateNetRouting.Core.Logging;
 
@@ -282,7 +283,16 @@ public sealed class ClaudeUpdateConfig
     /// Claude's own update feed (a public constant — the same endpoint its built-in updater
     /// polls), asked through the live chain. Empty — do not ask the feed (the journal stays).
     /// </summary>
-    public string UpdateFeedUrl { get; set; } = "https://api.anthropic.com/api/desktop/win32/x64/msix/update";
+    public string UpdateFeedUrl { get; set; } =
+        $"https://api.anthropic.com/api/desktop/win32/{ArchitectureSegment(RuntimeInformation.OSArchitecture)}/msix/update";
+
+    internal static string ArchitectureSegment(Architecture architecture) => architecture switch
+    {
+        Architecture.X64 => "x64",
+        Architecture.Arm64 => "arm64",
+        Architecture.X86 => "x86",
+        _ => architecture.ToString().ToLowerInvariant(),
+    };
 
     /// <summary>Timeout of one update feed request, sec.</summary>
     public int FeedTimeoutSeconds { get; set; } = 15;

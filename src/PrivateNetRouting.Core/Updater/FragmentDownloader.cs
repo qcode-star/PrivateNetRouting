@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.Logging;
+using PrivateNetRouting.Core.SystemOps;
 
 namespace PrivateNetRouting.Core.Updater;
 
@@ -77,12 +78,16 @@ public sealed class FragmentDownloader(HttpClient http, ClaudeUpdateConfig confi
         {
             throw new IOException($"HEAD timed out after {config.HeadTimeoutSeconds}s — the egress accepts connections but does not answer");
         }
+        catch (HttpRequestException ex)
+        {
+            throw new IOException($"HEAD failed: {ex.Message}", ex);
+        }
     }
 
     public async Task DownloadAsync(string url, string targetFile, long expectedLength, IProgress<(long, long)>? progress, CancellationToken ct)
     {
         // the GUI and `pnr update` must not feed one .parts directory at once
-        using var downloadLock = await AcquireDownloadLockAsync(targetFile, _downloadLockWait, ct).ConfigureAwait(false);
+        using var downloadLock = await FileLock.AcquireAsync(targetFile, _downloadLockWait, ct).ConfigureAwait(false);
         try
         {
             await DownloadLockedAsync(url, targetFile, expectedLength, progress, ct).ConfigureAwait(false);
@@ -90,14 +95,7 @@ public sealed class FragmentDownloader(HttpClient http, ClaudeUpdateConfig confi
         finally
         {
             downloadLock.Dispose();
-            try
-            {
-                File.Delete(targetFile + ".lock");
-            }
-            catch (IOException)
-            {
-                // the next acquirer has the lock open already — the stale name is harmless
-            }
+            FileLock.DeleteQuietly(targetFile);
         }
     }
 
@@ -306,34 +304,6 @@ public sealed class FragmentDownloader(HttpClient http, ClaudeUpdateConfig confi
         File.WriteAllText(manifestPath, manifest);
     }
 
-    /// <summary>
-    /// A per-target lock file (held open with FileShare.None) serialises concurrent downloads —
-    /// the GUI and `pnr update` share the cache path. A named mutex would not do here: its
-    /// ownership is bound to the acquiring thread, and the pool can retire that thread while the
-    /// async download still runs — the next acquirer is told "abandoned" and walks in. A lock
-    /// file has no thread affinity, and a dead holder's handle the OS closes itself.
-    /// </summary>
-    private static async Task<FileStream> AcquireDownloadLockAsync(string targetFile, TimeSpan wait, CancellationToken ct)
-    {
-        var path = targetFile + ".lock";
-        var deadline = DateTime.UtcNow + wait;
-        while (true)
-        {
-            try
-            {
-                return File.Open(path, FileMode.OpenOrCreate, FileAccess.Read, FileShare.None);
-            }
-            catch (IOException) when (DateTime.UtcNow < deadline)
-            {
-                await Task.Delay(50, ct).ConfigureAwait(false);
-            }
-            catch (IOException)
-            {
-                throw new IOException($"another download into {targetFile} is holding the lock (waited {wait.TotalSeconds}s)");
-            }
-        }
-    }
-
     private async Task DownloadChunkAsync(Chunk chunk, string url, Action report, CancellationToken ct)
     {
         for (var attempt = 0; ; attempt++)
@@ -366,6 +336,8 @@ public sealed class FragmentDownloader(HttpClient http, ClaudeUpdateConfig confi
                 var nextReport = Environment.TickCount64;
                 while (written < chunk.Size)
                 {
+                    // the timeout is an idle-read limit: every byte that arrives starts a fresh window
+                    timeout.CancelAfter(TimeSpan.FromSeconds(config.ChunkTimeoutSeconds));
                     var read = await body.ReadAsync(buffer, timeout.Token);
                     if (read == 0)
                     {

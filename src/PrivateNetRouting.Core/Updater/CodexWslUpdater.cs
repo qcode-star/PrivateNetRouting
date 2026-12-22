@@ -8,6 +8,7 @@ using PrivateNetRouting.Core.Chain;
 using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.Guard;
 using PrivateNetRouting.Core.Logging;
+using PrivateNetRouting.Core.SystemOps;
 using PrivateNetRouting.Core.Watchdog;
 
 namespace PrivateNetRouting.Core.Updater;
@@ -224,21 +225,19 @@ public sealed class CodexWslUpdater(
         }
 
         var running = await RunningDistrosAsync(ct).ConfigureAwait(false);
-        var distros = new List<CodexWslDistroStatus>();
-        foreach (var distro in config.Wsl.Distros)
+        var distros = await Task.WhenAll(config.Wsl.Distros.Select(async distro =>
         {
             if (!running.Contains(distro.Name))
             {
-                distros.Add(new CodexWslDistroStatus(distro.Name, null, Running: false));
-                continue;
+                return new CodexWslDistroStatus(distro.Name, null, Running: false);
             }
 
             try
             {
-                distros.Add(new CodexWslDistroStatus(
+                return new CodexWslDistroStatus(
                     distro.Name,
                     await ReadRuntimeVersionAsync(distro, ct).ConfigureAwait(false),
-                    Running: true));
+                    Running: true);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -246,9 +245,9 @@ public sealed class CodexWslUpdater(
             }
             catch (Exception ex)
             {
-                distros.Add(new CodexWslDistroStatus(distro.Name, null, Running: true, ex.Message));
+                return new CodexWslDistroStatus(distro.Name, null, Running: true, ex.Message);
             }
-        }
+        })).ConfigureAwait(false);
 
         return new CodexWslStatus(windowsVersion, distros);
     }
@@ -305,12 +304,16 @@ public sealed class CodexWslUpdater(
         try
         {
             var byTarget = new Dictionary<string, List<WslDistroConfig>>(StringComparer.Ordinal);
-            foreach (var status in stale)
+            var staleDistros = stale.Select(status => config.Wsl.Distros.First(d =>
+                string.Equals(d.Name, status.Distro, StringComparison.OrdinalIgnoreCase))).ToList();
+            var targets = await Task.WhenAll(staleDistros.Select(async distro =>
             {
-                var distro = config.Wsl.Distros.First(d =>
-                    string.Equals(d.Name, status.Distro, StringComparison.OrdinalIgnoreCase));
                 var target = await ReadTargetAsync(distro, timeout.Token).ConfigureAwait(false)
                     ?? throw new IOException($"unsupported architecture in the distro {distro.Name}");
+                return (Distro: distro, Target: target);
+            })).ConfigureAwait(false);
+            foreach (var (distro, target) in targets)
+            {
                 if (!byTarget.TryGetValue(target, out var list))
                 {
                     byTarget[target] = list = [];
@@ -419,7 +422,7 @@ public sealed class CodexWslUpdater(
     {
         var script = WslConfigGuard.NormalizeLf($$"""
             set -eu
-            runtime="$HOME/{{DoubleQuote(config.Codex.Wsl.RuntimeRoot.Trim().Trim('/'))}}/current/codex"
+            runtime="$HOME/{{ShellQuoting.BashDoubleQuote(config.Codex.Wsl.RuntimeRoot.Trim().Trim('/'))}}/current/codex"
             if [ ! -x "$runtime" ]; then
                 printf '%s\n' PNR-NOCODEX
                 exit 0
@@ -475,52 +478,113 @@ public sealed class CodexWslUpdater(
         var directory = Path.Combine(config.Codex.Wsl.CacheDir, version);
         Directory.CreateDirectory(directory);
         var file = Path.Combine(directory, fileName);
-        if (File.Exists(file) && string.Equals(
-                await Sha256Async(file, ct).ConfigureAwait(false), sha256, StringComparison.OrdinalIgnoreCase))
+        var digestFile = file + ".sha256";
+        using var cacheLock = await FileLock.AcquireAsync(file, TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
+        try
         {
-            log.Debug($"codex-wsl: reusing the cached package {file}");
+            if (File.Exists(file))
+            {
+                // the sidecar records the hash the cached file was verified with: a hit skips the
+                // full-file hash; a missing/different record re-hashes before deciding
+                var trusted = false;
+                if (File.Exists(digestFile))
+                {
+                    try
+                    {
+                        trusted = string.Equals(
+                            (await File.ReadAllTextAsync(digestFile, ct).ConfigureAwait(false)).Trim(),
+                            sha256,
+                            StringComparison.OrdinalIgnoreCase);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                    }
+                }
+
+                if (!trusted)
+                {
+                    trusted = string.Equals(await Sha256Async(file, ct).ConfigureAwait(false), sha256, StringComparison.OrdinalIgnoreCase);
+                    if (trusted)
+                    {
+                        AtomicFile.Write(digestFile, sha256 + "\n");
+                    }
+                }
+
+                if (trusted)
+                {
+                    log.Debug($"codex-wsl: reusing the cached package {file}");
+                    return file;
+                }
+
+                log.Info($"codex-wsl: cached package {file} does not match its sha256 - downloading it again");
+                TryDeleteFileQuietly(file);
+                TryDeleteFileQuietly(digestFile);
+            }
+
+            var url = $"{baseUrl}/{Uri.EscapeDataString(version)}/{fileName}";
+            log.Info($"codex-wsl: downloading {url}");
+            using var response = await http
+                .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct)
+                .ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            var total = response.Content.Headers.ContentLength ?? 0;
+            var temporary = file + "." + Guid.NewGuid().ToString("N") + ".part";
+            try
+            {
+                await using (var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+                await using (var destination = File.Create(temporary))
+                using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+                {
+                    var buffer = new byte[81920];
+                    long done = 0;
+                    var lastReport = DateTimeOffset.MinValue;
+                    int read;
+                    while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                    {
+                        await destination.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                        hash.AppendData(buffer, 0, read);
+                        done += read;
+                        if (total > 0 && DateTimeOffset.UtcNow - lastReport >= TimeSpan.FromMilliseconds(250))
+                        {
+                            lastReport = DateTimeOffset.UtcNow;
+                            progress?.Report(new UpdateProgress(UpdatePhase.Download, total, done, $"downloading {fileName}"));
+                        }
+                    }
+
+                    var actual = Convert.ToHexStringLower(hash.GetHashAndReset());
+                    if (!string.Equals(actual, sha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new IOException($"the downloaded {fileName} does not match its sha256 ({actual} != {sha256})");
+                    }
+                }
+
+                File.Move(temporary, file, overwrite: true);
+            }
+            finally
+            {
+                TryDeleteFileQuietly(temporary);
+            }
+
+            TryDeleteFileQuietly(file + ".part"); // a leftover of the old fixed temp name
+            AtomicFile.Write(digestFile, sha256 + "\n");
+            progress?.Report(new UpdateProgress(UpdatePhase.Download, total, total, $"downloaded {fileName}"));
             return file;
         }
-
-        var url = $"{baseUrl}/{Uri.EscapeDataString(version)}/{fileName}";
-        log.Info($"codex-wsl: downloading {url}");
-        using var response = await http
-            .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct)
-            .ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        var total = response.Content.Headers.ContentLength ?? 0;
-        var temporary = file + ".part";
-        await using (var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
-        await using (var destination = File.Create(temporary))
-        using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+        finally
         {
-            var buffer = new byte[81920];
-            long done = 0;
-            var lastReport = DateTimeOffset.MinValue;
-            int read;
-            while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
-            {
-                await destination.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-                hash.AppendData(buffer, 0, read);
-                done += read;
-                if (total > 0 && DateTimeOffset.UtcNow - lastReport >= TimeSpan.FromMilliseconds(250))
-                {
-                    lastReport = DateTimeOffset.UtcNow;
-                    progress?.Report(new UpdateProgress(UpdatePhase.Download, total, done, $"downloading {fileName}"));
-                }
-            }
-
-            var actual = Convert.ToHexStringLower(hash.GetHashAndReset());
-            if (!string.Equals(actual, sha256, StringComparison.OrdinalIgnoreCase))
-            {
-                File.Delete(temporary);
-                throw new IOException($"the downloaded {fileName} does not match its sha256 ({actual} != {sha256})");
-            }
+            FileLock.DeleteQuietly(file);
         }
+    }
 
-        File.Move(temporary, file, overwrite: true);
-        progress?.Report(new UpdateProgress(UpdatePhase.Download, total, total, $"downloaded {fileName}"));
-        return file;
+    private static void TryDeleteFileQuietly(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     /// <summary>Unpacks only the runtime entries of the package into a staging directory on the
@@ -572,8 +636,12 @@ public sealed class CodexWslUpdater(
         var text = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
         using var document = JsonDocument.Parse(text);
         var root = document.RootElement;
-        var foundVersion = root.TryGetProperty("version", out var v) ? v.GetString() : null;
-        var foundTarget = root.TryGetProperty("target", out var t) ? t.GetString() : null;
+        var foundVersion = root.TryGetProperty("version", out var v) && v.ValueKind == JsonValueKind.String
+            ? v.GetString()
+            : null;
+        var foundTarget = root.TryGetProperty("target", out var t) && t.ValueKind == JsonValueKind.String
+            ? t.GetString()
+            : null;
         if (!string.Equals(foundVersion, version, StringComparison.Ordinal)
             || !string.Equals(foundTarget, target, StringComparison.Ordinal))
         {
@@ -622,8 +690,8 @@ public sealed class CodexWslUpdater(
     /// </summary>
     internal static string BuildInstallScript(string runtimeRoot, string windowsStage, string runtimeName)
     {
-        var root = DoubleQuote(runtimeRoot.Trim().Trim('/'));
-        var stage = SingleQuote(windowsStage);
+        var root = ShellQuoting.BashDoubleQuote(runtimeRoot.Trim().Trim('/'));
+        var stage = ShellQuoting.BashSingleQuote(windowsStage);
         return WslConfigGuard.NormalizeLf($$"""
             set -eu
             umask 077
@@ -707,7 +775,9 @@ public sealed class CodexWslUpdater(
     {
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
-        if (!root.TryGetProperty("tag_name", out var tag)
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("tag_name", out var tag)
+            || tag.ValueKind != JsonValueKind.String
             || !string.Equals(tag.GetString(), $"rust-v{version}", StringComparison.Ordinal))
         {
             return null;
@@ -720,18 +790,25 @@ public sealed class CodexWslUpdater(
 
         foreach (var asset in assets.EnumerateArray())
         {
-            if (!asset.TryGetProperty("name", out var name)
+            if (asset.ValueKind != JsonValueKind.Object
+                || !asset.TryGetProperty("name", out var name)
+                || name.ValueKind != JsonValueKind.String
                 || !string.Equals(name.GetString(), assetName, StringComparison.Ordinal))
             {
                 continue;
             }
 
-            if (!asset.TryGetProperty("digest", out var digest))
+            if (!asset.TryGetProperty("digest", out var digest) || digest.ValueKind != JsonValueKind.String)
             {
                 return null;
             }
 
             var text = digest.GetString() ?? "";
+            if (text.Length == 0)
+            {
+                return null;
+            }
+
             const string prefix = "sha256:";
             return text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? text[prefix.Length..] : text;
         }
@@ -744,17 +821,6 @@ public sealed class CodexWslUpdater(
         await using var stream = File.OpenRead(file);
         return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false));
     }
-
-    /// <summary>A value safe inside a bash double-quoted string (the runtime root comes from the config).</summary>
-    internal static string DoubleQuote(string value) =>
-        value.Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("\"", "\\\"", StringComparison.Ordinal)
-            .Replace("$", "\\$", StringComparison.Ordinal)
-            .Replace("`", "\\`", StringComparison.Ordinal);
-
-    /// <summary>A value safe as a bash single-quoted word.</summary>
-    internal static string SingleQuote(string value) =>
-        "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
 
     private static string Tail(string output) =>
         output.Length <= 600 ? output.Trim() : "…" + output[^600..].Trim();

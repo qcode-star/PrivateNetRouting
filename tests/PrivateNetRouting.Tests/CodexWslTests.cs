@@ -77,6 +77,28 @@ public class CodexWslTests : IDisposable
         // a manifest of another version (a misdirected release page) is not trusted
         Assert.Null(CodexWslUpdater.FindPackageDigest(json, "0.178.0", file));
         Assert.Null(CodexWslUpdater.FindPackageDigest(json, "0.177.1", "codex-package-aarch64-unknown-linux-musl.tar.gz"));
+        // non-string fields are a wrong-shaped manifest, not an exception
+        Assert.Null(CodexWslUpdater.FindPackageDigest("""{"tag_name": 1, "assets": []}""", "0.177.1", file));
+        Assert.Null(CodexWslUpdater.FindPackageDigest(
+            """{"tag_name":"rust-v0.177.1","assets":[{"name":"codex-package-x86_64-unknown-linux-musl.tar.gz","digest":123}]}""",
+            "0.177.1",
+            file));
+    }
+
+    [Fact]
+    public async Task AFailedDownloadLeavesNoPartFilesInTheCache()
+    {
+        var package = BuildPackage("0.177.1", Target);
+        var http = new HttpClient(new MismatchedDigestHandler(package));
+        var wsl = new FakeWsl { DistroVersion = "0.171.0-alpha.13.2" };
+        var updater = CreateUpdater(http, wsl, windowsVersion: "0.177.1");
+
+        await Assert.ThrowsAsync<IOException>(() =>
+            updater.UpdateAsync(null, chainProgress: null, CancellationToken.None));
+
+        Assert.Empty(Directory.Exists(_cacheDir)
+            ? Directory.GetFiles(_cacheDir, "*.part", SearchOption.AllDirectories)
+            : []);
     }
 
     /// <summary>The distro script must survive a CRLF checkout: bash dies on a CR while wsl.exe
@@ -209,7 +231,9 @@ public class CodexWslTests : IDisposable
         Assert.Contains("cp -- \"$stage/bin/codex\" \"$install_dir/codex\"", script);
         Assert.Contains(progress.Items, p => p.Phase == UpdatePhase.Download);
         Assert.Contains(progress.Items, p => p.Phase == UpdatePhase.Install);
-        Assert.True(File.Exists(Path.Combine(_cacheDir, "0.177.1", $"codex-package-{Target}.tar.gz")));
+        var cached = Path.Combine(_cacheDir, "0.177.1", $"codex-package-{Target}.tar.gz");
+        Assert.True(File.Exists(cached));
+        Assert.Equal(Sha256(package) + "\n", File.ReadAllText(cached + ".sha256"));
     }
 
     [Fact]
@@ -446,6 +470,30 @@ public class CodexWslTests : IDisposable
         }
     }
 
+
+    private sealed class MismatchedDigestHandler(byte[] package) : HttpMessageHandler
+    {
+        private const string Target = "x86_64-unknown-linux-musl";
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri?.AbsolutePath ?? "";
+            var fileName = $"codex-package-{Target}.tar.gz";
+            if (path.EndsWith("/release.json", StringComparison.Ordinal))
+            {
+                var json = ManifestJson("0.177.1", fileName, new string('0', 64));
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json),
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(package),
+            });
+        }
+    }
 
     private sealed class ReleaseHandler(byte[] package, string version, string target) : HttpMessageHandler
     {

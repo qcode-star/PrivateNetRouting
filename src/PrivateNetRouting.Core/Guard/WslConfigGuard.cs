@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.Net;
+using PrivateNetRouting.Core.SystemOps;
 using PrivateNetRouting.Core.Watchdog;
 
 namespace PrivateNetRouting.Core.Guard;
@@ -705,7 +706,7 @@ public sealed class WslConfigGuard(
     /// A config value as one bash single-quoted word: spaces, `$`, backquotes and globs stay
     /// literal, an embedded single quote is closed, escaped and reopened ('\'').
     /// </summary>
-    internal static string BashQuote(string value) => "'" + value.Replace("'", "'\\''") + "'";
+    internal static string BashQuote(string value) => ShellQuoting.BashSingleQuote(value);
 
     /// <summary>The base64 payload of a file destined for inside a distro, LF-normalized.</summary>
     internal static string DistroPayload(string content) =>

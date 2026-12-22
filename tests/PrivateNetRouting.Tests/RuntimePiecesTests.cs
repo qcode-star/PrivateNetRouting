@@ -155,18 +155,19 @@ public class RuntimePiecesTests : IDisposable
     [Fact]
     public void FileLogAcceptsABareFileNameWithoutADirectoryPart()
     {
-        var cwd = Environment.CurrentDirectory;
+        // no directory part: Path.GetDirectoryName returns "" — the constructor must not call
+        // Directory.CreateDirectory("") (the file lands in the current directory)
         var name = $"pnr-bare-{Guid.NewGuid():N}.log";
+        var path = Path.Combine(Environment.CurrentDirectory, name);
         try
         {
-            Environment.CurrentDirectory = _tempDir;
             using var log = new FileLog(name);
             log.Info("bare");
-            Assert.Contains("bare", File.ReadAllText(Path.Combine(_tempDir, name)));
+            Assert.Contains("bare", File.ReadAllText(path));
         }
         finally
         {
-            Environment.CurrentDirectory = cwd;
+            File.Delete(path);
         }
     }
 

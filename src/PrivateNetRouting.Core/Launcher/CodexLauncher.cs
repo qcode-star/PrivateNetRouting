@@ -45,14 +45,14 @@ public sealed class CodexLauncher(
     private readonly Func<ProcessStartInfo, Process?> _startProcess = startProcess ?? (psi => Process.Start(psi));
 
     /// <summary>
-    /// The scan is filtered by the package name in the command line: a bare process name is not
-    /// enough (another application may share the executable name), while the MSIX install path
-    /// always carries the package name.
+    /// The scan is filtered by the MSIX install path marker in the command line: a bare package
+    /// name (or executable name) would also match an unrelated process whose path or arguments
+    /// merely contain that text.
     /// </summary>
     private readonly RunningApp _running = new(
         processFinder,
         config.Codex.ProcessName,
-        [config.Codex.PackageName],
+        [RunningApp.PackageInstallMarker(config.Codex.PackageName)],
         AppProxyEndpoint.Url(config),
         appCloser ?? new WindowsRunningAppCloser(),
         log,
@@ -153,17 +153,18 @@ public sealed class CodexLauncher(
         var flags = $"--proxy-server={ProxyUrl} --proxy-bypass-list={BuildBypassList()}";
         var script = new StringBuilder();
         script.AppendLine("$ErrorActionPreference = 'Stop'");
-        script.AppendLine($"$env:HTTP_PROXY = '{Quote(ProxyUrl)}'");
-        script.AppendLine($"$env:HTTPS_PROXY = '{Quote(ProxyUrl)}'");
-        script.AppendLine($"$env:ALL_PROXY = '{Quote(ProxyUrl)}'");
-        script.AppendLine($"$env:NO_PROXY = '{Quote(ClaudeEnvValues.BuildNoProxy(config.BypassDomains))}'");
-        script.AppendLine($"$pkg = Get-AppxPackage -Name '{Quote(codex.PackageName)}'");
-        script.AppendLine("if (-not $pkg) { throw 'Codex desktop app is not installed for the current user (Get-AppxPackage found no " + Quote(codex.PackageName) + ")' }");
-        script.AppendLine($"$exe = Join-Path $pkg.InstallLocation '{Quote(codex.AppExecutable)}'");
-        script.AppendLine("Invoke-CommandInDesktopPackage -PackageFamilyName $pkg.PackageFamilyName -AppId '" + Quote(codex.AppId) + "' -Command $exe -Args '" + Quote(flags) + "'");
+        script.AppendLine($"$env:HTTP_PROXY = {ShellQuoting.PowerShellSingleQuote(ProxyUrl)}");
+        script.AppendLine($"$env:HTTPS_PROXY = {ShellQuoting.PowerShellSingleQuote(ProxyUrl)}");
+        script.AppendLine($"$env:ALL_PROXY = {ShellQuoting.PowerShellSingleQuote(ProxyUrl)}");
+        script.AppendLine($"$env:NO_PROXY = {ShellQuoting.PowerShellSingleQuote(ClaudeEnvValues.BuildNoProxy(config.BypassDomains))}");
+        script.AppendLine($"$pkg = Get-AppxPackage -Name {ShellQuoting.PowerShellSingleQuote(codex.PackageName)}");
+        script.AppendLine("if (-not $pkg) { throw " + ShellQuoting.PowerShellSingleQuote(
+            $"Codex desktop app is not installed for the current user (Get-AppxPackage found no {codex.PackageName})") + " }");
+        script.AppendLine($"$exe = Join-Path $pkg.InstallLocation {ShellQuoting.PowerShellSingleQuote(codex.AppExecutable)}");
+        script.AppendLine("Invoke-CommandInDesktopPackage -PackageFamilyName $pkg.PackageFamilyName -AppId "
+            + ShellQuoting.PowerShellSingleQuote(codex.AppId) + " -Command $exe -Args "
+            + ShellQuoting.PowerShellSingleQuote(flags));
         script.AppendLine("Write-Output 'PNR=ok'");
         return script.ToString();
-
-        static string Quote(string value) => value.Replace("'", "''");
     }
 }

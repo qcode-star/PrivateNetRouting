@@ -761,6 +761,12 @@ internal static class Program
             return askedWithoutInput ? 1 : 0;
         }
 
+        if (result.Outcome == BrowserLaunchOutcome.AlreadyRunning)
+        {
+            Console.WriteLine("the browser is already running with our profile — bringing it up is up to the taskbar");
+            return 0;
+        }
+
         Console.WriteLine(result.EgressResponded
             ? $"browser launched over the ready egress {runtime.Browser.EgressUrl}"
             : $"browser launched over the egress {runtime.Browser.EgressUrl} that had not answered");

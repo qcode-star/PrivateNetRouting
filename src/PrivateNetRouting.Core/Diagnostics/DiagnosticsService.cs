@@ -428,6 +428,13 @@ public sealed class DiagnosticsService(
             }
 
             var age = _time.GetUtcNow() - File.GetLastWriteTimeUtc(config.ForwardProxy.ActivityMarkerPath);
+            if (age < -ClaudeUsageProbe.FutureMarkerTolerance)
+            {
+                // the clock stepped back: the marker is not evidence of fresh activity (same rule as
+                // the watchdog usage probe)
+                return new DiagLine("activity", "marker in the future — ignored", DiagMark.Warn);
+            }
+
             return new DiagLine("activity", $"{Math.Max(0, age.TotalSeconds):0} s ago");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

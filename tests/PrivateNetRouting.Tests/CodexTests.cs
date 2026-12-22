@@ -200,6 +200,15 @@ public class CodexTests : IDisposable
     }
 
     [Fact]
+    public void AProcessWhosePathMerelyContainsThePackageNameIsNotCodex()
+    {
+        _processes.Processes = [new FoundProcess(8, @"C:\work\OpenAI.Codex\notes.exe --edit")];
+        var launcher = CreateLauncher();
+
+        Assert.Equal(RunningAppState.NotRunning, launcher.InspectRunning().State);
+    }
+
+    [Fact]
     public async Task RunningCopyWithoutProxyIsWarnedAboutWhenTheRestartIsNotAsked()
     {
         _processes.Processes = [CodexProcess(42)];
@@ -346,6 +355,19 @@ public class CodexTests : IDisposable
         Assert.True(processes.FindResult[0].CloseMainWindowCalled);
         Assert.Contains(progress.Items, p => p.Phase == UpdatePhase.Download);
         Assert.Contains(progress.Items, p => p.Phase == UpdatePhase.Install);
+    }
+
+    [Fact]
+    public async Task AFormatOnlyVersionDifferenceIsNoChange()
+    {
+        var (updater, store, appx, _, _) = CreateUpdater();
+        appx.Installed = Package("26.1007.2314.0", "OpenAI.Codex_2p2nqsd0c76g0");
+        appx.AfterInstall = Package("26.1007.2314", "OpenAI.Codex_2p2nqsd0c76g0");
+        store.Handle.StatusSequence = [new StoreInstallStatus(StoreInstallPhase.Completed, 100, 100, 100, null)];
+
+        var update = await updater.UpdateAsync(null, CancellationToken.None);
+
+        Assert.False(update.VersionChanged);
     }
 
     [Fact]
@@ -578,6 +600,15 @@ public class CodexTests : IDisposable
     {
         Assert.Null(CodexVersionManifest.ParseVersion("not json", "9PLM9XGG6VKS"));
         Assert.Null(CodexVersionManifest.ParseVersion("{}", "9PLM9XGG6VKS"));
+    }
+
+    [Fact]
+    public void ManifestWithoutStoreProductIdIsRejected()
+    {
+        const string json = """{"buildVersion": "26.803.5235.1"}""";
+
+        Assert.Null(CodexVersionManifest.ParseVersion(json, "9PLM9XGG6VKS"));
+        Assert.Null(CodexVersionManifest.ParseVersion("""{"buildVersion": 26, "storeProductId": "9PLM9XGG6VKS"}""", "9PLM9XGG6VKS"));
     }
 
     // --- watchdog probe ---

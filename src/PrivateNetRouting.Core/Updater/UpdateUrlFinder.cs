@@ -28,7 +28,7 @@ public sealed class PowerShellJournalUrlFinder(ClaudeUpdateConfig config, IPower
         var script =
             "$ev = Get-WinEvent -LogName '" + LogName + "' -MaxEvents " + config.JournalMaxEvents +
             " -ErrorAction SilentlyContinue | " +
-            "Where-Object { $_.Message -like '*" + config.PackageHost.Replace("'", "''") + "*' } | " +
+            "Where-Object { $_.Message -like " + ShellQuoting.PowerShellSingleQuote("*" + config.PackageHost + "*") + " } | " +
             "Select-Object -First 1; " +
             "if ($ev) { $ev.Message }";
         var (code, output) = await powershell.RunScriptAsync(script, ct);
@@ -183,10 +183,10 @@ public static partial class PackageUrl
         return match.Success ? match.Value : null;
     }
 
-    /// <summary>Version from the package path (/releases/win32/x64/&lt;version&gt;/...); null — a path of another shape.</summary>
+    /// <summary>Version from the package path (/releases/win32/&lt;arch&gt;/&lt;version&gt;/...); null — a path of another shape.</summary>
     public static string? ParseOfferedVersion(string url)
     {
-        var match = Regex.Match(url, @"/releases/win32/x64/([^/]+)/", RegexOptions.IgnoreCase);
+        var match = Regex.Match(url, @"/releases/win32/[^/]+/([^/]+)/", RegexOptions.IgnoreCase);
         return match.Success ? match.Groups[1].Value : null;
     }
 

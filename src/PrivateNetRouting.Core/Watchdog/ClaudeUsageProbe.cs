@@ -72,7 +72,7 @@ public sealed class ClaudeUsageProbe(
     bool countClaude = true,
     bool countCodex = true) : IClaudeUsageProbe
 {
-    private static readonly TimeSpan FutureMarkerTolerance = TimeSpan.FromMinutes(5);
+    internal static readonly TimeSpan FutureMarkerTolerance = TimeSpan.FromMinutes(5);
 
     public string? GetInUseReason(TimeSpan idleWindow)
     {

@@ -237,6 +237,7 @@ public partial class UpdaterTests
 
     [Theory]
     [InlineData("https://downloads.claude.ai/releases/win32/x64/2.26455.1/Claude-abc.msix", "2.26455.1")]
+    [InlineData("https://downloads.claude.ai/releases/win32/arm64/2.26455.1/Claude-abc.msix", "2.26455.1")]
     [InlineData("https://downloads.claude.ai/somewhere/else/Claude-abc.msix", null)]
     public void OfferedVersionComesFromReleasePath(string url, string? expected)
     {

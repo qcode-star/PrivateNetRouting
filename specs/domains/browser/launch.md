@@ -29,9 +29,10 @@ forward-proxy egress while it is ours to run (not a skipped shape). Over an exte
 (the socks5/http upstream with `egress=chain`, or the skipped-shape egress) there is nothing
 of ours to raise — the question is only "start anyway?"; a refusal is `Cancelled`.
 
-Outcomes: `Launched`, `CheckOnly` (probe only), `Cancelled`. The result carries
+Outcomes: `Launched`, `CheckOnly` (probe only), `Cancelled`, `AlreadyRunning`. The result carries
 `EgressResponded` and the elapsed time. "Already running" (our profile dir as a whole argument
-in another process's command line) short-circuits to a note, not a duplicate instance.
+in another process's command line) short-circuits to a note, not a duplicate instance: launches
+inside the launcher are serialized and re-checked there, not only by the CLI/GUI.
 
 ## Error Handling
 
