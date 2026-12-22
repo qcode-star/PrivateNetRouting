@@ -80,6 +80,7 @@ background workers, so raise the chains again afterwards.
 - The ban is shared; disabling it in one profile disables it for the machine.
 - The desktop apps themselves are single-instance. Two profiles work because each owns a
   different app (`claude.enabled` / `codex.enabled`), not because the same app can run twice.
-- A second profile with the default forward-proxy port is refused when the port belongs to
-  another profile's worker; the error names the profile and asks for its own
-  `forwardProxy.listen`.
+- A port held by another profile's proxy or by another program fails the bring-up, in the default
+  profile too; the error names the holding process and asks to free the port or change
+  `forwardProxy.listen`. Only the default profile reuses a holder whose command line it cannot
+  read (an elevated process), with a warning in the log.

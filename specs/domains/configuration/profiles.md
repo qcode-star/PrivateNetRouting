@@ -63,9 +63,10 @@ in both profiles, and either may toggle it for the machine.
 - A missing named profile, an unusable name or two different names are errors, never a silent fall-back
   to the default — `ANamedProfileMustExistButTheDefaultOneMayAppear`,
   `AMissingValueAndTwoDifferentNamesAreErrors`, `AnUnusableNameIsRefused`.
-- A busy port of a foreign listener fails a named profile's bring-up instead of routing through the
-  wrong chain — `NamedProfileForeignListenerFailsBringUpAndRollbackLeavesItAlone`. The default profile
-  keeps reusing a listener it finds: it may be a worker of its own previous run.
+- A busy port of a foreign listener fails the bring-up instead of routing through the wrong chain —
+  `NamedProfileForeignListenerFailsBringUpAndRollbackLeavesItAlone`,
+  `DefaultProfileCountsOnlyAProxyThatMayBeItsOwn`
+  ([Listener supervisor](../forward-proxy/listener-supervisor.md)).
 
 ## Invariants
 

@@ -72,19 +72,17 @@ public sealed class ForwardProxySupervisor(
     public bool IsRunning => !skipped && (inner!.IsRunning || ports.IsListening(Port));
 
     /// <summary>
-    /// Liveness restricted to this profile: a named profile counts only its own detached worker or
-    /// an in-process listener of its own (of this process or of another one, e.g. its GUI seen from
-    /// `pnr`), while the default profile keeps the port-liveness rule.
+    /// Liveness restricted to this profile: an in-process listener of its own (of this process or
+    /// of another one, e.g. its GUI seen from `pnr`) or its own detached worker. The default
+    /// profile also counts a holder that cannot be identified (see <see cref="IdentifyHolder"/>).
     /// </summary>
     public bool IsOwned =>
         !skipped
-        && (inner!.IsRunning
-            || (ports.IsListening(Port) && (_profile.IsDefault || OwnedByThisProfile())));
+        && (inner!.IsRunning || (ports.IsListening(Port) && MayBeAdopted(IdentifyHolder())));
 
     /// <summary>
-    /// Refuses a named profile's port held by another process before a bring-up treats the port as
-    /// already running; a free port and this profile's own listener pass, the default profile keeps
-    /// reusing a busy listener. The same ownership rule guards a direct start.
+    /// Refuses a port held by another process before a bring-up treats it as already running; a
+    /// free port and this profile's own listener pass. The same rule guards a direct start.
     /// </summary>
     public void EnsureOwnedOrFree()
     {
@@ -93,16 +91,30 @@ public sealed class ForwardProxySupervisor(
             return;
         }
 
-        // Another profile's proxy on our port would silently route this profile's clients through
-        // the wrong chain: a named profile adopts only a worker of its own, and the default one
-        // keeps the long-standing behaviour (a worker of a previous run).
-        if (!_profile.IsDefault && !OwnedByThisProfile())
+        // another proxy on our port would silently route this profile's clients through the wrong chain
+        var holder = IdentifyHolder();
+        if (!MayBeAdopted(holder))
         {
+            var advice = _profile.IsDefault
+                ? "stop that process or set another forwardProxy.listen"
+                : $"give profile '{_profile.Name}' its own forwardProxy.listen";
             throw new IOException(
-                $"port {Port} is already listening and belongs to another process ({DescribeOwners()}); " +
-                $"give profile '{_profile.Name}' its own forwardProxy.listen");
+                $"port {Port} is already listening and belongs to another process ({DescribeOwners()}); {advice}");
+        }
+
+        if (holder == Holder.Unknown)
+        {
+            log.Warn($"forward-proxy: cannot read the command line of the process holding port {Port} "
+                + $"({DescribeOwners()}) — assuming it is this profile's proxy");
         }
     }
+
+    /// <summary>
+    /// Only the default profile reuses a holder it cannot identify: it may be its own proxy started
+    /// with higher rights. A named profile adopts nothing but a listener proven to be its own.
+    /// </summary>
+    private bool MayBeAdopted(Holder holder) =>
+        holder == Holder.Ours || (holder == Holder.Unknown && _profile.IsDefault);
 
     /// <summary>The in-process service only: a listener held by a worker or another process is not this one.</summary>
     public bool IsRunningInThisProcess => !skipped && inner!.IsRunning;
@@ -479,14 +491,36 @@ public sealed class ForwardProxySupervisor(
         log.Warn($"forward-proxy: port {Port} is still listening {config.WorkerStopWaitSeconds}s after the stop was requested");
     }
 
+    /// <summary>Who holds our port, as far as this process can tell.</summary>
+    private enum Holder
+    {
+        Ours,
+        Foreign,
+        Unknown,
+    }
+
     /// <summary>
     /// A listener on our port held by THIS profile: an in-process owner in another process (the
     /// profile's GUI, a foreground `pnr proxy`) answers on the profile's stop channel, a detached
     /// worker carries the matching <c>--profile</c> in its command line (the default profile's
-    /// worker carries none). Used only to decide whether a named profile may adopt a busy port.
+    /// worker carries none). Foreign only when a holder's command line was read and is neither.
     /// </summary>
-    private bool OwnedByThisProfile() =>
-        HasInProcessOwner() || tcpTable.GetListeners(Port).Any(entry => IsOurWorker(entry.ProcessId));
+    private Holder IdentifyHolder()
+    {
+        if (HasInProcessOwner())
+        {
+            return Holder.Ours;
+        }
+
+        var holders = tcpTable.GetListeners(Port)
+            .Select(entry => entry.ProcessId)
+            .Distinct()
+            .Select(Identify)
+            .ToList();
+        return holders.Contains(Holder.Ours) ? Holder.Ours
+            : holders.Contains(Holder.Foreign) ? Holder.Foreign
+            : Holder.Unknown;
+    }
 
     private bool HasInProcessOwner()
     {
@@ -507,23 +541,32 @@ public sealed class ForwardProxySupervisor(
     /// 24H2+) — then the worker is not identified and not killed, and the chain shutdown honestly
     /// warns about it in the log.
     /// </summary>
-    private bool IsOurWorker(int pid)
+    private bool IsOurWorker(int pid) => Identify(pid) == Holder.Ours;
+
+    private Holder Identify(int pid)
     {
         try
         {
             var commandLine = processes.FindById(pid)?.CommandLine;
-            if (commandLine?.Contains(WorkerMarker, StringComparison.Ordinal) != true)
+            if (string.IsNullOrEmpty(commandLine))
             {
-                return false;
+                return Holder.Unknown;
+            }
+
+            if (!commandLine.Contains(WorkerMarker, StringComparison.Ordinal))
+            {
+                return Holder.Foreign;
             }
 
             var owner = AppProfile.NameFromArguments(ProcessMatch.SplitArguments(commandLine))
                 ?? AppProfile.DefaultName;
-            return string.Equals(owner, _profile.Name, StringComparison.OrdinalIgnoreCase);
+            return string.Equals(owner, _profile.Name, StringComparison.OrdinalIgnoreCase)
+                ? Holder.Ours
+                : Holder.Foreign;
         }
         catch (Exception ex) when (ex is ManagementException or IOException or InvalidOperationException)
         {
-            return false;
+            return Holder.Unknown;
         }
     }
 

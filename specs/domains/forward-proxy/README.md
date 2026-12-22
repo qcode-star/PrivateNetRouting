@@ -59,7 +59,8 @@ Where the proxy does not exist there is no direct route either.
 - CONNECT to this machine itself is refused before any dial, and so are names that resolve to it where
   the proxy resolves names — `RefusesTargetsThatWouldReachTheUpstreamsOwnHost`,
   `RefusesANameThatResolvesToAForbiddenAddress`.
-- One owner per port: a busy port is reused, never bound over, and a foreign owner is never killed
+- One owner per port: a busy port is never bound over, only this profile's listener on it is reused, and
+  a foreign owner is never killed
   ([Listener supervisor](listener-supervisor.md)).
 - A failed start leaves nothing bound — `AFailedStartAfterTheBindStopsTheListenerItBound`.
 - Start, stop and dispose never capture the caller's `SynchronizationContext`: the GUI blocks on them

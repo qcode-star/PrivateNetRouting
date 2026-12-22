@@ -110,14 +110,14 @@ public interface IProxyControl
     bool IsRunning { get; }
 
     /// <summary>
-    /// Whether the listener belongs to this profile: a named profile counts only its own
-    /// in-process listener or its own worker (a foreign listener on the same port is not its
-    /// chain); the default profile keeps the port-liveness rule.
+    /// Whether the listener belongs to this profile: its own in-process listener or its own worker
+    /// (a foreign listener on the same port is not its chain); the default profile also counts a
+    /// holder that cannot be identified.
     /// </summary>
     bool IsOwned { get; }
 
     /// <summary>
-    /// Refuses a named profile's port held by another process; a free port and this profile's own
+    /// Refuses a port held by another process; a free port and this profile's own
     /// listener pass. Called before a bring-up skips a running proxy.
     /// </summary>
     void EnsureOwnedOrFree();

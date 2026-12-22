@@ -328,6 +328,63 @@ public sealed class ForwardProxySupervisorTests : IDisposable
         }
     }
 
+    /// <summary>The default profile reuses its own listener: a worker of a previous run, or the one its GUI hosts.</summary>
+    [Theory]
+    [InlineData(@"""C:\app\pnr.exe"" --proxy-worker --listen 127.0.0.1:18081", null)]
+    [InlineData(@"""C:\app\PrivateNetRouting.App.exe""", AppProfile.DefaultName)]
+    public async Task DefaultProfileReusesItsOwnListener(string commandLine, string? inProcessOwner)
+    {
+        var inner = new FakeProxyInstance();
+        var supervisor = HeldByPid94(inner, commandLine, new FakeStopChannel { OwnerProfile = inProcessOwner });
+
+        supervisor.EnsureOwnedOrFree();
+        await supervisor.StartAsync(CancellationToken.None);
+
+        Assert.True(supervisor.IsOwned);
+        Assert.Equal(0, inner.StartCount);
+    }
+
+    /// <summary>Another profile's proxy or a foreign program on the port would carry this profile's traffic.</summary>
+    [Theory]
+    [InlineData(@"""C:\app\pnr.exe"" --proxy-worker --listen 127.0.0.1:18081 --profile other")]
+    [InlineData(@"""C:\app\PrivateNetRouting.App.exe"" --profile other")]
+    [InlineData(@"C:\tools\other-proxy.exe --port 18081")]
+    public async Task DefaultProfileRefusesAForeignListener(string commandLine)
+    {
+        var supervisor = HeldByPid94(new FakeProxyInstance(), commandLine, new FakeStopChannel());
+
+        var error = await Assert.ThrowsAsync<IOException>(() => supervisor.StartAsync(CancellationToken.None));
+
+        Assert.Contains("another process", error.Message);
+        Assert.Contains("holder.exe(94)", error.Message);
+        Assert.Contains("forwardProxy.listen", error.Message);
+        Assert.Throws<IOException>(supervisor.EnsureOwnedOrFree);
+        Assert.False(supervisor.IsOwned);
+    }
+
+    /// <summary>An elevated process shows no command line: it may be this profile's own proxy, so it is reused with a warning.</summary>
+    [Fact]
+    public async Task DefaultProfileReusesAnUnreadableListenerWithAWarning()
+    {
+        var supervisor = HeldByPid94(new FakeProxyInstance(), commandLine: "", new FakeStopChannel());
+
+        await supervisor.StartAsync(CancellationToken.None);
+
+        Assert.True(supervisor.IsOwned);
+        var log = Directory.GetFiles(_tempDir, "supervisor-*.log").Single();
+        using var reader = new StreamReader(new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+        Assert.Contains("WARN", reader.ReadToEnd());
+    }
+
+    private ForwardProxySupervisor HeldByPid94(FakeProxyInstance inner, string commandLine, IProxyStopChannel channel)
+    {
+        var tcp = new FakeTcpTable();
+        tcp.Listeners[18081] = [new TcpListenerEntry(IPAddress.Loopback, 18081, 94, "holder.exe")];
+        var processes = new FakeFinderById();
+        processes.CommandLineById[94] = commandLine;
+        return Make(new ForwardProxyConfig(), inner, new FakePortProbe { Listening = true }, tcp, processes, channel: channel);
+    }
+
     [Fact]
     public async Task Start_Detached_DoesNotSpawn_WhenPortAlreadyHeld()
     {

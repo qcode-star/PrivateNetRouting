@@ -21,10 +21,12 @@ enforces the single-owner rule for the port across processes.
 | `IsRunningInThisProcess` | is it us (whose pid and counters to print) |
 | `IsOwned` | is it this profile's chain |
 
-**Ownership by profile**: the default profile reuses any listener on its port. A named profile accepts
-only its own worker or its own in-process listener and otherwise fails the start with an error: the
-traffic would silently go through another profile's chain. The chain asks this
-(`EnsureOwnedOrFree`) before it decides that the proxy is already up.
+**Ownership by profile**: a profile accepts only its own worker or its own in-process listener and
+otherwise fails the start with an error: the traffic would silently go through another profile's chain
+or a foreign program. A holder whose command line cannot be read (an elevated process) is the one
+difference: the default profile reuses it with a warning, as it may be its own proxy started with
+higher rights; a named profile refuses it. The chain asks this (`EnsureOwnedOrFree`) before it decides
+that the proxy is already up.
 
 **Stop**: an in-process listener stops itself; a worker is recognised by the `--proxy-worker` marker
 and the profile in its command line and is killed with its tree; an in-process owner in another of our
@@ -56,6 +58,8 @@ In the skipped shapes every method is an honest no-op: nothing is running, nothi
 - Exactly one owner of the port; a second start reuses it — `Start_SkipsBind_WhenPortAlreadyHeld`.
 - Only a process with our marker and our profile is ever killed — `Stop_LeavesForeignOwner_Alone`,
   `Stop_AnOwnerThatCannotBeSignalledIsLeftAloneAsForeign`.
+- A listener read as not this profile's is never adopted — `DefaultProfileRefusesAForeignListener`,
+  `DefaultProfileReusesAnUnreadableListenerWithAWarning`.
 - A named profile never adopts, stops or signals another profile's listener —
   `Start_NamedProfile_RefusesAListenerOfAnotherProfile`,
   `Stop_NamedProfileDoesNotSignalAnotherProfilesInProcessOwner` ([Profiles](../configuration/profiles.md)).

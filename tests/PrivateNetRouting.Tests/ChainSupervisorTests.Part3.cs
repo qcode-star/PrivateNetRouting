@@ -388,6 +388,48 @@ public partial class ChainSupervisorTests
         Assert.Empty(_calls); // the tailscale links were not consulted for the state either
     }
 
+    [Theory]
+    [InlineData(@"""C:\app\pnr.exe"" --proxy-worker --listen 127.0.0.1:18081", true)]
+    [InlineData(@"""C:\app\pnr.exe"" --proxy-worker --listen 127.0.0.1:18081 --profile other", false)]
+    [InlineData("", true)] // an elevated owner: the command line cannot be read
+    public async Task DefaultProfileCountsOnlyAProxyThatMayBeItsOwn(string commandLine, bool accepted)
+    {
+        var ports = new FakePortProbe { Listening = true };
+        var tcp = new FakeTcpTable();
+        tcp.Listeners[18081] = [new TcpListenerEntry(IPAddress.Loopback, 18081, 91, "pnr.exe")];
+        var processes = new FakeFinderById();
+        processes.CommandLineById[91] = commandLine;
+        var log = new FileLog(_logPath);
+        _logs.Add(log);
+        var proxy = new ForwardProxySupervisor(
+            new ForwardProxyConfig(),
+            new FakeProxyInstance(),
+            ports,
+            tcp,
+            processes,
+            log);
+        var supervisor = Create(
+            proxy: proxy,
+            mode: "socks5",
+            upstream: _ => Task.FromResult(true),
+            health: _ => Task.FromResult(true),
+            healthWaitSeconds: 1);
+
+        var state = await supervisor.GetStateAsync(CancellationToken.None);
+        Assert.Equal(accepted, state.ProxyRunning == true);
+
+        var bringUp = () => supervisor.EnsureRunningAsync(null, new ChainRaisedLinks(), CancellationToken.None);
+        if (accepted)
+        {
+            await bringUp();
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<ChainException>(bringUp);
+            Assert.Contains("another process", error.Message);
+        }
+    }
+
     [Fact]
     public async Task NamedProfileForeignListenerIsNotReportedAsRunningInState()
     {
