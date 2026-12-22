@@ -40,11 +40,14 @@ runtime entries are unpacked (`bin/codex`, `bin/codex-code-mode-host`,
 version and target inside must match) -> per distro an install script runs as the configured
 user: a fresh `runtime-<uuid>` directory (0700) with the five files (755), an atomic `current`
 symlink switch (`ln -s` + `mv -Tf`), the runtimes beyond the previous one removed, `PNR-OK` as
-the success marker -> the version is re-read and must equal the Windows CLI's. The staging
-directory is removed after the install; the tarball stays in `codex.wsl.cacheDir` for reuse. A
+the success marker -> the version is re-read and must equal the Windows CLI's. Each run unpacks
+into its own staging directory, removed after the install and on a failed unpack; one left by a
+killed run is removed by a later run once it is a day old (older than
+`codex.wsl.timeoutSeconds` when that is longer). The tarball stays in `codex.wsl.cacheDir` for reuse. A
 cache hit trusts a `<file>.sha256` sidecar matching the manifest digest; a missing or different
 sidecar re-hashes the file, and a mismatch discards the cached file and downloads it again.
-Concurrent downloads of the same target serialise on `<file>.lock`; the download uses a unique
+Concurrent downloads of the same target serialise on `<file>.lock` (removed once released); the
+download uses a unique
 temp file and writes the digest sidecar atomically.
 
 **Distro set**: every configured running distro (or the one named by `--distro`); a stopped

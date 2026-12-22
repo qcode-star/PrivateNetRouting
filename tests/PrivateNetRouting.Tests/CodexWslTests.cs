@@ -366,6 +366,65 @@ public class CodexWslTests : IDisposable
             () => updater.CheckAsync(cts.Token).WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
+    // --- the cache directory ---
+
+    [Fact]
+    public async Task UpdateLeavesNeitherAStageNorALockInTheCache()
+    {
+        var http = new HttpClient(new ReleaseHandler(BuildPackage("0.177.1", Target), "0.177.1", Target));
+        var updater = CreateUpdater(http, new FakeWsl { DistroVersion = "0.171.0" }, windowsVersion: "0.177.1");
+
+        await updater.UpdateAsync(null, chainProgress: null, CancellationToken.None);
+
+        var version = Path.Combine(_cacheDir, "0.177.1");
+        Assert.Empty(Directory.GetDirectories(version));
+        Assert.Empty(Directory.GetFiles(version, "*.lock"));
+    }
+
+    [Fact]
+    public async Task APackageFailingItsVerificationLeavesNoStage()
+    {
+        // the archive is intact, but describes another version
+        var http = new HttpClient(new ReleaseHandler(BuildPackage("0.176.0", Target), "0.177.1", Target));
+        var updater = CreateUpdater(http, new FakeWsl { DistroVersion = "0.171.0" }, windowsVersion: "0.177.1");
+
+        await Assert.ThrowsAsync<IOException>(
+            () => updater.UpdateAsync(null, chainProgress: null, CancellationToken.None));
+
+        Assert.Empty(Directory.GetDirectories(Path.Combine(_cacheDir, "0.177.1")));
+    }
+
+    [Fact]
+    public async Task EveryRunUnpacksIntoItsOwnStage()
+    {
+        var stages = new List<string>();
+        for (var run = 0; run < 2; run++)
+        {
+            var http = new HttpClient(new ReleaseHandler(BuildPackage("0.177.1", Target), "0.177.1", Target));
+            var wsl = new FakeWsl { DistroVersion = "0.171.0" };
+            await CreateUpdater(http, wsl, windowsVersion: "0.177.1")
+                .UpdateAsync(null, chainProgress: null, CancellationToken.None);
+            stages.Add(Assert.Single(wsl.InstallScripts).Split('\n').Single(line => line.StartsWith("stage=", StringComparison.Ordinal)));
+        }
+
+        Assert.NotEqual(stages[0], stages[1]);
+    }
+
+    [Fact]
+    public async Task StagesAbandonedByAKilledRunAreRemovedOnceNoRunCanOwnThem()
+    {
+        var version = Path.Combine(_cacheDir, "0.177.1");
+        var abandoned = Directory.CreateDirectory(Path.Combine(version, $"{Target}-stage-abandoned"));
+        abandoned.LastWriteTimeUtc = DateTime.UtcNow.AddDays(-2);
+        var concurrent = Directory.CreateDirectory(Path.Combine(version, $"{Target}-stage-concurrent"));
+        var http = new HttpClient(new ReleaseHandler(BuildPackage("0.177.1", Target), "0.177.1", Target));
+        var updater = CreateUpdater(http, new FakeWsl { DistroVersion = "0.171.0" }, windowsVersion: "0.177.1");
+
+        await updater.UpdateAsync(null, chainProgress: null, CancellationToken.None);
+
+        Assert.Equal([concurrent.FullName], Directory.GetDirectories(version));
+    }
+
     // --- helpers ---
 
     private CodexWslUpdater CreateProbingUpdater(AppConfig config, FakeWsl wsl, TimeSpan probeTimeout) =>

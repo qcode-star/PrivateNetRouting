@@ -209,6 +209,10 @@ public sealed class CodexWslUpdater(
         "codex-package.json",
     ];
 
+    /// <summary>The youngest a staging directory left by a killed run is removed at (longer when
+    /// the configured deadline is): a younger one may belong to a concurrent run.</summary>
+    private static readonly TimeSpan AbandonedStageAge = TimeSpan.FromDays(1);
+
     /// <summary>Whether the feature is turned on and has distros to work with.</summary>
     public bool IsConfigured =>
         config.Codex.Enabled && config.Codex.Wsl.Enabled && config.Wsl.Distros.Count > 0;
@@ -484,7 +488,7 @@ public sealed class CodexWslUpdater(
         Directory.CreateDirectory(directory);
         var file = Path.Combine(directory, fileName);
         var digestFile = file + ".sha256";
-        using var cacheLock = await FileLock.AcquireAsync(file, TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
+        var cacheLock = await FileLock.AcquireAsync(file, TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
         try
         {
             if (File.Exists(file))
@@ -577,6 +581,8 @@ public sealed class CodexWslUpdater(
         }
         finally
         {
+            // released first: an open lock file cannot be deleted
+            await cacheLock.DisposeAsync().ConfigureAwait(false);
             FileLock.DeleteQuietly(file);
         }
     }
@@ -592,17 +598,57 @@ public sealed class CodexWslUpdater(
         }
     }
 
-    /// <summary>Unpacks only the runtime entries of the package into a staging directory on the
-    /// Windows filesystem (the distro copies them through /mnt).</summary>
+    /// <summary>Unpacks only the runtime entries of the package into a staging directory of this
+    /// run on the Windows filesystem (the distro copies them through /mnt); a failure removes
+    /// it.</summary>
     private async Task<string> ExtractAsync(string package, string version, string target, CancellationToken ct)
     {
-        var root = Path.Combine(config.Codex.Wsl.CacheDir, version, $"{target}-stage");
-        if (Directory.Exists(root))
+        DeleteAbandonedStages();
+        var root = Path.Combine(config.Codex.Wsl.CacheDir, version, $"{target}-stage-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
         {
-            Directory.Delete(root, recursive: true);
+            await UnpackAsync(package, root, version, target, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            DeleteQuietly(root);
+            throw;
         }
 
-        Directory.CreateDirectory(root);
+        return root;
+    }
+
+    private void DeleteAbandonedStages()
+    {
+        var deadline = TimeSpan.FromSeconds(config.Codex.Wsl.TimeoutSeconds);
+        var cutoff = DateTime.UtcNow - (deadline > AbandonedStageAge ? deadline : AbandonedStageAge);
+        try
+        {
+            foreach (var versionDirectory in Directory.EnumerateDirectories(config.Codex.Wsl.CacheDir))
+            {
+                foreach (var stage in Directory.EnumerateDirectories(versionDirectory, "*-linux-musl-stage*"))
+                {
+                    if (Directory.GetLastWriteTimeUtc(stage) < cutoff)
+                    {
+                        DeleteQuietly(stage);
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log.Debug($"codex-wsl: cannot look for abandoned staging directories: {ex.Message}");
+        }
+    }
+
+    private static async Task UnpackAsync(
+        string package,
+        string root,
+        string version,
+        string target,
+        CancellationToken ct)
+    {
         var wanted = new HashSet<string>(NeededEntries, StringComparer.Ordinal);
         await using (var file = File.OpenRead(package))
         await using (var gzip = new GZipStream(file, CompressionMode.Decompress))
@@ -633,7 +679,6 @@ public sealed class CodexWslUpdater(
         }
 
         await VerifyPackageJsonAsync(Path.Combine(root, "codex-package.json"), version, target, ct).ConfigureAwait(false);
-        return root;
     }
 
     private static async Task VerifyPackageJsonAsync(string path, string version, string target, CancellationToken ct)
