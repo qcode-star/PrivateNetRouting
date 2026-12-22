@@ -447,6 +447,13 @@ internal static class Program
 
                 break;
             case "rotate":
+                // a mistyped option is not a log name, and it must fail before the config is created
+                if (args.FirstOrDefault(a => a.StartsWith("--", StringComparison.Ordinal)) is { } option)
+                {
+                    Console.Error.WriteLine($"unknown option: {option} (pnr logs rotate [<name>...])");
+                    return 1;
+                }
+
                 break;
             default:
                 Console.Error.WriteLine($"unknown action: {action} (list | show <name> [--tail N] | rotate [<name>...])");
