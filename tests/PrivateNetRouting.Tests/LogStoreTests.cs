@@ -89,6 +89,20 @@ public class LogStoreTests : IDisposable
     }
 
     [Fact]
+    public void RotatingARotatedCopyIsRefused()
+    {
+        var copy = Path.Combine(_tempDir, "chain.log.1");
+        File.WriteAllText(copy, "older");
+
+        var result = new LogStore(_tempDir).Rotate("chain.log.1", keep: 2);
+
+        Assert.False(result.Ok);
+        Assert.Contains("current log", result.Detail);
+        Assert.Equal("older", File.ReadAllText(copy));
+        Assert.False(File.Exists(copy + ".1"));
+    }
+
+    [Fact]
     public void TailOfALargeFileKeepsTheLastLinesWholeAndTheTextIntact()
     {
         var path = Path.Combine(_tempDir, "big.log");

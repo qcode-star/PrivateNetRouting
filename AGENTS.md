@@ -262,8 +262,8 @@ branches or straight into `main` (a personal repository, the main thing is not t
   `info`, an unknown value = `info`); all records are in English. Info carries one-off events
   (start/stop/auto-stop, important things — Warn/Error); periodic and per-request records (watchdog
   and DoH pool timers, proxy connects/resolves, chain bring-up steps, download fragments) are Debug
-  only. Rotation by size at start and during writes; manual rotation — from diagnostics (by the
-  file owner, in place).
+  only. Rotation by size at start and during writes; manual rotation — `pnr logs rotate`
+  (current `*.log` files nobody keeps open).
 - UI localization: strings are in the `src/PrivateNetRouting.App/Localization/Strings.<code>.xaml`
   dictionaries (XAML — `{DynamicResource Key}`, code — `Loc.S`/`Loc.F`); the language is
   `ui.language` in the config: `auto` (system language) or a code, an unsupported one — English.

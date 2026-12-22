@@ -14,10 +14,9 @@ public sealed record LogRotationResult(string Name, bool Ok, string Detail)
 
 /// <summary>
 /// Viewing the logs of the logging.directory and external rotation (shifting files). Reading is
-/// always allowed: writers hold files with FileShare.ReadWrite. External rotation works only for
-/// files not opened by another process: a file held by the GUI or a live command is
-/// rotated by its owner (FileLog.RotateNow), busy ones are honestly reported here
-/// as locked.
+/// always allowed: the FileLog writers hold no handle between records and share the file.
+/// External rotation works only for files no process keeps open; a busy one is honestly reported
+/// here as locked.
 /// </summary>
 public sealed class LogStore(string directory)
 {
@@ -52,7 +51,8 @@ public sealed class LogStore(string directory)
             return null;
         }
 
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        // Delete sharing: a tail in progress must not stop a writer's rotation from renaming the file
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var total = stream.Length;
         if (lines <= 0)
         {
@@ -116,6 +116,12 @@ public sealed class LogStore(string directory)
         {
             // a typed name that matches nothing is a typo, not "nothing to rotate"
             return new LogRotationResult(name, false, "no such log file (see pnr logs list)");
+        }
+
+        // shifting a copy would start a second age chain (chain.log.1.1) nobody trims
+        if (!path.EndsWith(".log", StringComparison.OrdinalIgnoreCase))
+        {
+            return new LogRotationResult(name, false, "not a current log (rotate the *.log file; its copies shift with it)");
         }
 
         try

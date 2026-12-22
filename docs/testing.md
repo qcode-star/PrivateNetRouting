@@ -125,8 +125,9 @@ Machine-specific real values live in `.secret.agents.md`; nothing here needs the
   eyes: a backup from either file must appear in the same line, and the second run must
   report "already in place". A hosts block that lags behind the configured list carries a
   visible red note at the end of the ban row (the CLI spells the same marker).
-- Log rotation from the CLI honestly reports "locked by another process" while the GUI
-  holds the files (FileShare.ReadWrite) — that is the designed answer, not a failure.
+- Log rotation from the CLI works beside a running GUI (the writers hold no handle between
+  records). "locked by another process" appears only for a file some process keeps open —
+  that is the designed answer, not a failure.
 
 ## socks5 mode against tailscale
 

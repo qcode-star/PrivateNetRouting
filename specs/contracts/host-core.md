@@ -15,7 +15,7 @@ contracts.
 | `ProxyRuntime.HandOverProxyAsync(ct)` | `Core` | both hosts | hand the in-process listener to a worker under the chain lock |
 | `ProxyRuntime.CheckHealthAsync(timeout)` | `Core` | both hosts | the live CONNECT roundtrip |
 | `ProxyRuntime.ReloadConfig() -> ConfigNeedsRestart` | `Core` | both hosts | config reload + restart note |
-| `ProxyRuntime.RotateLog(fileName)` | `Core` | diagnostics surfaces | manual log rotation |
+| `LogStore` (`List`, `ReadTail`, `Rotate`) via `ProxyRuntime.Logs` | `Core` | diagnostics surfaces | log viewing and manual rotation |
 | `AppConfigStore` (`LoadOrCreate`, `UpdateAsync`, `ReloadInto`, `GetDefaultConfigPath`) | `Core` | both hosts | config access |
 | `AppProxyEndpoint` (`IsSkipped`/`Address`/`Url`) | `Core` | both hosts | the applications proxy endpoint |
 | `ProxyWorker` / `WatchdogWorker` | `Core` | both hosts | the hidden worker bodies |

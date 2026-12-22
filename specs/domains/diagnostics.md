@@ -51,8 +51,8 @@ at …" and the CONNECT roundtrip runs against the applications endpoint.
 
 `LogStore`: `List()` (files matching `*.log`/`*.log.<digits>`, the digit suffix non-empty),
 `ReadTail(name, lines)` (backwards chunked read, path traversal rejected; a non-positive count
-returns no lines), `Rotate(name, keep)` (shift a free file — "rotated" / "unknown log name" /
-"no such log file" / "locked by another process" when held / "rotation failed (…)" for another
+returns no lines), `Rotate(name, keep)` (shift a free current `*.log` file — "rotated" /
+"unknown log name" / "no such log file" / "not a current log" for a rotated copy / "locked by another process" when held / "rotation failed (…)" for another
 IO failure).
 
 ## Error Handling

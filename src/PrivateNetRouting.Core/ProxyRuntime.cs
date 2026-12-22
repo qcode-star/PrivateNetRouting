@@ -747,28 +747,6 @@ public sealed class ProxyRuntime : IAsyncDisposable
             ct);
     }
 
-    /// <summary>
-    /// Log rotation by file name: this process's live log is rotated in place
-    /// (FileLog.RotateNow); a file nobody holds is rotated by shifting;
-    /// one held by another process is reported as locked.
-    /// </summary>
-    public LogRotationResult RotateLog(string fileName)
-    {
-        var live = _allLogs.FirstOrDefault(l => Path.GetFileName(l.FilePath).Equals(fileName, StringComparison.OrdinalIgnoreCase));
-        if (live is not null)
-        {
-            if (!live.RotateNow())
-            {
-                return new LogRotationResult(fileName, false, "locked by another process");
-            }
-
-            live.Info("log: rotated manually");
-            return LogRotationResult.Done(fileName);
-        }
-
-        return Logs.Rotate(fileName, Config.Logging.Keep);
-    }
-
     public async ValueTask DisposeAsync()
     {
         // ConfigureAwait: Dispose is awaited blocking from the GUI (OnExit) — without it the

@@ -551,16 +551,18 @@ internal static class Program
         }
 
         var failed = false;
+        var locked = false;
         foreach (var name in targets)
         {
             var result = store.Rotate(name, config.Logging.Keep);
             Console.WriteLine($"{name,-24} {result.Detail}");
             failed |= !result.Ok;
+            locked |= !result.Ok && result.Detail.StartsWith("locked", StringComparison.Ordinal);
         }
 
-        if (failed)
+        if (locked)
         {
-            Console.WriteLine("locked files are held by the running app — rotate them from its diagnostics window");
+            Console.WriteLine("a locked log is kept open by a running process — retry after it stops");
         }
 
         return failed ? 1 : 0;

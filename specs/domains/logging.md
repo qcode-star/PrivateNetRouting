@@ -19,7 +19,7 @@ public sealed class FileLog {
     public FileLog(string filePath, LogLevel level, long maxBytes, int keep);
     public void Debug(string message); public void Info(string message);
     public void Warn(string message);  public void Error(string message);
-    public bool RotateNow();   // manual: own log in place, free log by shifting
+    public bool RotateNow();   // shifts the chain of the caller's own log in place
 }
 ```
 
@@ -35,10 +35,10 @@ write:   level < threshold? drop -> open <name>.log (AppendData, FileShare.ReadW
          -> file >= maxBytes? RotateBySize (lock -> re-check -> stage -> shift chain -> fold orphans)
          -> append the line (kernel atomic append)
 
-manual:  ProxyRuntime.RotateLog(name)
-           live log of this process -> FileLog.RotateNow() (in place)
-           free file               -> LogStore.Rotate (shift the chain)
-           held by another process -> "locked" (honest answer)
+manual:  pnr logs rotate -> LogStore.Rotate(name)
+           current log (*.log)     -> shift the chain
+           a rotated copy (.N)     -> refused
+           kept open by a process  -> "locked" (honest answer)
 ```
 
 ## Behavior
@@ -65,9 +65,8 @@ re-created the current one.
 
 **Age chain**: `.keep-1 -> .keep -> … -> .1`; the staged file becomes `.1`; beyond `keep` the
 oldest is deleted. `RotateNow()` shifts the chain of the caller's own log in place (returns
-false — "locked" — on a held file/chain); `ProxyRuntime.RotateLog(name)` dispatches: a live
-log of this process rotates in place, a free file shifts via `LogStore`, a file held by
-another process answers "locked".
+false — "locked" — on a held file/chain). The manual rotation of `pnr logs rotate` takes only a
+current log (`*.log`): its copies shift with it.
 
 ## Error Handling
 
