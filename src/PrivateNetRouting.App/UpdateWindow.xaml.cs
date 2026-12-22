@@ -191,6 +191,7 @@ public partial class UpdateWindow : Window
                 UrlBox.Text = manualUrl;
                 UrlPanel.Visibility = Visibility.Visible;
                 SetDetailKey("Update.Check.InvalidUrl");
+                ShowProgress(false); // nothing runs while the window waits for the user
                 _clock.Stop();
                 UrlBox.Focus();
                 return; // waiting for another address from the user
@@ -247,6 +248,7 @@ public partial class UpdateWindow : Window
                 {
                     UrlPanel.Visibility = Visibility.Visible;
                     SetDetailKey("Update.Check.NoUrl");
+                    ShowProgress(false);
                     _clock.Stop();
                     UrlBox.Focus();
                     return; // the address is entered manually
