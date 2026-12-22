@@ -281,6 +281,7 @@ public sealed partial class DohEndpointPool : IDisposable
 
             var probed = await Task.WhenAll(merged.Select(async endpoint =>
                 (endpoint, alive: await ProbeAsync(endpoint, ct).ConfigureAwait(false)))).ConfigureAwait(false);
+            _stopToken.ThrowIfCancellationRequested();
 
             var live = probed.Where(p => p.alive).Select(p => p.endpoint).ToList();
             var rest = probed.Where(p => !p.alive).Select(p => p.endpoint).ToList();
@@ -304,8 +305,13 @@ public sealed partial class DohEndpointPool : IDisposable
         {
             lock (_gate)
             {
-                _lastAttempt = _time.GetUtcNow();
-                _emptyStreak = _lastLive is { Count: > 0 } ? 0 : _emptyStreak + 1;
+                // a cancelled refresh (pool disposed) is not a failed round: do not count it
+                if (!_stopToken.IsCancellationRequested)
+                {
+                    _lastAttempt = _time.GetUtcNow();
+                    _emptyStreak = _lastLive is { Count: > 0 } ? 0 : _emptyStreak + 1;
+                }
+
                 _inflight = null;
             }
         }
@@ -318,6 +324,10 @@ public sealed partial class DohEndpointPool : IDisposable
             var found = new List<DohEndpoint>(await _source!.GetEndpointsAsync(ct));
             _lastDiscoveryFailure = null;
             return found;
+        }
+        catch (OperationCanceledException) when (_stopToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -353,6 +363,10 @@ public sealed partial class DohEndpointPool : IDisposable
         {
             await DohClient.QueryAsync(_socks, endpoint, _probeName, _probeTimeout, ct);
             return true;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception)
         {

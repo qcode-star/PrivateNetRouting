@@ -284,7 +284,12 @@ public sealed class FileLog : IDisposable
         _keep = keep;
         _rotationRetryInterval = rotationRetryInterval ?? DefaultRotationRetryInterval;
         FilePath = path;
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
         LogRotation.RotateAtStartup(path, maxBytes, keep);
         using var created = OpenForAppend(path); // the file exists from the start
     }

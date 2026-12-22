@@ -39,6 +39,28 @@ public class LogStoreTests : IDisposable
         Assert.Null(store.ReadTail("missing", 10));
     }
 
+    [Fact]
+    public void TailWithNonPositiveLimitIsEmptyWithoutScanning()
+    {
+        var path = Path.Combine(_tempDir, "watchdog.log");
+        File.WriteAllLines(path, ["line-1", "line-2"]);
+
+        var tail = new LogStore(_tempDir).ReadTail("watchdog", 0);
+
+        Assert.NotNull(tail);
+        Assert.Empty(tail!.Lines);
+        Assert.True(tail.TotalBytes > 0);
+    }
+
+    [Fact]
+    public void TrailingDotAfterLogIsNotAnIndexedLogName()
+    {
+        Assert.True(LogStore.IsLogFile("chain.log"));
+        Assert.True(LogStore.IsLogFile("chain.log.12"));
+        Assert.False(LogStore.IsLogFile("chain.log."));
+        Assert.False(LogStore.IsLogFile("chain.log.1x"));
+    }
+
     // ----- external rotation -----
 
     [Fact]

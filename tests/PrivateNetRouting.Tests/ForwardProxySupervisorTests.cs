@@ -491,7 +491,8 @@ public sealed class ForwardProxySupervisorTests : IDisposable
     [Fact]
     public async Task Detach_Fails_WhenWorkerNeverListens()
     {
-        // the inner instance is already stopped at that point: the exit continues without a proxy
+        // the handover stopped the in-process listener, the worker never came up: the process is
+        // still alive, so the in-process listener is restored before the failure surfaces
         var inner = new FakeProxyInstance();
         var supervisor = Make(
             new ForwardProxyConfig { WorkerStartWaitSeconds = 0 },
@@ -504,7 +505,8 @@ public sealed class ForwardProxySupervisorTests : IDisposable
         await Assert.ThrowsAsync<IOException>(() => supervisor.DetachAsync(CancellationToken.None));
 
         Assert.Equal(1, inner.StopCount);
-        Assert.False(supervisor.IsRunning);
+        Assert.Equal(2, inner.StartCount);
+        Assert.True(supervisor.IsRunning);
     }
 
     [Fact]

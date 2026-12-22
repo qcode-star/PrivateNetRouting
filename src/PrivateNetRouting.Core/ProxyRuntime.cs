@@ -618,6 +618,7 @@ public sealed class ProxyRuntime : IAsyncDisposable
         _watchdogLog.Dispose();
         _updaterLog.Dispose();
         _codexUpdaterLog.Dispose();
+        _codexWslLog.Dispose();
         _guardLog.Dispose();
         _appUpdateLog.Dispose();
         _updaterHttp.Dispose();

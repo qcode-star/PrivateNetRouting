@@ -19,6 +19,12 @@ public class RuntimePiecesTests : IDisposable
     }
 
     [Fact]
+    public void ExplorerFolderArgumentEscapesADriveRootBackslash()
+    {
+        Assert.Equal("\"C:\\\\\"", ProcessOps.ExplorerFolderArgument(@"C:\"));
+    }
+
+    [Fact]
     public void CmdArgumentsWrapQuotedCommandLineOnce()
     {
         // canonical form ""cmd" args 1>out 2>err"": cmd strips the first and last
@@ -144,6 +150,24 @@ public class RuntimePiecesTests : IDisposable
 
         Assert.True(File.Exists($"{logPath}.1"));
         Assert.Contains("after rotation", File.ReadAllText(logPath));
+    }
+
+    [Fact]
+    public void FileLogAcceptsABareFileNameWithoutADirectoryPart()
+    {
+        var cwd = Environment.CurrentDirectory;
+        var name = $"pnr-bare-{Guid.NewGuid():N}.log";
+        try
+        {
+            Environment.CurrentDirectory = _tempDir;
+            using var log = new FileLog(name);
+            log.Info("bare");
+            Assert.Contains("bare", File.ReadAllText(Path.Combine(_tempDir, name)));
+        }
+        finally
+        {
+            Environment.CurrentDirectory = cwd;
+        }
     }
 
     [Fact]

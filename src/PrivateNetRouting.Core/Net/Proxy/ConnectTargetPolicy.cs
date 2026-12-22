@@ -15,12 +15,14 @@ public static class ConnectTargetPolicy
     /// <summary>Whether a CONNECT to this host (an IP literal or a name, normalized as the parser yields it) is refused.</summary>
     public static bool IsForbidden(string host)
     {
-        if (host == "localhost" || host.EndsWith(".localhost", StringComparison.Ordinal))
+        var normalized = host.TrimEnd('.');
+        if (normalized.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+            || normalized.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
 
-        return IPAddress.TryParse(host, out var address) && IsForbidden(address);
+        return IPAddress.TryParse(normalized, out var address) && IsForbidden(address);
     }
 
     public static bool IsForbidden(IPAddress address)

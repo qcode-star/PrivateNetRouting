@@ -46,6 +46,26 @@ public class DohClientTests
         Assert.Throws<FormatException>(() => DohClient.ParseHttpResponse("HTTP/1.0 200 OK"u8.ToArray()));
     }
 
+    [Fact]
+    public void RejectsChunkedTransferEncodingWithAClearError()
+    {
+        var body = BuildResponse("203.0.113.4", ttl: 60);
+        var raw = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n").Concat(body).ToArray();
+        var ex = Assert.Throws<FormatException>(() => DohClient.ParseHttpResponse(raw));
+        Assert.Contains("chunked", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ChunkedStreamIsRejectedWithoutWaitingForTheTimeout()
+    {
+        var head = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n");
+        using var stream = new ScriptedStream(head, closeAfter: false);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        await Assert.ThrowsAsync<FormatException>(() =>
+            DohClient.QueryOverStreamAsync(stream, new DohEndpoint(IPAddress.Loopback, 80), "probe.example", cts.Token));
+    }
+
     /// <summary>
     /// A keep-alive server states Content-Length and keeps the connection open: the answer must
     /// come back at once instead of after the whole query timeout.

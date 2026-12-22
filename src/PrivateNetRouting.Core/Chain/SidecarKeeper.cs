@@ -36,7 +36,7 @@ public sealed class SidecarKeeper(
 
         var commandLine = BuildStartCommandLine(config);
         Directory.CreateDirectory(config.StateDir);
-        var started = ProcessOps.StartViaCmd(
+        using var started = ProcessOps.StartViaCmd(
             commandLine,
             stdoutPath: null, // NUL: nobody needs the netmap-JSON
             stderrPath: Path.Combine(config.StateDir, "watch.err.log"));

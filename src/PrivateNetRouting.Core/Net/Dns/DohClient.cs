@@ -97,15 +97,23 @@ public static class DohClient
             if (headerEnd < 0)
             {
                 headerEnd = data.GetBuffer().AsSpan(0, (int)data.Length).IndexOf("\r\n\r\n"u8);
-                if (headerEnd >= 0
-                    && ParseContentLength(Encoding.ASCII.GetString(data.GetBuffer(), 0, headerEnd)) is { } length)
+                if (headerEnd >= 0)
                 {
-                    if (length > MaxResponseBytes)
+                    var head = Encoding.ASCII.GetString(data.GetBuffer(), 0, headerEnd);
+                    if (HasChunkedEncoding(head))
                     {
-                        throw new FormatException("doh: response too large");
+                        throw new FormatException("doh: chunked transfer encoding is not supported");
                     }
 
-                    expectedTotal = headerEnd + 4 + length;
+                    if (ParseContentLength(head) is { } length)
+                    {
+                        if (length > MaxResponseBytes)
+                        {
+                            throw new FormatException("doh: response too large");
+                        }
+
+                        expectedTotal = headerEnd + 4 + length;
+                    }
                 }
             }
 
@@ -136,6 +144,17 @@ public static class DohClient
         return null;
     }
 
+    private static bool HasChunkedEncoding(string head) =>
+        head.Split("\r\n").Skip(1).Any(line =>
+        {
+            var colon = line.IndexOf(':');
+            return colon > 0
+                && line[..colon].Trim().Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase)
+                && line[(colon + 1)..]
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Any(value => value.Equals("chunked", StringComparison.OrdinalIgnoreCase));
+        });
+
     internal static DnsAnswer ParseHttpResponse(byte[] raw)
     {
         var separator = raw.AsSpan().IndexOf("\r\n\r\n"u8);
@@ -145,6 +164,11 @@ public static class DohClient
         }
 
         var head = Encoding.ASCII.GetString(raw, 0, separator);
+        if (HasChunkedEncoding(head))
+        {
+            throw new FormatException("doh: chunked transfer encoding is not supported");
+        }
+
         var statusLine = head.Split("\r\n")[0].Split(' ', 3);
         var statusCode = statusLine.Length >= 2 ? statusLine[1] : "?";
         if (!int.TryParse(statusCode, out var status) || status != 200)

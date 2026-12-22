@@ -16,7 +16,26 @@ public interface ITailscaleVersionProbe
 /// </summary>
 public sealed partial class TailscaleVersionProbe(string tailscaledPath) : ITailscaleVersionProbe
 {
+    private readonly object _gate = new();
+    private bool _probed;
+    private Version? _version;
+
     public Version? GetVersion()
+    {
+        lock (_gate)
+        {
+            if (_probed)
+            {
+                return _version;
+            }
+
+            _version = Probe();
+            _probed = true;
+            return _version;
+        }
+    }
+
+    private Version? Probe()
     {
         try
         {

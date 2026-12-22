@@ -51,6 +51,12 @@ public static class DnsWire
             throw new FormatException("dns: message shorter than the header");
         }
 
+        // TC=1: the answer was cut at 512 bytes — a retryable failure, not an empty (cacheable) answer
+        if ((data[2] & 0x02) != 0)
+        {
+            throw new FormatException("dns: truncated response (TC)");
+        }
+
         var rcode = data[3] & 0x0F;
         if (rcode == RcodeNameError)
         {
@@ -136,6 +142,11 @@ public static class DnsWire
                 }
 
                 return offset + 2;
+            }
+
+            if ((length & 0xC0) != 0)
+            {
+                throw new FormatException($"dns: invalid label length octet 0x{length:X2}");
             }
 
             offset += 1 + length;

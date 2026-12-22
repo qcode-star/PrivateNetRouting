@@ -116,4 +116,25 @@ public class ProxyHealthCheckTests
         Assert.False(result.Ok);
         Assert.Contains("closed without response", result.Detail);
     }
+
+    [Fact]
+    public async Task CallerCancellationPropagatesInsteadOfReportingAFailedProbe()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var cts = new CancellationTokenSource();
+        _ = Task.Run(async () =>
+        {
+            using var session = await listener.AcceptTcpClientAsync();
+            _ = await session.GetStream().ReadAsync(new byte[1024]);
+            await Task.Delay(TimeSpan.FromSeconds(10));
+        });
+
+        var probe = ProxyHealthCheck.ProbeAsync(
+            "127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port, "health.example", 443, TimeSpan.FromSeconds(30), cts.Token);
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => probe);
+        listener.Stop();
+    }
 }

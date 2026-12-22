@@ -32,8 +32,8 @@ public sealed class PowerShellRunner(string powerShellPath) : IPowerShellExecuto
         info.ArgumentList.Add(script);
         using var process = Process.Start(info)
             ?? throw new IOException($"failed to start {powerShellPath}");
-        var stdoutTask = process.StandardOutput.ReadToEndAsync(ct);
-        var stderrTask = process.StandardError.ReadToEndAsync(ct);
+        var stdoutTask = process.StandardOutput.ReadToEndAsync();
+        var stderrTask = process.StandardError.ReadToEndAsync();
         try
         {
             await process.WaitForExitAsync(ct).ConfigureAwait(false);
@@ -44,15 +44,28 @@ public sealed class PowerShellRunner(string powerShellPath) : IPowerShellExecuto
             {
                 process.Kill(entireProcessTree: true);
             }
-            catch (System.ComponentModel.Win32Exception)
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
             {
                 // the process has already exited on its own
             }
 
+            await ObserveQuietlyAsync(stdoutTask, stderrTask).ConfigureAwait(false);
             throw;
         }
 
         var output = (await stdoutTask.ConfigureAwait(false) + await stderrTask.ConfigureAwait(false)).Trim();
         return (process.ExitCode, output);
+    }
+
+    /// <summary>Drains the reader tasks for a short while after a kill so no fault is left unobserved.</summary>
+    private static async Task ObserveQuietlyAsync(params Task<string>[] reads)
+    {
+        var all = Task.WhenAll(reads);
+        _ = all.ContinueWith(
+            task => _ = task.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+        await Task.WhenAny(all, Task.Delay(TimeSpan.FromSeconds(1))).ConfigureAwait(false);
     }
 }

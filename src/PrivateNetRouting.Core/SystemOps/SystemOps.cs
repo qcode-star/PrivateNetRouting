@@ -65,9 +65,24 @@ public sealed class WmiProcessFinder : IProcessFinder
 
     public IReadOnlyList<FoundProcess> FindByNameContains(string namePart)
     {
+        // WQL LIKE treats %, _ and [ as pattern syntax: the query is only a coarse prefilter,
+        // the exact substring match is done on the client
         using var searcher = new ManagementObjectSearcher(
             new SelectQuery("Win32_Process", $"Name LIKE '%{namePart.Replace("'", "''")}%'"));
-        return Search(searcher, commandLineContains: string.Empty);
+        var found = new List<FoundProcess>();
+        foreach (var item in searcher.Get())
+        {
+            var name = item["Name"] as string ?? string.Empty;
+            if (!name.Contains(namePart, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var commandLine = item["CommandLine"] as string ?? string.Empty;
+            found.Add(new FoundProcess(Convert.ToInt32(item["ProcessId"]), commandLine));
+        }
+
+        return found;
     }
 
     public FoundProcess? FindById(int processId)
@@ -112,8 +127,18 @@ public static class ProcessOps
     /// trailing separator — a backslash right before the closing quote would escape it, and
     /// explorer would open the default folder instead.
     /// </summary>
-    public static string ExplorerFolderArgument(string directory) =>
-        $"\"{Path.TrimEndingDirectorySeparator(directory)}\"";
+    public static string ExplorerFolderArgument(string directory)
+    {
+        var trimmed = Path.TrimEndingDirectorySeparator(directory);
+        // a drive/UNC root keeps its trailing separator (TrimEndingDirectorySeparator never strips
+        // a root): escape it for the CRT command-line parser so it does not swallow the closing quote
+        if (trimmed.EndsWith('\\'))
+        {
+            trimmed += "\\";
+        }
+
+        return $"\"{trimmed}\"";
+    }
 
     /// <summary>
     /// Opens and keeps the OS handle of <paramref name="process"/>. Process.GetProcessById opens

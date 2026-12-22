@@ -654,6 +654,7 @@ public sealed class WslConfigGuard(
                     fi
                     rm -f "$NEW"
                     ls -1t "$CFG".pnr-bak-* 2>/dev/null | tail -n +4 | xargs -r -d '\n' rm -f
+                    find "$HOME/.codex" -maxdepth 1 -name 'config.toml.bak-2[0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]' -type f -delete
                     echo PNR=ok
                     """);
                 var configOutput = await wsl.RunAsync(["-d", distro.Name, "-u", distro.User, "--", "bash", "-s"], configScript, Encoding.UTF8, ct);

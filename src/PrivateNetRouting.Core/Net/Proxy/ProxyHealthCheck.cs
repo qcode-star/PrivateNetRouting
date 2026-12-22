@@ -71,8 +71,15 @@ public static class ProxyHealthCheck
                 ? HealthProbeResult.OkIn(stopwatch.ElapsedMilliseconds, statusLine)
                 : HealthProbeResult.FailIn(stopwatch.ElapsedMilliseconds, statusLine);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            stopwatch.Stop();
+            throw;
+        }
         catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException)
         {
+            // the probe's own timeout (linked cts.CancelAfter above) is a failed probe; only the
+            // caller's cancellation propagates
             stopwatch.Stop();
             return HealthProbeResult.FailIn(stopwatch.ElapsedMilliseconds, ex.Message);
         }

@@ -657,8 +657,8 @@ public class ElevatedHelperTests : IDisposable
         var code = await Task.Run(() => ElevatedChainCommands.Execute(
             ElevatedChainCommands.StopChain, resultFile, WriteTailscaleConfig($@"\\.\pipe\pnr-test-{Guid.NewGuid():N}")));
 
-        Assert.Equal(0, code);
-        Assert.StartsWith("ok cancelled before the stop", File.ReadAllText(resultFile));
+        Assert.Equal(1, code);
+        Assert.StartsWith("fail cancelled before the stop", File.ReadAllText(resultFile));
     }
 
     /// <summary>The helper checks the marker before doing anything else: a cancelled bring-up starts nothing.</summary>
@@ -673,8 +673,8 @@ public class ElevatedHelperTests : IDisposable
         var code = await Task.Run(() => ElevatedChainCommands.Execute(
             ElevatedChainCommands.StartDaemon, resultFile, WriteTailscaleConfig($@"\\.\pipe\pnr-test-{Guid.NewGuid():N}")));
 
-        Assert.Equal(0, code);
-        Assert.StartsWith("ok cancelled before the start", File.ReadAllText(resultFile));
+        Assert.Equal(1, code);
+        Assert.StartsWith("fail cancelled before the start", File.ReadAllText(resultFile));
     }
 
     private string WriteTailscaleConfig(string socket)

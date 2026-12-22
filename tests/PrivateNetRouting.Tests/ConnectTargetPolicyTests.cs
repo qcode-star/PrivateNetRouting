@@ -36,7 +36,10 @@ public class ConnectTargetPolicyTests : IDisposable
     [InlineData("fe80::1")]
     [InlineData("::ffff:127.0.0.1")]
     [InlineData("localhost")]
+    [InlineData("LOCALHOST")]
+    [InlineData("localhost.")]
     [InlineData("api.localhost")]
+    [InlineData("API.LOCALHOST.")]
     public void RefusesTargetsThatWouldReachTheUpstreamsOwnHost(string host)
     {
         Assert.True(ConnectTargetPolicy.IsForbidden(host));

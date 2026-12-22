@@ -532,22 +532,13 @@ public sealed class ChainSupervisor(
         // health: CONNECT-roundtrip through the whole path; every attempt is capped by the
         // remaining budget, so the phase ends at the deadline instead of a probe-timeout past it
         Report(progress, "Health", ChainStepStatus.Active, "CONNECT-roundtrip");
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(config.HealthWaitSeconds);
-        while (DateTime.UtcNow < deadline)
+        if (await PollUntilAsync(
+                healthCheck, ct, "chain: CONNECT-roundtrip not passing yet, retrying in 1 s"))
         {
-            using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var remaining = deadline - DateTime.UtcNow;
-            attemptCts.CancelAfter(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
-            if (await healthCheck(attemptCts.Token))
-            {
-                Report(progress, "Health", ChainStepStatus.Done, "chain is alive");
-                log.Info("chain: fully up");
-                chainRaised?.Invoke();
-                return;
-            }
-
-            log.Debug("chain: CONNECT-roundtrip not passing yet, retrying in 1 s");
-            await Task.Delay(1000, ct);
+            Report(progress, "Health", ChainStepStatus.Done, "chain is alive");
+            log.Info("chain: fully up");
+            chainRaised?.Invoke();
+            return;
         }
 
         Report(progress, "Health", ChainStepStatus.Failed, "CONNECT failed");
@@ -562,37 +553,67 @@ public sealed class ChainSupervisor(
     private async Task EnsureEgressAsync(IProgress<ChainStep>? progress, CancellationToken ct)
     {
         Report(progress, "Egress", ChainStepStatus.Active, "checking egress");
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(config.HealthWaitSeconds);
-        while (DateTime.UtcNow < deadline)
+        if (await PollUntilAsync(
+                _upstreamCheck, ct, "chain: egress check not passing yet, retrying in 1 s"))
         {
-            using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var remaining = deadline - DateTime.UtcNow;
-            attemptCts.CancelAfter(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
-            bool alive;
-            try
-            {
-                alive = await _upstreamCheck(attemptCts.Token);
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                // the attempt's own deadline (or the check's internal one) fired while the caller
-                // still waits: "not reachable yet", never the caller's cancellation
-                alive = false;
-            }
-
-            if (alive)
-            {
-                Report(progress, "Egress", ChainStepStatus.Done, "egress is alive");
-                return;
-            }
-
-            log.Debug("chain: egress check not passing yet, retrying in 1 s");
-            await Task.Delay(1000, ct);
+            Report(progress, "Egress", ChainStepStatus.Done, "egress is alive");
+            return;
         }
 
         Report(progress, "Egress", ChainStepStatus.Failed, "egress check failed");
         var kind = config.EffectiveMode == ChainMode.Http ? "HTTP" : "SOCKS5";
         throw new ChainException("egress", new IOException($"the provided {kind} upstream does not pass the CONNECT check"));
+    }
+
+    /// <summary>
+    /// Polls a probe until it succeeds or the health budget runs out. Each attempt is capped by the
+    /// remaining budget; the delay between attempts never runs past the deadline and the last
+    /// failed attempt returns at once instead of waiting an extra interval.
+    /// </summary>
+    private async Task<bool> PollUntilAsync(
+        Func<CancellationToken, Task<bool>> attempt,
+        CancellationToken ct,
+        string retryLogMessage)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(config.HealthWaitSeconds);
+        while (true)
+        {
+            var remaining = deadline - DateTime.UtcNow;
+            if (remaining <= TimeSpan.Zero)
+            {
+                return false;
+            }
+
+            bool alive;
+            using (var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                attemptCts.CancelAfter(remaining);
+                try
+                {
+                    alive = await attempt(attemptCts.Token);
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    // the attempt's own deadline (or the check's internal one) fired while the
+                    // caller still waits: "not reachable yet", never the caller's cancellation
+                    alive = false;
+                }
+            }
+
+            if (alive)
+            {
+                return true;
+            }
+
+            remaining = deadline - DateTime.UtcNow;
+            if (remaining <= TimeSpan.Zero)
+            {
+                return false;
+            }
+
+            log.Debug(retryLogMessage);
+            await Task.Delay(remaining < TimeSpan.FromSeconds(1) ? remaining : TimeSpan.FromSeconds(1), ct);
+        }
     }
 
     /// <summary>
@@ -806,7 +827,10 @@ public sealed class ChainSupervisor(
     /// <summary>A step into the UI/CLI progress; also a Debug line to the log (the full bring-up picture).</summary>
     private void Report(IProgress<ChainStep>? progress, string component, ChainStepStatus status, string detail, bool needsUac = false, string? authUrl = null)
     {
-        log.Debug($"chain: {component}: {status.ToString().ToLowerInvariant()}: {detail}");
+        // the one-time login URL carries a short-lived token: the progress keeps it for the UI/CLI,
+        // the log gets only the redacted line
+        var logged = authUrl is null ? detail : "open this address to authenticate: <redacted>";
+        log.Debug($"chain: {component}: {status.ToString().ToLowerInvariant()}: {logged}");
         progress?.Report(new ChainStep(component, status, detail, needsUac, authUrl));
     }
 }

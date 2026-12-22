@@ -117,7 +117,7 @@ public static class ElevatedChainCommands
         if (File.Exists(resultFile + ElevatedRunner.CancelSuffix))
         {
             log.Info("elevated: the bring-up was cancelled by the asking side — the daemon is not started");
-            return "cancelled before the start";
+            throw new IOException("cancelled before the start");
         }
 
         PinChainLocations(config, log);
@@ -170,7 +170,7 @@ public static class ElevatedChainCommands
         if (File.Exists(resultFile + ElevatedRunner.CancelSuffix))
         {
             log.Info("elevated: the stop was cancelled by the asking side — nothing is stopped");
-            return "cancelled before the stop";
+            throw new IOException("cancelled before the stop");
         }
 
         var chain = config.Chain;

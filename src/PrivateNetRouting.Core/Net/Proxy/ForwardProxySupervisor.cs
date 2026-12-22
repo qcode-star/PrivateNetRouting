@@ -43,10 +43,23 @@ public sealed class ForwardProxySupervisor(
     private readonly ProfileContext _profile = profile ?? ProfileContext.Default;
 
     private readonly Func<string, string?, string, int?> _spawnWorker =
-        spawnWorker ?? ((commandLine, stdoutPath, stderrPath) => ProcessOps.StartViaCmd(commandLine, stdoutPath, stderrPath)?.Id ?? 0);
+        spawnWorker ?? SpawnWorkerProcess;
 
     private readonly Action<int> _killProcess =
-        killProcess ?? (pid => Process.GetProcessById(pid).Kill(entireProcessTree: true));
+        killProcess ?? KillProcessTree;
+
+    /// <summary>The wrapper process is represented by its PID only: the handle is closed right away.</summary>
+    private static int? SpawnWorkerProcess(string commandLine, string? stdoutPath, string stderrPath)
+    {
+        using var started = ProcessOps.StartViaCmd(commandLine, stdoutPath, stderrPath);
+        return started?.Id ?? 0;
+    }
+
+    private static void KillProcessTree(int pid)
+    {
+        using var process = Process.GetProcessById(pid);
+        process.Kill(entireProcessTree: true);
+    }
 
     /// <summary>Whether the spawned process (the cmd wrapper, which lives as long as the worker does) still runs.</summary>
     private readonly Func<int, bool> _processAlive = processAlive ?? IsProcessAlive;
@@ -314,7 +327,28 @@ public sealed class ForwardProxySupervisor(
         log.Info("forward-proxy: handing the listener over to a detached worker");
         StopListeningForStopRequests();
         await inner.StopAsync().ConfigureAwait(false);
-        await StartWorkerAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await StartWorkerAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            // the handover failed (spawn error, timeout, cancellation): the process is still alive
+            // and must not be left without a proxy — bring the in-process listener back before rethrowing
+            log.Warn("forward-proxy: handover to a detached worker failed — restoring the in-process listener");
+            try
+            {
+                await inner.StartAsync(CancellationToken.None).ConfigureAwait(false);
+                StartListeningForStopRequests();
+                log.Info("forward-proxy: in-process listener restored");
+            }
+            catch (Exception restoreEx)
+            {
+                log.Error($"forward-proxy: cannot restore the in-process listener after the failed handover: {restoreEx.Message}");
+            }
+
+            throw;
+        }
     }
 
     public async Task StopAsync()

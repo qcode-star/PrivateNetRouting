@@ -105,6 +105,33 @@ public class DnsWireTests
         Assert.Throws<FormatException>(() => DnsWire.ParseResponse([0xAB, 0xCD, 0x81, 0x80]));
     }
 
+    [Fact]
+    public void TruncatedBitIsARetryableErrorNotANegativeAnswer()
+    {
+        var writer = new MemoryStream();
+        WriteHeader(writer, qd: 1, an: 0);
+        WriteQuestion(writer, "cut.example");
+        var bytes = writer.ToArray();
+        bytes[2] |= 0x02; // TC=1
+
+        Assert.Throws<FormatException>(() => DnsWire.ParseResponse(bytes));
+    }
+
+    [Theory]
+    [InlineData(0x40)]
+    [InlineData(0x80)]
+    [InlineData(0xBF)]
+    public void RejectsInvalidLabelLengthOctets(byte labelLength)
+    {
+        var writer = new MemoryStream();
+        WriteHeader(writer, qd: 1, an: 0);
+        writer.WriteByte(labelLength);
+        writer.Write("x"u8);
+        writer.WriteByte(0);
+
+        Assert.Throws<FormatException>(() => DnsWire.ParseResponse(writer.ToArray()));
+    }
+
     private static byte[] BuildResponse(string question, params (int Ttl, string Ip)[] answers)
     {
         var writer = new MemoryStream();

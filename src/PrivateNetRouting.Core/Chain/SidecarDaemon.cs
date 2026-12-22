@@ -139,7 +139,7 @@ public sealed class SidecarDaemon(
     {
         var commandLine = BuildStartCommandLine(config, devMode);
         Directory.CreateDirectory(config.StateDir);
-        var started = ProcessOps.StartViaCmd(
+        using var started = ProcessOps.StartViaCmd(
             commandLine,
             stdoutPath: Path.Combine(config.StateDir, "daemon.out.log"),
             stderrPath: Path.Combine(config.StateDir, "daemon.err.log"));
@@ -219,7 +219,7 @@ public sealed class SidecarDaemon(
 
     /// <summary>
     /// The start goes through the runas helper (a UAC prompt) — the same decision
-    /// EnsureStartedAsync makes; a second cheap version probe instead of shared state.
+    /// EnsureStartedAsync makes; the version probe caches its answer.
     /// </summary>
     public bool StartNeedsUac() => NeedsElevation();
 
