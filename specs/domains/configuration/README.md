@@ -82,7 +82,9 @@ external upstream itself in the skipped shapes (`chain.socks5.upstream` for sock
   overlong waits: the waits and intervals listed in the template's timing keys
   (`forwardProxy.dohTimeoutSeconds`, worker start/stop waits, `handoverLockWaitSeconds`,
   `activityTouchIntervalSeconds`, `retryDelaySeconds`, the tailscale waits in the tailscale mode
-  only) must be 1..86400 s, `journalMaxEvents` 1..100000; values the consumer clamps and zeros
+  only) must be 1..86400 s, the remaining timeouts and periods (`watchdog.checkSeconds`,
+  `healthWaitSeconds`, the DoH refresh/probe/cooldown, the proxy and download timeouts)
+  1..2073600 s, `journalMaxEvents` 1..100000; values the consumer clamps and zeros
   with meaning (close/settle waits, chunk retries) stay allowed. The tailscale path checks expand
   with the same environment map the loader uses (an unknown `%VAR%` is a validation error).
 - A named profile is a config file that must exist: only the default profile is created on

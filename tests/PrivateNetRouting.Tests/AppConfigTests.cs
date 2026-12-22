@@ -1328,4 +1328,18 @@ public class AppConfigTests : IDisposable
             File.Delete(_path);
         }
     }
+
+    /// <summary>A period past the timer range must be a config error, not an exception of a timer at run time.</summary>
+    [Theory]
+    [InlineData("""{ "watchdog": { "checkSeconds": 5000000 } }""", "watchdog.checkSeconds")]
+    [InlineData("""{ "chain": { "healthWaitSeconds": 5000000 } }""", "chain.healthWaitSeconds")]
+    [InlineData("""{ "forwardProxy": { "dohRefreshSeconds": 5000000 } }""", "forwardProxy.dohRefreshSeconds")]
+    public void ValidationRejectsPeriodsBeyondTheTimerRange(string json, string key)
+    {
+        File.WriteAllText(_path, json);
+
+        var error = Assert.ThrowsAny<Exception>(() => AppConfigStore.LoadOrCreate(_path));
+
+        Assert.Contains(key, error.Message);
+    }
 }

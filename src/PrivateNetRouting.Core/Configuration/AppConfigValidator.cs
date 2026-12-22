@@ -238,26 +238,32 @@ public static class AppConfigValidator
     /// <summary>Upper bound of the wait/interval timings (a day; larger values overflow timers).</summary>
     private const int MaxWaitSeconds = 86_400;
 
+    /// <summary>
+    /// Upper bound of the periods that may legitimately exceed a day (24 days): beyond roughly 49
+    /// days the timer APIs throw, and the failure would surface far from the config.
+    /// </summary>
+    private const int MaxTimerSeconds = 2_073_600;
+
     private const int MaxJournalEvents = 100_000;
 
     private static void CheckTimings(AppConfig config, List<string> errors)
     {
-        Positive("restartGraceSeconds", config.RestartGraceSeconds, errors);
+        BoundedPositive("restartGraceSeconds", config.RestartGraceSeconds, MaxTimerSeconds, errors);
         NotNegative("closeWaitSeconds", config.CloseWaitSeconds, errors);
         NotNegative("killSettleSeconds", config.KillSettleSeconds, errors);
-        Positive("watchdog.checkSeconds", config.Watchdog.CheckSeconds, errors);
+        BoundedPositive("watchdog.checkSeconds", config.Watchdog.CheckSeconds, MaxTimerSeconds, errors);
         Positive("claude.update.chunkBytes", config.Claude.Update.ChunkBytes, errors);
         Positive("claude.update.parallelChunks", config.Claude.Update.ParallelChunks, errors);
         NotNegative("claude.update.chunkRetries", config.Claude.Update.ChunkRetries, errors);
-        Positive("claude.update.chunkTimeoutSeconds", config.Claude.Update.ChunkTimeoutSeconds, errors);
-        Positive("claude.update.headTimeoutSeconds", config.Claude.Update.HeadTimeoutSeconds, errors);
-        Positive("chain.healthWaitSeconds", config.Chain.HealthWaitSeconds, errors);
-        Positive("forwardProxy.socksTimeoutSeconds", config.ForwardProxy.SocksTimeoutSeconds, errors);
-        Positive("forwardProxy.headerTimeoutSeconds", config.ForwardProxy.HeaderTimeoutSeconds, errors);
+        BoundedPositive("claude.update.chunkTimeoutSeconds", config.Claude.Update.ChunkTimeoutSeconds, MaxTimerSeconds, errors);
+        BoundedPositive("claude.update.headTimeoutSeconds", config.Claude.Update.HeadTimeoutSeconds, MaxTimerSeconds, errors);
+        BoundedPositive("chain.healthWaitSeconds", config.Chain.HealthWaitSeconds, MaxTimerSeconds, errors);
+        BoundedPositive("forwardProxy.socksTimeoutSeconds", config.ForwardProxy.SocksTimeoutSeconds, MaxTimerSeconds, errors);
+        BoundedPositive("forwardProxy.headerTimeoutSeconds", config.ForwardProxy.HeaderTimeoutSeconds, MaxTimerSeconds, errors);
         BoundedPositive("forwardProxy.dohTimeoutSeconds", config.ForwardProxy.DohTimeoutSeconds, MaxWaitSeconds, errors);
-        Positive("forwardProxy.dohRefreshSeconds", config.ForwardProxy.DohRefreshSeconds, errors);
-        Positive("forwardProxy.dohProbeTimeoutSeconds", config.ForwardProxy.DohProbeTimeoutSeconds, errors);
-        Positive("forwardProxy.dohDeadCooldownSeconds", config.ForwardProxy.DohDeadCooldownSeconds, errors);
+        BoundedPositive("forwardProxy.dohRefreshSeconds", config.ForwardProxy.DohRefreshSeconds, MaxTimerSeconds, errors);
+        BoundedPositive("forwardProxy.dohProbeTimeoutSeconds", config.ForwardProxy.DohProbeTimeoutSeconds, MaxTimerSeconds, errors);
+        BoundedPositive("forwardProxy.dohDeadCooldownSeconds", config.ForwardProxy.DohDeadCooldownSeconds, MaxTimerSeconds, errors);
         Positive("forwardProxy.cacheTtlMinSeconds", config.ForwardProxy.CacheTtlMinSeconds, errors);
         if (config.ForwardProxy.CacheTtlMaxSeconds < config.ForwardProxy.CacheTtlMinSeconds)
         {
