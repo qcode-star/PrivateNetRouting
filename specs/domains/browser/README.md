@@ -60,6 +60,8 @@ Egress modes (`browser.egress`):
 - An instance already running with our profile is not duplicated (command-line match on the
   profile dir as a whole argument).
 - `--private`/`--url` come only from CLI flags — the launch opens no URL of its own.
+- A named profile adds `-<name>` to the suggested browser profile folder and to the default
+  desktop shortcut name; the default profile keeps the un-suffixed names.
 - The first click without a profile offers to create one (warning, not a silent creation).
 
 ## Configuration

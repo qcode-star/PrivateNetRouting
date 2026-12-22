@@ -53,7 +53,10 @@ optional desktop shortcut (`IShortcutFactory`; default
 `Desktop\PrivateNetRouting <DisplayName>.lnk`, missing parent folders created), and persists
 `browser.type/executablePath/profileDir/shortcutPath` through `AppConfigStore.Update`.
 Idempotent; a profile elsewhere is never deleted. `SuggestProfileDir`:
-`%LOCALAPPDATA%\PrivateNetRouting\browser\{firefox-profile|chrome-profile}`.
+`%LOCALAPPDATA%\PrivateNetRouting\browser\{firefox-profile|chrome-profile}`; a named profile
+appends `-<name>` to the folder name and to the default shortcut name
+(`Desktop\PrivateNetRouting <DisplayName>-<name>.lnk`), the default profile keeps the plain
+names.
 
 **Executable lookup** (`BrowserExecutableLocator`): Firefox in `%ProgramFiles%` /
 `%ProgramFiles(x86)%`; Chromium family: Chrome (ProgramFiles(x86)/ProgramFiles/LOCALAPPDATA),

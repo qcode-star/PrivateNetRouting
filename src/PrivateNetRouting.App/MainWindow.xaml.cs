@@ -2032,7 +2032,7 @@ public partial class MainWindow : Window
     /// <summary>The creation dialog (modal, the same from the help menu and from the first click); true — the profile exists after it.</summary>
     private bool ShowBrowserProfileDialog()
     {
-        var dialog = new BrowserProfileWindow(_runtime.Config, _runtime.BrowserProfile, _runtime.Browser.Log)
+        var dialog = new BrowserProfileWindow(_runtime.Config, _runtime.BrowserProfile, _runtime.Browser.Log, _runtime.Profile)
         {
             Owner = this,
         };

@@ -40,7 +40,10 @@ public class BrowserProfileTests : IDisposable
         Browser = new BrowserConfig { Egress = "chain" },
     };
 
-    private BrowserProfileService CreateService(AppConfig config, Func<string, bool>? fileExists = null) =>
+    private BrowserProfileService CreateService(
+        AppConfig config,
+        Func<string, bool>? fileExists = null,
+        ProfileContext? profile = null) =>
         new(
             config,
             _shortcuts,
@@ -51,7 +54,8 @@ public class BrowserProfileTests : IDisposable
                 _persisted.Add(mutate);
                 mutate(config);
             },
-            () => _desktop);
+            () => _desktop,
+            profile);
 
     private string ProfileDir(string name = "profile") => Path.Combine(_root, name);
 
@@ -606,6 +610,27 @@ public class BrowserProfileTests : IDisposable
         Assert.NotEqual(firefox, chrome);
         Assert.Contains("firefox", firefox);
         Assert.Contains("chrome", chrome);
+    }
+
+    [Fact]
+    public void NamedProfileSuffixesTheSuggestedFolderAndTheDefaultShortcut()
+    {
+        var work = AppProfile.Resolve("work");
+        var firefoxDefault = BrowserProfileService.SuggestProfileDir(BrowserKind.Firefox);
+        var chromeDefault = BrowserProfileService.SuggestProfileDir(BrowserKind.Chrome);
+        var firefoxWork = BrowserProfileService.SuggestProfileDir(BrowserKind.Firefox, work);
+        var chromeWork = BrowserProfileService.SuggestProfileDir(BrowserKind.Chrome, work);
+
+        Assert.EndsWith("firefox-profile", firefoxDefault);
+        Assert.EndsWith("chrome-profile", chromeDefault);
+        Assert.EndsWith("firefox-profile-work", firefoxWork);
+        Assert.EndsWith("chrome-profile-work", chromeWork);
+
+        var workService = CreateService(NewConfig(), profile: work);
+        var defaultService = CreateService(NewConfig());
+        Assert.Equal("PrivateNetRouting Firefox-work.lnk", Path.GetFileName(workService.ShortcutPathFor(BrowserKind.Firefox)));
+        Assert.Equal("PrivateNetRouting Chrome-work.lnk", Path.GetFileName(workService.ShortcutPathFor(BrowserKind.Chrome)));
+        Assert.Equal("PrivateNetRouting Firefox.lnk", Path.GetFileName(defaultService.ShortcutPathFor(BrowserKind.Firefox)));
     }
 
     private sealed class FakeShortcuts : IShortcutFactory

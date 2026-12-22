@@ -445,7 +445,8 @@ public sealed class ProxyRuntime : IAsyncDisposable
                 config,
                 new WScriptShortcutFactory(),
                 browserLog,
-                persist: mutate => AppConfigStore.Update(mutate, _profile.ConfigPath));
+                persist: mutate => AppConfigStore.Update(mutate, _profile.ConfigPath),
+                profile: _profile);
             return (browser, browserProfile);
         }
 

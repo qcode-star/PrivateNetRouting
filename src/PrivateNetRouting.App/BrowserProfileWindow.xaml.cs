@@ -18,6 +18,7 @@ public partial class BrowserProfileWindow : Window
 {
     private readonly AppConfig _config;
     private readonly BrowserProfileService _profiles;
+    private readonly ProfileContext _profile;
     private readonly FileLog _log;
     private readonly Dictionary<BrowserKind, string> _manualExecutables = [];
     private readonly Dictionary<BrowserKind, string?> _detectedExecutables = [];
@@ -31,11 +32,12 @@ public partial class BrowserProfileWindow : Window
     /// <summary>What was created; null while the dialog was not finished with "Create".</summary>
     public BrowserProfileResult? Result { get; private set; }
 
-    public BrowserProfileWindow(AppConfig config, BrowserProfileService profiles, FileLog log)
+    public BrowserProfileWindow(AppConfig config, BrowserProfileService profiles, FileLog log, ProfileContext profile)
     {
         _config = config;
         _profiles = profiles;
         _log = log;
+        _profile = profile;
         InitializeComponent();
         Icon = AppIcons.WindowIcon;
         WindowTheme.UseDarkTitleBar(this);
@@ -135,7 +137,7 @@ public partial class BrowserProfileWindow : Window
                 KindChrome.IsChecked = true;
             }
 
-            FolderBox.Text = BrowserProfileService.SuggestProfileDir(kind);
+            FolderBox.Text = BrowserProfileService.SuggestProfileDir(kind, _profile);
             ShortcutBox.Text = _profiles.ShortcutPathFor(kind);
             ShortcutCheck.IsChecked = true;
         }
@@ -175,7 +177,7 @@ public partial class BrowserProfileWindow : Window
             var kind = SelectedKind;
             if (kindChanged && !_folderTouched)
             {
-                FolderBox.Text = BrowserProfileService.SuggestProfileDir(kind);
+                FolderBox.Text = BrowserProfileService.SuggestProfileDir(kind, _profile);
             }
 
             if (kindChanged && !_shortcutTouched)

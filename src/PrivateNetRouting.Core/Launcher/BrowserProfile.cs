@@ -581,6 +581,7 @@ public sealed class BrowserProfileService
     private readonly Func<string, bool> _fileExists;
     private readonly Action<Action<AppConfig>> _persist;
     private readonly Func<string> _desktopDirectory;
+    private readonly ProfileContext _profile;
 
     public BrowserProfileService(
         AppConfig config,
@@ -588,7 +589,8 @@ public sealed class BrowserProfileService
         FileLog log,
         Func<string, bool>? fileExists = null,
         Action<Action<AppConfig>>? persist = null,
-        Func<string>? desktopDirectory = null)
+        Func<string>? desktopDirectory = null,
+        ProfileContext? profile = null)
     {
         _config = config;
         _shortcuts = shortcuts;
@@ -596,19 +598,43 @@ public sealed class BrowserProfileService
         _fileExists = fileExists ?? File.Exists;
         _persist = persist ?? (mutate => AppConfigStore.Update(mutate));
         _desktopDirectory = desktopDirectory ?? (() => Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+        _profile = profile ?? ProfileContext.Default;
     }
 
-    /// <summary>Suggested profile directory for the dialog: under the application's own local data, one folder per family.</summary>
-    public static string SuggestProfileDir(BrowserKind kind) => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "PrivateNetRouting",
-        "browser",
-        kind == BrowserKind.Firefox ? "firefox-profile" : "chrome-profile");
+    /// <summary>
+    /// Suggested profile directory for the dialog: under the application's own local data, one folder
+    /// per family; a named profile appends -&lt;name&gt;, the default profile keeps the plain name.
+    /// </summary>
+    public static string SuggestProfileDir(BrowserKind kind, ProfileContext? profile = null)
+    {
+        var effective = profile ?? ProfileContext.Default;
+        var name = kind == BrowserKind.Firefox ? "firefox-profile" : "chrome-profile";
+        if (!effective.IsDefault)
+        {
+            name += "-" + effective.Name;
+        }
 
-    /// <summary>The default shortcut path of the profile inside the desktop directory; the request may name another one.</summary>
-    public string ShortcutPathFor(BrowserKind kind) => Path.Combine(
-        _desktopDirectory(),
-        $"PrivateNetRouting {BrowserKindParser.DisplayName(kind)}.lnk");
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "PrivateNetRouting",
+            "browser",
+            name);
+    }
+
+    /// <summary>
+    /// The default shortcut path of the profile inside the desktop directory; a named profile appends
+    /// -&lt;name&gt; to the shortcut name, the default profile keeps the plain name.
+    /// </summary>
+    public string ShortcutPathFor(BrowserKind kind)
+    {
+        var name = $"PrivateNetRouting {BrowserKindParser.DisplayName(kind)}";
+        if (!_profile.IsDefault)
+        {
+            name += "-" + _profile.Name;
+        }
+
+        return Path.Combine(_desktopDirectory(), name + ".lnk");
+    }
 
     /// <summary>The first existing standard-place candidate of the family; null — the owner has to point at the file.</summary>
     public string? FindExecutable(BrowserKind kind) => BrowserExecutableLocator.Find(kind, _fileExists);
