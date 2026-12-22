@@ -113,11 +113,17 @@ public static class CodexEnvFile
             && (value == pair.Value || IsWslGatewayForm(value, pair.Value)));
     }
 
+    private static bool IsThisMachine(Uri expected) =>
+        expected.IsLoopback
+        || (System.Net.IPAddress.TryParse(expected.Host.Trim('[', ']'), out var ip)
+            && (ip.Equals(System.Net.IPAddress.Any) || ip.Equals(System.Net.IPAddress.IPv6Any)));
+
     /// <summary>
     /// The WSL form of a maintained value: the same scheme and port as the expected Windows value,
     /// but the host is a private IPv4 — the NAT gateway address the profile snippet computes
     /// inside the distro. It rotates between WSL restarts, so "the current gateway" cannot be
-    /// demanded; a foreign port, a hostname or a public host is still a mismatch. A non-URL value
+    /// demanded; a foreign port, a hostname or a public host is still a mismatch, and so is the form
+    /// itself when the expected host is neither loopback nor "any address". A non-URL value
     /// (NO_PROXY) never matches this form.
     /// </summary>
     private static bool IsWslGatewayForm(string value, string expected)
@@ -126,6 +132,7 @@ public static class CodexEnvFile
             || uri.Scheme != "http"
             || !Uri.TryCreate(expected, UriKind.Absolute, out var expectedUri)
             || uri.Port != expectedUri.Port
+            || !IsThisMachine(expectedUri)
             || !System.Net.IPAddress.TryParse(uri.Host, out var ip)
             || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
         {

@@ -677,6 +677,12 @@ public partial class GuardTests
         Assert.False(CodexEnvFile.UpToDate(GatewayEnv("172.20.0.1", port: 2081), values));
         Assert.False(CodexEnvFile.UpToDate(GatewayEnv("192.0.2.1"), values));
         Assert.False(CodexEnvFile.UpToDate(GatewayEnv("172.20.0.1", noProxy: "localhost"), values));
+
+        // the form stands in only for "this machine": with another expected host it is a stale address
+        Dictionary<string, string> Expecting(string host) => values.ToDictionary(
+            pair => pair.Key, pair => pair.Value.Replace("http://127.0.0.1", $"http://{host}", StringComparison.Ordinal));
+        Assert.True(CodexEnvFile.UpToDate(GatewayEnv("172.20.0.1"), Expecting("0.0.0.0")));
+        Assert.False(CodexEnvFile.UpToDate(GatewayEnv("172.20.0.1"), Expecting("192.0.2.10")));
     }
 
     [Fact]
