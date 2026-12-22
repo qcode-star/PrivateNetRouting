@@ -1858,7 +1858,9 @@ public partial class MainWindow : Window
         catch (OperationCanceledException)
         {
             // Stop during the launch: the launch aborts; a chain the launch raised itself is
-            // brought down, one that was already up keeps working.
+            // brought down, one that was already up keeps working. The word is set first, so that a
+            // failed rollback's error is what stays on screen.
+            _viewModel.SetCheckResult(cancelledKey);
             try
             {
                 await RollBackRaisedChainAsync(raised);
@@ -1867,8 +1869,6 @@ public partial class MainWindow : Window
             {
                 _viewModel.SetCheckResult("Main.ErrorFmt", stopEx.Message);
             }
-
-            _viewModel.SetCheckResult(cancelledKey);
         }
         catch (Exception ex)
         {
@@ -2067,6 +2067,7 @@ public partial class MainWindow : Window
         {
             // Same contract as the Claude launch: abort, extinguish only a chain the launch
             // raised itself.
+            _viewModel.SetCheckResult("Main.Browser.Cancelled");
             try
             {
                 await RollBackRaisedChainAsync(raised);
@@ -2075,8 +2076,6 @@ public partial class MainWindow : Window
             {
                 _viewModel.SetCheckResult("Main.ErrorFmt", stopEx.Message);
             }
-
-            _viewModel.SetCheckResult("Main.Browser.Cancelled");
         }
         catch (Exception ex)
         {
