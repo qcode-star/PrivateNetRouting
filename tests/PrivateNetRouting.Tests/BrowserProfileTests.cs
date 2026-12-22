@@ -178,6 +178,21 @@ public class BrowserProfileTests : IDisposable
     }
 
     [Fact]
+    public void FirefoxCreateDoesNotRewriteAnUnchangedUserJs()
+    {
+        var dir = ProfileDir("firefox-unchanged");
+        BrowserProfileFiles.Create(BrowserKind.Firefox, dir, BrowserEgress.Socks5Scheme, "127.0.0.1", 18083, "localhost");
+        var userJs = Path.Combine(dir, BrowserProfileFiles.FirefoxUserJsName);
+        var stamp = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(userJs, stamp);
+
+        BrowserProfileFiles.Create(BrowserKind.Firefox, dir, BrowserEgress.Socks5Scheme, "127.0.0.1", 18083, "localhost");
+
+        Assert.Equal(stamp, File.GetLastWriteTimeUtc(userJs));
+        Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
+    }
+
+    [Fact]
     public void FirefoxSeedAcceptsTheTermsOfUseForAFreshProfile()
     {
         var dir = ProfileDir("firefox-tou");

@@ -69,8 +69,9 @@ then Edge as last resort. Any file can be pointed at by hand.
 ## Invariants
 
 - The profile folder holds no browser data outside the files named here plus the marker.
-- Firefox's `user.js` is the single source of its proxy truth and is rewritten on every
-  application launch (only in a folder the classification accepts).
+- Firefox's `user.js` is the single source of its proxy truth and is refreshed on every
+  application launch (only in a folder the classification accepts): written atomically and
+  only when its content actually changed.
 - The Chromium policy merge preserves every existing key of `Default/Preferences`.
 - A shortcut path is exactly where the user pointed it — the desktop default is only a
   suggestion.

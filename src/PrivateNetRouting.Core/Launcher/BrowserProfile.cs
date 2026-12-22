@@ -106,9 +106,13 @@ public static partial class BrowserProfileFiles
         File.WriteAllText(Path.Combine(profileDir, MarkerFileName), "PrivateNetRouting browser profile\n");
         if (kind == BrowserKind.Firefox)
         {
-            File.WriteAllText(
-                Path.Combine(profileDir, FirefoxUserJsName),
-                RenderFirefoxUserJs(scheme, proxyHost, proxyPort, noProxies));
+            var userJsPath = Path.Combine(profileDir, FirefoxUserJsName);
+            var userJs = RenderFirefoxUserJs(scheme, proxyHost, proxyPort, noProxies);
+            if (!File.Exists(userJsPath) || File.ReadAllText(userJsPath) != userJs)
+            {
+                AtomicFile.Write(userJsPath, userJs);
+            }
+
             EnsureFirefoxTermsOfUseAccepted(profileDir);
             return;
         }
