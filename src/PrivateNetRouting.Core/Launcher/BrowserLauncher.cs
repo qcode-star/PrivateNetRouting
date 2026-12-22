@@ -119,7 +119,7 @@ public sealed class BrowserLauncher(
     /// <summary>Browser launcher log.</summary>
     public FileLog Log => log;
 
-    /// <summary>The profile is created: the family is known, the executable and the profile directory are set.</summary>
+    /// <summary>The profile is created: the family and the profile directory are set.</summary>
     public bool IsConfigured => config.Browser.IsConfigured;
 
     /// <summary>The egress the profile goes through (host:port).</summary>
@@ -273,12 +273,18 @@ public sealed class BrowserLauncher(
     /// </summary>
     public bool IsOurBrowserRunning()
     {
-        if (!IsConfigured)
+        if (config.Browser.Kind is not { } kind || !IsConfigured)
         {
             return false;
         }
 
-        var exeName = Path.GetFileNameWithoutExtension(config.Browser.ExecutablePath);
+        // the executable the launch would start; a configured one that is gone and has no
+        // substitute still names the process
+        var exeName = Path.GetFileNameWithoutExtension(FindExecutable(kind) ?? config.Browser.ExecutablePath);
+        if (string.IsNullOrEmpty(exeName))
+        {
+            return false;
+        }
         // the profile has to stand alone as an argument value — `…\profile` is not `…\profile2` —
         // and without a trailing separator: the command line builder trims it from the launch
         var profileDir = Path.TrimEndingDirectorySeparator(config.Browser.ProfileDir);
@@ -394,23 +400,28 @@ public sealed class BrowserLauncher(
             : $"browser: chrome started (--proxy-server={EgressUrl})");
     }
 
+    /// <summary>The configured executable when it exists, otherwise the first standard place; null — neither.</summary>
+    private string? FindExecutable(BrowserKind kind) =>
+        _fileExists(config.Browser.ExecutablePath)
+            ? config.Browser.ExecutablePath
+            : BrowserExecutableLocator.Find(kind, _fileExists);
+
     private string ResolveExecutable(BrowserKind kind)
     {
         var configured = config.Browser.ExecutablePath;
-        if (_fileExists(configured))
+        if (FindExecutable(kind) is { } found)
         {
-            return configured;
-        }
+            if (configured.Length > 0 && found != configured)
+            {
+                log.Info($"browser: the configured executable is not available, using {found}");
+            }
 
-        var found = BrowserExecutableLocator.Find(kind, _fileExists);
-        if (found is not null)
-        {
-            log.Info($"browser: the configured executable is not available, using {found}");
             return found;
         }
 
+        var tried = configured.Length > 0 ? configured + "; " : "";
         throw new IOException(
-            $"browser executable not found ({configured}; looked in: {string.Join(", ", BrowserExecutableLocator.Candidates(kind))})");
+            $"browser executable not found ({tried}looked in: {string.Join(", ", BrowserExecutableLocator.Candidates(kind))})");
     }
 
     private void Start(ProcessStartInfo info, string exe)

@@ -672,11 +672,9 @@ public sealed class BrowserConfig
     [JsonIgnore]
     public BrowserKind? Kind => BrowserKindParser.ParseOrNull(Type);
 
-    /// <summary>The profile is ready to launch: the family is known, the executable and the profile directory are set.</summary>
+    /// <summary>The profile is created: the family is known and the profile directory is set. The executable may be left to the lookup.</summary>
     [JsonIgnore]
-    public bool IsConfigured => Kind is not null
-        && !string.IsNullOrWhiteSpace(ExecutablePath)
-        && !string.IsNullOrWhiteSpace(ProfileDir);
+    public bool IsConfigured => Kind is not null && !string.IsNullOrWhiteSpace(ProfileDir);
 }
 
 /// <summary>Family of the profile; an unknown or empty config value — not configured (null), not a silent default.</summary>

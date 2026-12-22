@@ -668,6 +668,64 @@ public class BrowserLauncherTests : IDisposable
     }
 
     [Fact]
+    public async Task AnEmptyExecutablePathIsLookedUpInTheStandardPlaces()
+    {
+        using var listener = StartListener(out var port);
+        var config = ConfiguredConfig(egressPort: port);
+        config.Browser.ExecutablePath = "";
+        var installed = BrowserExecutableLocator.Candidates(BrowserKind.Firefox)[0];
+        var finder = new NameRecordingFinder();
+        var launcher = new BrowserLauncher(
+            config,
+            _chain,
+            _log,
+            finder,
+            psi =>
+            {
+                _started.Add(psi);
+                return null;
+            },
+            path => path == installed);
+
+        Assert.True(launcher.IsConfigured);
+        await launcher.LaunchAsync(BrowserLauncherOptions.Default, null, CancellationToken.None);
+
+        Assert.Equal(installed, Assert.Single(_started).FileName);
+        Assert.Equal("firefox", finder.NamePart); // the running copy is looked for by the found executable
+    }
+
+    [Fact]
+    public async Task AnEmptyExecutablePathWithNoBrowserInstalledFailsWithAClearError()
+    {
+        using var listener = StartListener(out var port);
+        var config = ConfiguredConfig(egressPort: port);
+        config.Browser.ExecutablePath = "";
+        var finder = new NameRecordingFinder();
+        var launcher = new BrowserLauncher(config, _chain, _log, finder, _ => null, _ => false);
+
+        var error = await Assert.ThrowsAsync<IOException>(() =>
+            launcher.LaunchAsync(BrowserLauncherOptions.Default, null, CancellationToken.None));
+
+        Assert.Contains("browser executable not found", error.Message);
+        Assert.Null(finder.NamePart); // nothing to search for
+    }
+
+    private sealed class NameRecordingFinder : IProcessFinder
+    {
+        public string? NamePart { get; private set; }
+
+        public IReadOnlyList<FoundProcess> Find(string processName, string commandLineContains) => [];
+
+        public IReadOnlyList<FoundProcess> FindByNameContains(string namePart)
+        {
+            NamePart = namePart;
+            return [];
+        }
+
+        public FoundProcess? FindById(int processId) => null;
+    }
+
+    [Fact]
     public async Task ASecondLaunchOnTheSameLauncherDoesNotStartTheBrowserTwice()
     {
         using var listener = StartListener(out var port);
