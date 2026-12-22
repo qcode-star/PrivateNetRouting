@@ -122,6 +122,9 @@ public sealed record EgressPolicyStatus(
     /// </summary>
     public bool Managed { get; init; } = true;
 
+    /// <summary>Partial although the policy URL is the expected one: the Codex requirements file is behind.</summary>
+    public bool RequirementsStale => State != GuardState.On && !CodexRequirementsOn && CurrentUrl == ExpectedUrl;
+
     /// <summary>The machine-wide Codex requirements file (codex.requirementsPath); null — Codex is off in the config.</summary>
     public CodexRequirementsValues? CodexRequirements { get; init; }
 

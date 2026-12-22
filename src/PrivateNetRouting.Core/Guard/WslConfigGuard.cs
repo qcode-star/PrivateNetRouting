@@ -37,6 +37,22 @@ internal enum WslBootPlan
     AdoptForeignCommand,
 }
 
+/// <summary>
+/// Which of the fixed reasons a WSL status or sync result carries. The window picks its wording
+/// by this, never by the English text; Other — the text is shown as it is.
+/// </summary>
+public enum WslReason
+{
+    Other,
+    LayerModeOff,
+    NothingToSync,
+    NoDistrosConfigured,
+    AutoNoneInstalled,
+    DistroNotInstalled,
+    DistroNotRunning,
+    ScriptNotFound,
+}
+
 /// <summary>Status of one distro from wsl.distros. Sync — at least one half of the layer is enabled for this profile (a profile may own only its app's half).</summary>
 public sealed record WslDistroStatus(
     string Distro,
@@ -47,7 +63,10 @@ public sealed record WslDistroStatus(
     string Reason,
     bool ProxyEnvPresent = false,
     int? ProxyEnvPort = null,
-    bool Inactive = false);
+    bool Inactive = false)
+{
+    public WslReason Code { get; init; }
+}
 
 /// <summary>Status of the WSL layer: off (Reason explains) or an aggregate over distros. Warning — a read-only note about the environment (e.g. a loopback-only applications proxy endpoint the distros cannot reach).</summary>
 public sealed record WslConfigStatus(
@@ -58,7 +77,10 @@ public sealed record WslConfigStatus(
     string Reason,
     string? Warning = null)
 {
-    public static WslConfigStatus LayerOff(string reason) => new(GuardState.Off, [], 0, null, reason);
+    public WslReason Code { get; init; }
+
+    public static WslConfigStatus LayerOff(string reason, WslReason code = WslReason.Other) =>
+        new(GuardState.Off, [], 0, null, reason) { Code = code };
 
     /// <summary>The CLI-friendly status line of the WSL layer.</summary>
     public string Describe()
@@ -94,9 +116,18 @@ public sealed record WslDistroSyncResult(
     bool Failed = false,
     bool ClaudeDirChowned = false,
     bool CodexConfigWritten = false,
-    string? CodexConfigBackup = null);
+    string? CodexConfigBackup = null)
+{
+    public WslReason Code { get; init; }
 
-public sealed record WslSyncResult(bool LayerDisabled, string? Reason, IReadOnlyList<WslDistroSyncResult> Distros);
+    /// <summary>The error of a failed sync, without the words Reason puts around it.</summary>
+    public string? Error { get; init; }
+}
+
+public sealed record WslSyncResult(bool LayerDisabled, string? Reason, IReadOnlyList<WslDistroSyncResult> Distros)
+{
+    public WslReason Code { get; init; }
+}
 
 /// <summary>
 /// WSL layer of the guard. The layer is entirely optional: wsl.mode = on | off | auto
@@ -145,10 +176,10 @@ public sealed class WslConfigGuard(
 
     public async Task<WslConfigStatus> ReadAsync(CancellationToken ct)
     {
-        var (enabled, reason) = await EvaluateLayerAsync(ct);
+        var (enabled, reason, code) = await EvaluateLayerWithCodeAsync(ct);
         if (!enabled)
         {
-            return WslConfigStatus.LayerOff(reason);
+            return WslConfigStatus.LayerOff(reason, code);
         }
 
         var expectedPort = ClaudeEnvValues.Port(config);
@@ -199,10 +230,10 @@ public sealed class WslConfigGuard(
 
     public async Task<WslSyncResult> SyncAsync(CancellationToken ct)
     {
-        var (enabled, reason) = await EvaluateLayerAsync(ct);
+        var (enabled, reason, code) = await EvaluateLayerWithCodeAsync(ct);
         if (!enabled)
         {
-            return new WslSyncResult(true, reason, []);
+            return new WslSyncResult(true, reason, []) { Code = code };
         }
 
         IReadOnlyList<string> running;
@@ -224,13 +255,13 @@ public sealed class WslConfigGuard(
         {
             if (!installed.Contains(distro.Name, StringComparer.OrdinalIgnoreCase))
             {
-                results.Add(new WslDistroSyncResult(distro.Name, true, "distro is not installed", null, false, null, false, null));
+                results.Add(new WslDistroSyncResult(distro.Name, true, "distro is not installed", null, false, null, false, null) { Code = WslReason.DistroNotInstalled });
                 continue;
             }
 
             if (!running.Contains(distro.Name, StringComparer.OrdinalIgnoreCase))
             {
-                results.Add(new WslDistroSyncResult(distro.Name, true, "distro is not running", null, false, null, false, null));
+                results.Add(new WslDistroSyncResult(distro.Name, true, "distro is not running", null, false, null, false, null) { Code = WslReason.DistroNotRunning });
                 continue;
             }
 
@@ -242,7 +273,7 @@ public sealed class WslConfigGuard(
             }
             catch (Exception ex) when (!IsCallerCancellation(ex, ct))
             {
-                results.Add(new WslDistroSyncResult(distro.Name, true, $"sync failed: {ex.Message}", null, false, null, false, null, Failed: true));
+                results.Add(new WslDistroSyncResult(distro.Name, true, $"sync failed: {ex.Message}", null, false, null, false, null, Failed: true) { Error = ex.Message });
             }
         }
 
@@ -267,38 +298,44 @@ public sealed class WslConfigGuard(
     /// </summary>
     internal async Task<(bool Enabled, string Reason)> EvaluateLayerAsync(CancellationToken ct)
     {
+        var (enabled, reason, _) = await EvaluateLayerWithCodeAsync(ct);
+        return (enabled, reason);
+    }
+
+    private async Task<(bool Enabled, string Reason, WslReason Code)> EvaluateLayerWithCodeAsync(CancellationToken ct)
+    {
         var mode = config.Wsl.Mode.Trim().ToLowerInvariant();
         var configured = ConfiguredDistros();
         if (mode == "off")
         {
-            return (false, "wsl layer is disabled (wsl.mode=off)");
+            return (false, "wsl layer is disabled (wsl.mode=off)", WslReason.LayerModeOff);
         }
 
         if (!config.Wsl.SyncClaude && !config.Wsl.SyncCodex)
         {
-            return (false, "nothing to sync (wsl.syncClaude and wsl.syncCodex are off)");
+            return (false, "nothing to sync (wsl.syncClaude and wsl.syncCodex are off)", WslReason.NothingToSync);
         }
 
         if (configured.Count == 0)
         {
-            return (false, "no distros configured (wsl.distros)");
+            return (false, "no distros configured (wsl.distros)", WslReason.NoDistrosConfigured);
         }
 
         if (mode == "on")
         {
-            return (true, "");
+            return (true, "", WslReason.Other);
         }
 
         try
         {
             var installed = await ListDistrosAsync("--quiet", ct);
             return configured.Any(d => installed.Contains(d.Name, StringComparer.OrdinalIgnoreCase))
-                ? (true, "")
-                : (false, "auto: none of the configured distros is installed");
+                ? (true, "", WslReason.Other)
+                : (false, "auto: none of the configured distros is installed", WslReason.AutoNoneInstalled);
         }
         catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception)
         {
-            return (false, $"auto: WSL is not available ({ex.Message})");
+            return (false, $"auto: WSL is not available ({ex.Message})", WslReason.Other);
         }
     }
 
@@ -314,12 +351,12 @@ public sealed class WslConfigGuard(
         var anySync = config.Wsl.SyncClaude || config.Wsl.SyncCodex;
         if (!installed.Contains(distro.Name, StringComparer.OrdinalIgnoreCase))
         {
-            return new WslDistroStatus(distro.Name, anySync, GuardState.Unknown, null, null, "distro is not installed", Inactive: true);
+            return new WslDistroStatus(distro.Name, anySync, GuardState.Unknown, null, null, "distro is not installed", Inactive: true) { Code = WslReason.DistroNotInstalled };
         }
 
         if (!running.Contains(distro.Name, StringComparer.OrdinalIgnoreCase))
         {
-            return new WslDistroStatus(distro.Name, anySync, GuardState.Unknown, null, null, "distro is not running", Inactive: true);
+            return new WslDistroStatus(distro.Name, anySync, GuardState.Unknown, null, null, "distro is not running", Inactive: true) { Code = WslReason.DistroNotRunning };
         }
 
         try
@@ -327,7 +364,7 @@ public sealed class WslConfigGuard(
             var read = await ReadInsideAsync(distro, ct);
             if (config.Wsl.SyncClaude && !read.ScriptPresent)
             {
-                return new WslDistroStatus(distro.Name, anySync, GuardState.Off, null, read.SettingsProxy, "startup script not found");
+                return new WslDistroStatus(distro.Name, anySync, GuardState.Off, null, read.SettingsProxy, "startup script not found") { Code = WslReason.ScriptNotFound };
             }
 
             // a layer that is not synced cannot be stale: its signals are ignored

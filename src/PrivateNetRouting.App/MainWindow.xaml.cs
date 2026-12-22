@@ -816,16 +816,13 @@ public partial class MainWindow : Window
 
         BanDetail.ToolTip = banHints.Count > 0 ? string.Join("\n", banHints) : null;
 
-        var policyStale = snapshot.Policy.State != GuardState.On
-            && !snapshot.Policy.CodexRequirementsOn
-            && snapshot.Policy.CurrentUrl == snapshot.Policy.ExpectedUrl;
         PolicyDetail.Text = !snapshot.Policy.Managed
             ? Loc.S("Main.Guard.Policy.NotManaged")
             : snapshot.Policy.State switch
             {
                 GuardState.On => Loc.F("Main.Guard.Policy.DetailFmt", snapshot.Policy.CurrentUrl),
                 GuardState.Off => Loc.S("Main.Guard.Policy.Off"),
-                GuardState.Partial => policyStale
+                GuardState.Partial => snapshot.Policy.RequirementsStale
                     ? Loc.S("Main.Guard.Policy.CodexRequirementsStale")
                     : Loc.F("Main.Guard.Policy.OtherFmt", snapshot.Policy.CurrentUrl, snapshot.Policy.ExpectedUrl),
                 _ => snapshot.Policy.Detail ?? Loc.S("Main.Guard.Unknown"),
@@ -877,7 +874,7 @@ public partial class MainWindow : Window
         SettingsDetail.Text = $"{claude}; {codex}";
 
         var wslText = snapshot.Wsl.Distros.Count == 0
-            ? LocalizeWslReason(snapshot.Wsl.Reason)
+            ? LocalizeWslReason(snapshot.Wsl.Code, snapshot.Wsl.Reason)
             : string.Join("; ", snapshot.Wsl.Distros.Select(LocalizeDistroStatus));
         if (snapshot.Wsl.Warning is not null)
         {
@@ -986,7 +983,7 @@ public partial class MainWindow : Window
             }
             else if (all.Wsl is { LayerDisabled: true } wsl)
             {
-                Func<string> reason = () => LocalizeWslReason(wsl.Reason ?? "");
+                Func<string> reason = () => LocalizeWslReason(wsl.Code, wsl.Reason);
                 _viewModel.SetCheckResult("Main.Guard.All.EnabledNoWslFmt", dns, direct, reason);
             }
             else
@@ -1002,7 +999,7 @@ public partial class MainWindow : Window
         GuardState.On => Loc.F("Main.Guard.Wsl.DistroOnFmt", distro.Distro, distro.ScriptPort, LocalizeCodexEnv(distro)),
         GuardState.Off => $"{distro.Distro}: {Loc.S("Main.Guard.State.Off")}",
         GuardState.Partial => Loc.F("Main.Guard.Wsl.DistroPartialFmt", distro.Distro, LocalizeCodexEnv(distro)),
-        _ => $"{distro.Distro}: {LocalizeWslReason(distro.Reason)}",
+        _ => $"{distro.Distro}: {LocalizeWslReason(distro.Code, distro.Reason)}",
     };
 
     /// <summary>The Codex proxy env layer of a distro in one word (the file carries the proxy port).</summary>
@@ -1018,46 +1015,18 @@ public partial class MainWindow : Window
         _ => null,
     };
 
-    private static string LocalizeWslReason(string reason)
+    /// <summary>A fixed reason in the words of the UI language; any other text stays verbatim.</summary>
+    private static string LocalizeWslReason(WslReason code, string? reason) => code switch
     {
-        if (reason.Contains("mode=off", StringComparison.Ordinal))
-        {
-            return Loc.S("Main.Guard.Wsl.Off.Mode");
-        }
-
-        if (reason.Contains("no distros configured", StringComparison.Ordinal))
-        {
-            return Loc.S("Main.Guard.Wsl.NotConfigured");
-        }
-
-        if (reason.Contains("nothing to sync", StringComparison.Ordinal))
-        {
-            return Loc.S("Main.Guard.Wsl.NoSync");
-        }
-
-        // the auto mode's "WSL is not available (<error>)" reason carries the error and stays verbatim
-        if (reason.Contains("none of the configured distros", StringComparison.Ordinal))
-        {
-            return Loc.S("Main.Guard.Wsl.AutoNone");
-        }
-
-        if (reason.Contains("not running", StringComparison.Ordinal))
-        {
-            return Loc.S("Main.Guard.Wsl.NotRunning");
-        }
-
-        if (reason.Contains("not installed", StringComparison.Ordinal))
-        {
-            return Loc.S("Main.Guard.Wsl.NotInstalled");
-        }
-
-        if (reason.Contains("startup script not found", StringComparison.Ordinal))
-        {
-            return Loc.S("Main.Guard.Wsl.NoScript");
-        }
-
-        return reason;
-    }
+        WslReason.LayerModeOff => Loc.S("Main.Guard.Wsl.Off.Mode"),
+        WslReason.NothingToSync => Loc.S("Main.Guard.Wsl.NoSync"),
+        WslReason.NoDistrosConfigured => Loc.S("Main.Guard.Wsl.NotConfigured"),
+        WslReason.AutoNoneInstalled => Loc.S("Main.Guard.Wsl.AutoNone"),
+        WslReason.DistroNotInstalled => Loc.S("Main.Guard.Wsl.NotInstalled"),
+        WslReason.DistroNotRunning => Loc.S("Main.Guard.Wsl.NotRunning"),
+        WslReason.ScriptNotFound => Loc.S("Main.Guard.Wsl.NoScript"),
+        _ => reason ?? "",
+    };
 
     /// <summary>Marker, state word and detail of the four guard layers; the word repeats what the colour shows.</summary>
     private void SetGuardDots(GuardState ban, GuardState policy, GuardState settings, GuardState wsl)
@@ -1160,7 +1129,7 @@ public partial class MainWindow : Window
         var result = await _runtime.Guard.SyncWslAsync(CancellationToken.None);
         if (result.LayerDisabled)
         {
-            Func<string> reason = () => LocalizeWslReason(result.Reason ?? "");
+            Func<string> reason = () => LocalizeWslReason(result.Code, result.Reason);
             _viewModel.SetCheckResult("Main.Guard.Wsl.SkippedFmt", reason);
             return;
         }
@@ -1169,7 +1138,7 @@ public partial class MainWindow : Window
         var lines = result.Distros.Select(d => d.Failed
             ? LocalizeDistroFailure(d)
             : d.Skipped
-            ? Loc.F("Main.Guard.Wsl.DistroSkippedFmt", d.Distro, LocalizeWslReason(d.Reason ?? ""))
+            ? Loc.F("Main.Guard.Wsl.DistroSkippedFmt", d.Distro, LocalizeWslReason(d.Code, d.Reason))
             : d.SettingsWritten || d.ScriptWritten || d.ProxyEnvWritten || d.CodexConfigWritten
                 || d.BootRunnerWritten || d.UserCommandWritten || d.WslConfWritten
                 ? Loc.F("Main.Guard.Wsl.DistroDoneFmt", d.Distro, d.ProxyUrl ?? "", LocalizeCodexWritten(d.ProxyEnvWritten, d.CodexConfigWritten))
@@ -1177,12 +1146,10 @@ public partial class MainWindow : Window
         _viewModel.SetCheckText(() => string.Join("; ", lines)); // deferred: localized on every read
     });
 
-    /// <summary>A distro whose sync failed: its name and the error (the core's "sync failed:" prefix is the word of the line).</summary>
+    /// <summary>A distro whose sync failed: its name and the error.</summary>
     private static string LocalizeDistroFailure(WslDistroSyncResult distro)
     {
-        const string prefix = "sync failed: ";
-        var reason = distro.Reason ?? "";
-        var detail = reason.StartsWith(prefix, StringComparison.Ordinal) ? reason[prefix.Length..] : reason;
+        var detail = distro.Error ?? distro.Reason ?? "";
         return Loc.F("Main.Guard.Wsl.DistroFailedFmt", distro.Distro, detail);
     }
 

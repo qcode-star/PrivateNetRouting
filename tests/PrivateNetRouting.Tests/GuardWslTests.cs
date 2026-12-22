@@ -516,6 +516,45 @@ public partial class GuardTests
         Assert.False((bool)root["attribution"]!["sessionUrl"]!);
     }
 
+    /// <summary>The window picks its words by the code: the English text may be reworded freely.</summary>
+    [Fact]
+    public async Task EveryWslReasonTheWindowTranslatesCarriesItsCode()
+    {
+        async Task<WslReason> LayerCode(AppConfig config) =>
+            (await new WslConfigGuard(config, new FakeWslRunner { Installed = ["d1"] }).ReadAsync(CancellationToken.None)).Code;
+
+        Assert.Equal(WslReason.LayerModeOff, await LayerCode(WslConfig("off", ("d1", "u1"))));
+        Assert.Equal(WslReason.NothingToSync, await LayerCode(WslConfig("on", syncClaude: false, syncCodex: false, ("d1", "u1"))));
+        Assert.Equal(WslReason.NoDistrosConfigured, await LayerCode(WslConfig("on")));
+        Assert.Equal(WslReason.AutoNoneInstalled, await LayerCode(WslConfig("auto", ("d9", "u1"))));
+
+        var runner = new FakeWslRunner { Installed = ["d1", "d2"], Running = ["d1"] };
+        var guard = new WslConfigGuard(WslConfig("on", ("d1", "u1"), ("d2", "u1"), ("d3", "u1")), runner);
+
+        var status = await guard.ReadAsync(CancellationToken.None);
+        Assert.Equal(
+            [WslReason.ScriptNotFound, WslReason.DistroNotRunning, WslReason.DistroNotInstalled],
+            status.Distros.Select(d => d.Code));
+
+        runner.WriteOutput = ""; // no completion marker: the sync of d1 fails
+        var sync = await guard.SyncAsync(CancellationToken.None);
+        Assert.True(sync.Distros[0].Failed);
+        Assert.NotEmpty(sync.Distros[0].Error!);
+        Assert.DoesNotContain("sync failed", sync.Distros[0].Error);
+        Assert.Equal(WslReason.DistroNotRunning, sync.Distros[1].Code);
+        Assert.Equal(WslReason.DistroNotInstalled, sync.Distros[2].Code);
+    }
+
+    [Fact]
+    public void ThePolicyIsStaleOnlyWhenTheUrlMatchesButTheRequirementsAreNotOn()
+    {
+        EgressPolicyStatus Status(GuardState state, string current) => new(state, current, "http://127.0.0.1:1", null, null) { CodexRequirementsError = "behind" };
+
+        Assert.True(Status(GuardState.Partial, "http://127.0.0.1:1").RequirementsStale);
+        Assert.False(Status(GuardState.Partial, "http://127.0.0.1:2").RequirementsStale);
+        Assert.False(Status(GuardState.On, "http://127.0.0.1:1").RequirementsStale);
+    }
+
     [Fact]
     public async Task WslStatusComparesEveryMaintainedValueWithTheConfig()
     {
