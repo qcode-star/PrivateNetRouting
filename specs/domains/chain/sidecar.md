@@ -15,75 +15,49 @@ the keeper that keeps the engine alive, and the CLI wrapper the node is driven t
 
 ## Behavior
 
-**Daemon start** — command line (every config value passes `CommandLineSafety` inertness/pipe
-checks first): `tailscaled --tun=userspace-networking [--windows-mode=dev] --statedir=…
---socket=… --port=0 --socks5-server=<socksListen> --outbound-http-proxy-listen=<httpListen>`
-(a trailing directory separator is trimmed from the statedir before quoting so it cannot
-escape the closing quote; every process search uses the same trimmed value), launched through
-`cmd` with `daemon.out.log`/`daemon.err.log` in the statedir.
+**Daemon**: a second, userspace `tailscaled` with its own state directory and named pipe, so the
+system tailscale and its node are never touched. `up` never accepts the tailnet's DNS: this machine's
+resolver stays as it is.
 
-**Elevation decision** (`chain.tailscale.elevation`): `never`/`always` force a mode; `auto`
-(the default) probes the binary version and caches a success keyed by path and file
-modification time; a failed probe (the binary did not run or the output did not parse) is
-logged once with a warning and retried after 30 s rather than cached for the process lifetime —
-below `1.104.1` (or unknown) elevates, because that release is where the named pipe stopped
-being Administrators-owned. The direct path always
-passes `--windows-mode=dev`; the elevated path derives the dev flag from the version of the
-binary it actually runs (1.104.1+ gets it even elevated). The elevated start pins the
-**standard per-machine install** regardless of `tailscaledPath`/`cliPath` (the user-writable
-config does not name what runs as administrator) and refuses without it; the elevated stop
-downs the node with the standard CLI when present, then kills by image name + statedir/socket.
+**When it asks for elevation**: before tailscale 1.104.1 the daemon's pipe belonged to Administrators,
+and a daemon started without rights could not be driven. `elevation=auto` therefore elevates below
+that version or when the version is unknown; a failed probe is retried, not remembered for the life of
+the process.
 
-**Stale handling / liveness**: alive-without-listener -> kill + restart (counts as raised);
-before the start our hung processes that lost the pipe are terminated via the shared
-`KillOurProcesses` (tailscaled carrying our statedir, tailscale carrying our socket), then the
-port waits up to 3 s to release; the elevated start runs the same cleanup itself, because an
-elevated daemon hides its command line from the asking side. A listener still held with no
-pipe after that is refused ("port already held by a foreign process"). `IsProcessAlive` is a named-pipe connect on the
-configured `--socket` path (an elevated daemon hides its CommandLine from non-elevated WMI on
-Windows 11 24H2+, but only our daemon holds our pipe). Direct kill: match `tailscaled.exe`
-processes by the statedir whole-argument value, re-check under a pinned handle before killing
-(PID-reuse safe), wait 3 s for the pipe to die; a surviving daemon suggests a previous elevated
-run and fails the stop (see Error Handling).
+**What runs elevated**: only the standard per-machine install, whatever the config names — the config
+is user-writable and must not choose what runs as administrator. Without that install the elevated
+start is refused; the elevated stop goes on without the CLI, because a stop must not be blocked.
 
-**Keeper**: one permanent `tailscale.exe --socket=<pipe> debug watch-ipn` subscriber (the
-Windows userspace engine shuts down when the last local ipn client leaves). Started through
-`cmd`; identified by the whole `--socket=` argument plus `watch-ipn` in the command line;
-killed by the same identification. `EnsureStartedAsync` waits `keeperCheckSeconds` and throws
-if it exited immediately.
+**Whether it is alive** is answered by its named pipe. An elevated daemon hides its command line from
+us, and only our daemon holds our pipe. Before a start our own hung processes, the ones that lost the
+pipe, are killed; a listener that still holds the port after that is foreign and refuses the start.
 
-**CLI** (`SidecarCli`): every call is `tailscale --socket <pipe> <args>` with hard wrapper
-timeouts (`cliTimeoutSeconds` for status/down, `upTimeoutSeconds` + margin for up — its own
-`--timeout` fires first —, `loginWaitSeconds` for login); on the wrapper's own timeout the
-tree is killed and `IOException` is thrown; caller cancellation still surfaces as OCE.
-`up` flags: `--accept-dns=false --accept-routes --timeout=<n>s [--login-server=…]`.
-The login pumps stdout+stderr lines through `AuthUrlExtractor`: a URL is taken only **after**
-a "To authenticate" hint, once per hint (a repeated hint re-arms it), announced via
-`onAuthUrl` and returned as `CliResult.AuthUrl`.
+**Keeper**: a permanent `watch-ipn` subscriber. The Windows userspace engine shuts down when its last
+local client leaves, so without the keeper the node drops as soon as the CLI exits.
 
-**Control server selection**: login server = configured `loginServer`, else the system
-daemon's `ControlURL` (`SystemControlUrlFinder`: the CLI without `--socket`, read-only prefs
-parse; null is a normal case). The `up` control URL = configured, else the node's own
-`ControlURL`, else the system one; null -> default server (no flag).
+**Control server**: the configured one, else the one the node is already bound to, else the system
+tailscale's (read-only), else the default.
 
 ## Error Handling
 
-- A listener held by a foreign process refuses the start (never killed); our own hung processes
-  lost without a pipe are killed first.
-- CLI wrapper timeout -> `IOException` naming the deadline; the child tree is killed first.
-- A daemon surviving the direct kill -> `IOException` suggesting an elevated stop; a pipe still
-  answering after the elevated stop (3 s wait) fails the stop too.
-- The elevated stop verifies via pipe + statedir search (3 s) and throws "the daemon is still
-  there after the stop" otherwise; a missing standard CLI skips the `down` with a warning and
-  never refuses the stop.
+- Every CLI call has a hard limit; on it the child tree is killed and the error names the limit —
+  `AHangingCallFailsWithinTheLimit`, `AHangingLoginFailsWithinTheLimit`.
+- A daemon that survives a direct kill was probably started elevated: the error says so. A pipe that
+  still answers after any stop fails it — `ARespondingPipeAfterTheKillFailsTheStop`,
+  `AnElevatedStopWhosePipeStillAnswersFails`.
+- A surviving keeper fails the stop — `AKeeperStillListedAfterTheKillFailsTheStop`.
 
 ## Invariants
 
-- Only processes carrying our statedir/pipe in their command line are treated as ours.
-- The elevated path executes only the standard per-machine install binaries.
-- A stop of an already stopped chain asks no UAC (the pipe decides before any elevation).
-- The keeper is one process per chain; `KillAsync` waits for its death and fails on a survivor.
-- The auth URL is announced at most once per authentication hint.
+- Only a process that carries our state directory or our pipe in its command line is ours, and it is
+  checked again under a pinned handle before the kill, against pid reuse.
+- Config values cannot break out of a command line — `DaemonLineRefusesAValueThatWouldBreakOutOfItsArgument`,
+  `KeeperLineRefusesAValueThatWouldBreakOutOfItsArgument`,
+  `DaemonLineDoesNotLetATrailingBackslashEscapeTheStatedirQuote`.
+- Stopping a chain that is already down asks for no UAC —
+  `AnElevatedStopWithADeadPipeAsksNoElevation`.
+- A login address is taken only after tailscale's own "To authenticate" hint, once per hint: other
+  addresses in the output are not logins — `UrlsBeforeTheHintAreIgnored`, `ItReportsOncePerHint`.
 
 ## Related Specs
 

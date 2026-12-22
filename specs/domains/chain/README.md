@@ -19,40 +19,18 @@ launchers, and the watchdog operate on.
 
 ## Core Types
 
-```csharp
-public interface IChainSupervisor {
-    Task<ChainState> GetStateAsync(CancellationToken ct);
-    Task EnsureRunningAsync(IProgress<ChainStep>? progress, CancellationToken ct);
-    Task StopAsync(IProgress<ChainStep>? progress, CancellationToken ct);
-    Task<bool> TryStopIdleAsync(Func<bool> stillIdle, IProgress<ChainStep>? progress, CancellationToken ct);
-    // + defaulted overloads taking ChainRaisedLinks for rollback-scoped stops
-}
-
-public sealed record ChainState(bool DaemonHttpListening, bool DaemonProcessAlive,
-    bool KeeperRunning, string? BackendState, bool? ProxyRunning, bool ProxyHealthy,
-    bool? UpstreamReachable = null);
-// IsFullyUp / IsStopped are computed; ProxyRunning is null ("not applicable") in skipped shapes
-
-public sealed record ChainStep(string Component, ChainStepStatus Status, string Detail,
-    bool NeedsUac = false, string? AuthUrl = null);
-// Component vocabulary: "Lock","Daemon","Keeper","Node","Proxy","Health","Egress"
-// Status: Pending | Active | Done | Skipped | Failed
-
-public sealed class ChainException(string component, Exception inner) : Exception;
-// one per link: "daemon" | "keeper" | "node" | "proxy" | "health" | "egress"
-```
+- `ChainState.ProxyRunning` is null where the shape has no local proxy: "not applicable", not "down".
+- `ChainRaisedLinks` records which links *this* call raised, so that a rollback takes down only them.
+- `ChainStep.AuthUrl` carries the one-time login address to the user; the log gets a placeholder.
+- `ChainException` names the link that failed.
 
 ## Flow
-
-Per-mode step order (detail in [Orchestration](orchestration.md)):
 
 ```
 tailscale :  Daemon -> Keeper -> [login/up] -> Proxy -> Health
 socks5/http: Egress -> [Proxy] -> Health        (Proxy omitted when the local proxy is skipped)
 stop      :  Proxy -> down -> Daemon -> Keeper  (strict reverse, every step attempted)
 ```
-
-Mode shapes:
 
 | `chain.mode` | What runs | Notes |
 |---|---|---|
@@ -62,29 +40,25 @@ Mode shapes:
 
 ## Invariants
 
-- Every operation is idempotent: links already up are `Skipped` and recorded in no
-  `ChainRaisedLinks`.
-- Cancellation surfaces as `OperationCanceledException`, never wrapped in `ChainException`
-  (the GUI stop-during-bring-up contract).
-- A stop runs its links with `CancellationToken.None` — a cancelled stop still completes.
-- Operations of different processes serialize on a lock file next to the chain log; a waiter
-  waits without a deadline on its own token.
-- The tailscale mode refuses to bring up when `forwardProxy.enabled=false` (the proxy is
-  load-bearing there); the skipped shapes report `ChainState.ProxyRunning = null`.
-- Every `tailscale up` mentions the control server the node is bound to (tailscale rejects an
-  `up` that omits a non-default one).
+- Every operation is idempotent; a link that is already up is skipped and never counted as raised —
+  `FullyAliveChainIsSkipped`, `StopRaisedLeavesTheLinksThatWereUpBefore`.
+- Cancellation surfaces as `OperationCanceledException`, never as a chain failure: the GUI tells a stop
+  during the bring-up from an error by it — `CancellationSurfacesUnwrappedFromEveryPhase`.
+- A stop that has begun completes, even when its caller gives up: a half-stopped chain is worse.
+- Operations of different processes are serialised — `OperationWaitsForTheCrossProcessLockAndProceedsOnRelease`.
+- The tailscale mode refuses to run without the local proxy: nothing else there can resolve the banned
+  names — `TailscaleModeWithDisabledProxyRefusesBringUp`.
+- Every `tailscale up` names the control server the node is bound to: tailscale rejects an `up` that
+  omits a non-default one — `UpMentionsTheControlServerTheNodeIsBoundTo`.
 
 ## Configuration
 
-`chain.*` (authoritative schema: `config/appsettings.example.json`):
+`chain.*`; keys, defaults and comments are in `config/appsettings.example.json`. What is easy to get
+wrong:
 
-| Key | Default | Notes |
-|---|---|---|
-| `mode` | `tailscale` | `tailscale` \| `socks5` \| `http`; a change applies after a restart |
-| `healthWaitSeconds` | 90 | deadline of the CONNECT-roundtrip phase |
-| `tailscale.*` | — | paths, `stateDir`, `socket` (named pipe), `socksListen`/`httpListen`, `elevation`, `loginServer`, timing bounds (`daemonWaitSeconds`, `upTimeoutSeconds`, `loginWaitSeconds`, `cliTimeoutSeconds`, `uacWaitSeconds`) |
-| `socks5.upstream` / `.user` / `.password` | `127.0.0.1:18083` / empty | trusted upstream of the socks5 mode (RFC 1929 pair) |
-| `http.upstream` | placeholder | the http mode's CONNECT-capable proxy (`IP:port`) |
+- A change of `mode` applies after a restart: the shape is fixed when the supervisor is built.
+- The upstreams (`socks5.upstream`, `http.upstream`) are `IP:port` only, they are never resolved.
+- `tailscaledPath`/`cliPath` do not decide what runs elevated ([Sidecar](sidecar.md)).
 
 ## Extension Points
 

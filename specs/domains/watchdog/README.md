@@ -19,84 +19,57 @@ chain.
 
 ## Core Types
 
-```csharp
-public interface IClaudeUsageProbe {
-    string? GetInUseReason(TimeSpan idleWindow);   // null = idle; fail-closed
-}
-// WatchdogSupervisor: WorkerMarker = "--watchdog-worker"
-//   StartAsync / StopAsync / FindStopperPids / TrackAutoStart / LastAutoStart
-```
+- `IClaudeUsageProbe` answers "why is the chain in use"; null means idle, and a probe that cannot tell
+  answers "in use".
+- `WatchdogSupervisor` finds stoppers by process command lines: there is no pid file to go stale.
 
 ## Flow
 
 ```
-RunAsync(loop):
-  every watchdog.checkSeconds (first poll after one interval):
-    reason = usageProbe.GetInUseReason(checkSeconds)
-    busy?  -> Debug log, continue
-    idle:
-      Info "auto-stop"
-      stop app hosts in RUNNING configured distros   (WSL step; skipped when none)
-      re-check activity   (only when the WSL step ran — minutes passed)
-      still idle -> Chain.TryStopIdleAsync through the orchestrator:
-                     one non-waiting attempt at both operation locks,
-                     activity re-checked under them (a chain raise touches the
-                     activity marker where a local proxy runs, so a chain
-                     raised meanwhile reads as in use there)
-        skipped (false: another operation in flight or activity resumed)
-              -> tick ends without stopping, not counted as a failure
-        stopped -> stopper exits
-        failure -> ChainStopFailedException counted;
-                   3 consecutive -> give up, rethrow, stopper exits
+every checkSeconds:  in use? -> wait for the next check
+                     idle    -> stop the app hosts in the running distros
+                             -> in use again? -> wait for the next check
+                             -> try to stop the chain -> the stopper exits
 ```
 
-Logging: every tick is Debug; Info carries only a busy-reason change and the auto-stop itself.
+The second look is there because the WSL pass takes minutes. The chain stop is the non-waiting one of
+[Orchestration](../chain/orchestration.md): with another operation in flight the tick is skipped, and
+a skip is not a failure.
 
-**Stopper forms**:
-- GUI idle-stop checkbox and auto-start -> detached worker (`--watchdog-worker` spawned through `cmd`, stderr to
-  `watchdog.err.log`) that outlives the application and switches itself off after the idle
-  stop. Never written to autostart.
-- `pnr watchdog` -> foreground stopper in the terminal.
+**Two forms**: a detached worker, armed by the GUI checkbox and by `watchdog.autoStart` after every
+successful raise, which outlives the application; and `pnr watchdog` in the foreground. A foreground
+stopper refuses to start beside any other; a worker steps aside only for another worker with a lower
+pid, so racing workers leave exactly one.
 
-**One stopper at a time** (`WatchdogWorker.RefusalReason`): the foreground form refuses beside
-any running stopper (exit 1 — a refusal); a worker steps aside only for another worker
-with a lower pid (never for a foreground stopper — a race leaves the worker); a stopped chain
-refuses ("nothing to watch"). Spawn is serialized by `watchdog.spawn.lock` (fail-open).
+**Whose stopper it is**: this installation's directory and this profile. A command line that merely
+mentions the watchdog is not a stopper.
 
-**Liveness/identity**: read from process command lines (WMI prefilter, then exact argument
-splitting): the GUI/worker form by the `--watchdog-worker` marker, `pnr.exe` by `watchdog` as
-the first argument after the global options (`pnr logs show watchdog` is not a stopper); the
-executable directory must be this installation's, and the profile must match (`--profile` in
-the command line; a default-profile worker carries none) — one profile's stop, chain-stopped
-hook or status never touches another profile's stopper. Stop pins each stopper's process handle,
-re-checks its identity and kills its process tree (pid-reuse guard), sparing the calling stopper.
-
-**autoStart** (`watchdog.autoStart`, default on): after every successful chain raise the
-orchestrator's hook re-arms the stopper fire-and-forget (tracked so a CLI can await it before
-exit). The chain-stopped hook takes the stopper down (the calling stopper spares itself and
-exits). In the GUI the flag is the idle stopper's single checkbox: checked starts the stopper
-now (over a live chain) and keeps it armed; unchecked stops it; a down chain shows "waiting for
-the chain" until the next raise. The CLI uses `pnr watchdog` (foreground) for the same
-lifecycle.
+The GUI checkbox is a choice, not a state: over a down chain it stays checked and waits for the next
+raise.
 
 ## Invariants
 
-- The stopper cannot run over a down chain: the GUI checkbox keeps the choice but starts
-  nothing (the next raise arms it), and `pnr watchdog` refuses.
-- Racing workers leave exactly one, chosen by the pid tie-break. Foreground stoppers take no
-  tie-break: two started at the same instant can both refuse.
-- The WSL pass never boots a distro — only already running ones are visited.
-- A completed chain stop takes the stopper down through the chain-stopped hook.
+- The stopper never runs over a down chain, and a completed chain stop takes it down —
+  `WorkerRefusesToRunBesideALowerPidStopperOrOverAStoppedChain`.
+- Activity that resumes at any moment before the stop keeps the chain —
+  `ActivityRegainedDuringTheWslPassKeepsTheChain`, `ActivityRegainedBeforeTheStopLockKeepsTheChain`.
+- A chain that cannot be stopped is given up after three failures in a row —
+  `ChainStopThatKeepsFailingGivesUpAfterThreeTries`, `RegainedActivityResetsTheFailedStopCount`.
+- One worker per profile — `ConcurrentStartsSpawnASingleWorker`, `ForegroundStopperRefusesBesideAWorkerWhateverThePids`.
+- A stop touches only this profile's and this installation's stoppers and re-checks the identity before
+  the kill — `FindFiltersStoppersByProfile`, `FindIgnoresAnotherInstallationsStopper`,
+  `StopRechecksTheIdentityBeforeTheKill`.
+- The WSL pass never boots a distro.
 - Nothing here is ever registered in autostart (AGENTS.md rule #4).
 
 ## Configuration
 
-| Key | Default | Notes |
-|---|---|---|
-| `watchdog.checkSeconds` | 600 | poll interval and activity window |
-| `watchdog.autoStart` | `true` | re-arm after every successful raise |
-| `watchdog.workerStartWaitSeconds` / `workerStopWaitSeconds` | 15 / 10 | worker spawn/stop bounds |
-| `wsl.distros`, `claude.enabled`, `codex.enabled` | — | which distros and app hosts the WSL step stops; `wsl.mode` and the sync flags govern only the config sync |
+`watchdog.*`; keys, defaults and comments are in `config/appsettings.example.json`. What is easy to
+get wrong:
+
+- `checkSeconds` is both the poll interval and the window in which an activity still counts.
+- Which app hosts are stopped in the distros follows `claude.enabled`/`codex.enabled` and
+  `wsl.distros`; `wsl.mode` and the sync flags govern only the config sync.
 
 ## Extension Points
 
