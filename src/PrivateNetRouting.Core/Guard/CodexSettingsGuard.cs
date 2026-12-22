@@ -187,6 +187,29 @@ public sealed class CodexSettingsGuard(AppConfig config)
     /// <summary>Outcome of a sync: which of the two files were rewritten and which backups were made.</summary>
     public sealed record CodexSettingsSyncResult(bool Written, string? BackupPath, bool EnvWritten, string? EnvBackupPath);
 
+    /// <summary>Takes the proxy half back out of config.toml and .env; a file without it is not written.</summary>
+    public CodexSettingsSyncResult Remove()
+    {
+        var path = config.Codex.SettingsPath;
+        var written = false;
+        string? backup = null;
+        if (File.Exists(path))
+        {
+            var existing = File.ReadAllText(path);
+            var updated = RemoveProxy(existing);
+            if (updated != existing)
+            {
+                backup = ClaudeSettingsGuard.Backup(path);
+                AtomicFile.Write(path, updated);
+                written = true;
+                ClaudeSettingsGuard.PruneBackups(path);
+            }
+        }
+
+        var (envWritten, envBackup) = CodexEnvFile.Delete(config);
+        return new CodexSettingsSyncResult(written, backup, envWritten, envBackup);
+    }
+
     /// <summary>Writes the flag, the network-proxy block and the .env proxy env; each file is touched only on an actual change.</summary>
     public CodexSettingsSyncResult Sync()
     {
@@ -495,6 +518,83 @@ public sealed class CodexSettingsGuard(AppConfig config)
     }
 
     /// <summary>
+    /// The proxy half of the maintained shape taken out of a config.toml text: the two feature
+    /// flags and the managed-proxy block, each only at the maintained value; a table left empty by
+    /// that goes too. The privacy switches and every foreign line stay. The same instance comes
+    /// back when there is nothing to remove.
+    /// </summary>
+    internal static string RemoveProxy(string existing)
+    {
+        var maintained = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var key in FeatureKeys)
+        {
+            maintained[$"{SectionName}.{key}"] = FlagValue;
+        }
+
+        foreach (var (key, value) in NetworkKeys)
+        {
+            maintained[$"{NetworkSection}.{key}"] = value;
+        }
+
+        foreach (var (key, value) in DomainKeys)
+        {
+            maintained[NormalizeKey($"{DomainsSection}.{key}")] = value;
+        }
+
+        bool IsOurs(string key, string value) => maintained.TryGetValue(key, out var expected) && MaintainedValueMatches(value, expected);
+
+        var lines = SplitLines(existing);
+        var remove = new SortedSet<int>();
+        var emptied = new HashSet<string>(StringComparer.Ordinal);
+        var changed = false;
+        foreach (var (i, section, key, value, _) in SectionKeyEntries(lines, StructuralLines(lines)))
+        {
+            if (section.Length == 0 && key == SectionName && value.StartsWith('{'))
+            {
+                if (RemoveInlineKeys(lines[i], entry => KeyOf(entry) is { } inner && IsOurs($"{SectionName}.{inner}", ValueOf(entry)), out var inline))
+                {
+                    changed = true;
+                    if (inline is null)
+                    {
+                        remove.Add(i);
+                    }
+                    else
+                    {
+                        lines[i] = inline;
+                    }
+                }
+            }
+            else if (IsOurs(section.Length == 0 ? key : $"{section}.{key}", value))
+            {
+                remove.Add(i);
+                emptied.Add(section);
+                changed = true;
+            }
+        }
+
+        if (!changed)
+        {
+            return existing;
+        }
+
+        foreach (var index in remove.Reverse())
+        {
+            lines.RemoveAt(index);
+        }
+
+        // the sub-tables first: they stand after their parent where the sync put them
+        foreach (var name in new[] { DomainsSection, NetworkSection, SectionName })
+        {
+            if (emptied.Contains(name))
+            {
+                DropSectionIfEmpty(lines, name);
+            }
+        }
+
+        return lines.Count == 0 ? "" : Join(lines, NewlineOf(existing));
+    }
+
+    /// <summary>
     /// The managed requirements file of Codex (the system requirements.toml): the maintained
     /// shape is `[features] in_app_updates = false` (the desktop app's own updater is off; a
     /// Store package still updates through the Store), `[features] daemon_updates = false` (the
@@ -580,7 +680,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
             {
                 // features = { … } is the table in inline form: the two maintained keys leave it,
                 // the foreign entries survive (the line goes when nothing else is left)
-                if (RemoveInlineFeatureKeys(lines[i], out var inline))
+                if (RemoveInlineKeys(lines[i], entry => KeyOf(entry) is InAppUpdatesKey or DaemonUpdatesKey, out var inline))
                 {
                     changed = true;
                     if (inline is null)
@@ -824,7 +924,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
     /// Removes the maintained feature keys from an inline `features = { … }` table; false — the
     /// line is not such a table or holds neither key. A table left without entries yields null.
     /// </summary>
-    private static bool RemoveInlineFeatureKeys(string line, out string? updated)
+    private static bool RemoveInlineKeys(string line, Func<string, bool> drop, out string? updated)
     {
         updated = null;
         var eq = line.IndexOf('=');
@@ -890,8 +990,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
                 continue;
             }
 
-            var key = KeyOf(trimmed);
-            if (key is InAppUpdatesKey or DaemonUpdatesKey)
+            if (drop(trimmed))
             {
                 removed = true;
                 continue;

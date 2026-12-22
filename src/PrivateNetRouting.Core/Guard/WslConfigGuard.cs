@@ -161,7 +161,7 @@ public sealed record WslSyncResult(bool LayerDisabled, string? Reason, IReadOnly
 /// would recurse. The state is recognized by the runner marker: an already-done distro gets
 /// no new wiring (PlanBootLayer), but the runner file itself is still kept current.
 /// </summary>
-public sealed class WslConfigGuard(
+public sealed partial class WslConfigGuard(
     AppConfig config,
     IWslProcessRunner wsl,
     Func<System.Net.IPAddress?>? gatewayProvider = null)

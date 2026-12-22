@@ -1419,9 +1419,9 @@ internal static class Program
             case "status":
                 break;
             case "settings" or "wsl":
-                if (rest.FirstOrDefault() != "sync")
+                if (rest.FirstOrDefault() is not ("sync" or "off"))
                 {
-                    Console.Error.WriteLine($"unknown action: pnr guard {action} sync");
+                    Console.Error.WriteLine($"unknown action: pnr guard {action} sync|off");
                     return 1;
                 }
 
@@ -1435,7 +1435,7 @@ internal static class Program
 
                 break;
             default:
-                Console.Error.WriteLine($"unknown action: {action} (status [--live] | ban on|off | policy on|off | settings sync | wsl sync | sysproxy on|off)");
+                Console.Error.WriteLine($"unknown action: {action} (status [--live] | ban on|off | policy on|off | settings sync|off | wsl sync|off | sysproxy on|off)");
                 return 1;
         }
 
@@ -1507,10 +1507,9 @@ internal static class Program
                 return 0;
 
             case "settings":
-                if (rest.FirstOrDefault() != "sync")
+                if (rest.FirstOrDefault() == "off")
                 {
-                    Console.Error.WriteLine("unknown action: pnr guard settings sync");
-                    return 1;
+                    return PrintSettingsRemoval(await runtime.Guard.RemoveSettingsAsync(CancellationToken.None));
                 }
 
                 var settings = await runtime.Guard.SyncSettingsAsync(CancellationToken.None);
@@ -1550,10 +1549,9 @@ internal static class Program
                 return settings.ClaudeError is null && settings.CodexError is null ? 0 : 1;
 
             case "wsl":
-                if (rest.FirstOrDefault() != "sync")
+                if (rest.FirstOrDefault() == "off")
                 {
-                    Console.Error.WriteLine("unknown action: pnr guard wsl sync");
-                    return 1;
+                    return PrintWslRemoval(await runtime.Guard.RemoveWslAsync(CancellationToken.None));
                 }
 
                 var wsl = await runtime.Guard.SyncWslAsync(CancellationToken.None);
@@ -1636,8 +1634,76 @@ internal static class Program
                 return 0;
 
             default:
-                Console.Error.WriteLine($"unknown action: {action} (status [--live] | ban on|off | policy on|off | settings sync | wsl sync | sysproxy on|off)");
+                Console.Error.WriteLine($"unknown action: {action} (status [--live] | ban on|off | policy on|off | settings sync|off | wsl sync|off | sysproxy on|off)");
                 return 1;
+        }
+
+        static int PrintSettingsRemoval(SettingsSyncResult result)
+        {
+            static void Line(string file, bool removed, string? backup) =>
+                Console.WriteLine(removed
+                    ? $"{file}: proxy entries removed (backup: {backup ?? "none"})"
+                    : $"{file}: no proxy entries of this application");
+
+            if (result.ClaudeSkipped)
+            {
+                Console.WriteLine("settings.json: skipped (claude.enabled=false)");
+            }
+            else if (result.ClaudeError is not null)
+            {
+                Console.Error.WriteLine($"settings.json: FAILED: {result.ClaudeError}");
+            }
+            else
+            {
+                Line("settings.json", result.Written, result.BackupPath);
+            }
+
+            if (result.CodexSkipped)
+            {
+                Console.WriteLine("the Codex layer: skipped (codex.enabled=false)");
+            }
+            else if (result.CodexError is not null)
+            {
+                Console.Error.WriteLine($"the Codex layer: FAILED: {result.CodexError}");
+            }
+            else
+            {
+                Line("config.toml", result.CodexWritten, result.CodexBackupPath);
+                Line(".env", result.CodexEnvWritten, result.CodexEnvBackupPath);
+            }
+
+            return result.ClaudeError is null && result.CodexError is null ? 0 : 1;
+        }
+
+        static int PrintWslRemoval(WslRemoveResult result)
+        {
+            if (result.SkippedReason is not null)
+            {
+                Console.WriteLine($"wsl off skipped: {result.SkippedReason}");
+                return 0;
+            }
+
+            foreach (var distro in result.Distros)
+            {
+                if (distro.Failed)
+                {
+                    Console.Error.WriteLine($"{distro.Distro}: {distro.Reason}");
+                    continue;
+                }
+
+                Console.WriteLine(distro.Skipped
+                    ? $"{distro.Distro}: skipped ({distro.Reason})"
+                    : distro.Removed.Count > 0
+                        ? $"{distro.Distro}: removed: {string.Join(", ", distro.Removed)}"
+                        : $"{distro.Distro}: nothing of this application found");
+                foreach (var note in distro.Notes)
+                {
+                    Console.WriteLine($"{distro.Distro}: {note}");
+                }
+            }
+
+            // a skipped or a partly left distro still has a way to the proxy
+            return result.Distros.Any(d => d.Failed || d.Skipped) ? 1 : 0;
         }
 
         static string Name(GuardKind kind) => kind switch
@@ -1858,10 +1924,15 @@ internal static class Program
                                  system_proxy_fallback = false, the privacy switches
                                  (analytics/feedback off, update check off) into Codex config.toml
                                  and the proxy env into the .env of CODEX_HOME
+            pnr guard settings off
+                                 remove the proxy entries pointing at the app from those files;
+                                 the privacy and attribution keys stay
             pnr guard wsl sync   update the WSL layer of the distros (wsl.distros): the startup
                                  script, settings.json env, the Codex proxy env snippet, the
                                  flag, network_proxy block and privacy switches in the distro's
                                  config.toml and the boot runner in /etc/wsl.conf
+            pnr guard wsl off    remove the proxy entries and the generated files from the running
+                                 distros and give the previous [boot] command back
             pnr guard sysproxy on|off
                                  system WinINET proxy on the app's forward proxy (no UAC)
             pnr config path      config path of the profile

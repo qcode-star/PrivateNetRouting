@@ -467,6 +467,27 @@ internal static class TomlLineEditor
         return block;
     }
 
+    /// <summary>
+    /// Removes a table that holds nothing but blank lines; one that stood last takes the blank
+    /// line before it along. A header with a comment is the owner's and stays.
+    /// </summary>
+    public static void DropSectionIfEmpty(List<string> lines, string name)
+    {
+        if (FindSection(lines, StructuralLines(lines), name) is not { } bounds
+            || lines[bounds.Header].Contains('#')
+            || lines.Skip(bounds.Header + 1).Take(bounds.End - bounds.Header - 1).Any(line => line.Trim().Length > 0))
+        {
+            return;
+        }
+
+        var last = bounds.End >= lines.Count;
+        lines.RemoveRange(bounds.Header, bounds.End - bounds.Header);
+        if (last && lines.Count > 0 && lines[^1].Trim().Length == 0)
+        {
+            lines.RemoveAt(lines.Count - 1);
+        }
+    }
+
     public static void AppendSection(List<string> lines, string name, IEnumerable<(string Key, string Value)> keys) =>
         lines.AddRange(SectionBlock(lines, name, keys));
 }

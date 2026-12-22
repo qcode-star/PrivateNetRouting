@@ -173,6 +173,27 @@ public sealed class ClaudeSettingsGuard(AppConfig config)
         return new ClaudeSettingsSyncResult(written, backup);
     }
 
+    /// <summary>Takes the proxy env back out of the file; a file without it is not written.</summary>
+    public ClaudeSettingsSyncResult Remove()
+    {
+        var path = config.Claude.SettingsPath;
+        var root = ReadRootOrEmpty(path);
+        if (root.ContainsKey("env") && root["env"] is not JsonObject)
+        {
+            throw new InvalidDataException($"settings.json \"env\" is not a JSON object: {path} — fix it by hand, the file is left untouched");
+        }
+
+        if (!ClaudeSettingsShape.RemoveProxy(root, ClaudeEnvValues.WindowsProxyUrl(config), ClaudeEnvValues.BuildNoProxy(config.BypassDomains)))
+        {
+            return new ClaudeSettingsSyncResult(false, null);
+        }
+
+        var backup = Backup(path);
+        Write(path, root);
+        PruneBackups(path);
+        return new ClaudeSettingsSyncResult(true, backup);
+    }
+
     internal static JsonObject ReadRootOrEmpty(string path)
     {
         if (!File.Exists(path))

@@ -638,6 +638,89 @@ public sealed class GuardService(
             return outcome;
         }, ct);
 
+    /// <summary>
+    /// `guard settings off`: the proxy entries pointing at this application leave the files the
+    /// settings sync writes; the privacy and attribution keys stay. Isolated per application,
+    /// like the sync.
+    /// </summary>
+    public Task<SettingsSyncResult> RemoveSettingsAsync(CancellationToken ct) =>
+        Task.Run(() =>
+        {
+            string? claudeError = null;
+            string? codexError = null;
+            var claude = new ClaudeSettingsGuard.ClaudeSettingsSyncResult(false, null);
+            var codex = new CodexSettingsGuard.CodexSettingsSyncResult(false, null, false, null);
+            try
+            {
+                if (config.Claude.Enabled)
+                {
+                    claude = settings.Remove();
+                }
+            }
+            catch (Exception ex)
+            {
+                claudeError = ex.Message;
+                log.Warn($"guard settings off: Claude settings.json failed: {ex.Message}");
+            }
+
+            try
+            {
+                if (config.Codex.Enabled)
+                {
+                    codex = codexSettings.Remove();
+                }
+            }
+            catch (Exception ex)
+            {
+                codexError = ex.Message;
+                log.Warn($"guard settings off: the Codex layer failed: {ex.Message}");
+            }
+
+            log.Info($"guard settings off: settings.json {(claude.Written ? "cleared" : "unchanged")}, "
+                + $"config.toml {(codex.Written ? "cleared" : "unchanged")}, .env {(codex.EnvWritten ? "cleared" : "unchanged")}");
+            return new SettingsSyncResult(
+                claude.Written,
+                claude.BackupPath,
+                ClaudeEnvValues.WindowsProxyUrl(config),
+                ClaudeEnvValues.BuildNoProxy(config.BypassDomains),
+                codex.Written,
+                codex.BackupPath,
+                config.Codex.SettingsPath,
+                codex.EnvWritten,
+                codex.EnvBackupPath,
+                config.Codex.EnvPath,
+                claudeError,
+                codexError)
+            {
+                ClaudeSkipped = !config.Claude.Enabled,
+                CodexSkipped = !config.Codex.Enabled,
+            };
+        }, ct);
+
+    /// <summary>`guard wsl off`: see <see cref="WslConfigGuard.RemoveAsync"/>.</summary>
+    public async Task<WslRemoveResult> RemoveWslAsync(CancellationToken ct)
+    {
+        var result = await wsl.RemoveAsync(ct);
+        if (result.SkippedReason is not null)
+        {
+            log.Warn($"guard wsl off skipped: {result.SkippedReason}");
+        }
+
+        foreach (var distro in result.Distros)
+        {
+            if (distro.Failed)
+            {
+                log.Warn($"guard wsl off: {distro.Distro} {distro.Reason}");
+            }
+            else
+            {
+                log.Info($"guard wsl off: {distro.Distro} {(distro.Skipped ? $"skipped ({distro.Reason})" : "removed: " + (distro.Removed.Count > 0 ? string.Join(", ", distro.Removed) : "nothing"))}");
+            }
+        }
+
+        return result;
+    }
+
     public async Task<WslSyncResult> SyncWslAsync(CancellationToken ct)
     {
         var result = await wsl.SyncAsync(ct);

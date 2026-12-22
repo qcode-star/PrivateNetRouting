@@ -124,8 +124,9 @@ begin
     '    pnr guard ban off        (hosts block, name-resolution rule, firewall rules)' + #13#10 +
     '    pnr guard policy off     (Claude managed policy)' + #13#10 +
     '    pnr guard sysproxy off   (Windows system proxy)' + #13#10 +
+    '    pnr guard settings off   (proxy entries in the Claude and Codex settings)' + #13#10 +
+    '    pnr guard wsl off        (the same in the running WSL distributions)' + #13#10 +
     '    pnr chain down           (the chain processes)' + #13#10 + #13#10 +
-    'The proxy entries in the Claude settings.json, the Codex .env and the WSL startup files have to be removed by hand.' + #13#10 + #13#10 +
     'Continue with the uninstall?',
     mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
 end;

@@ -207,6 +207,8 @@ pnr codex wsl update [--distro <name>]
 pnr update [--check] ...       # manual MSIX update
 pnr watchdog                   # idle auto-stop supervisor
 pnr guard status [--live]      # guards: read-only status; ban/policy/settings/wsl/sysproxy to change
+pnr guard settings off         # take the proxy entries back out of the Claude and Codex settings
+pnr guard wsl off              # the same in the running distros, the generated files included
 pnr config path|init           # user config path / create from defaults
 ```
 

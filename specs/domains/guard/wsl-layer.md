@@ -9,6 +9,7 @@ snippet, and the Claude and Codex settings sync into every configured distro.
 ## Key Files
 
 - `src/PrivateNetRouting.Core/Guard/WslConfigGuard.cs` — `WslConfigGuard`, `NormalizeLf`, `DistroPayload`, boot-layer planning, per-distro sync/status
+- `src/PrivateNetRouting.Core/Guard/WslConfigGuard.Remove.cs` — the removal (`guard wsl off`)
 
 ## Behavior
 
@@ -47,6 +48,13 @@ applies that file over the exported env.
 
 A distro is `On` only when every maintained value matches; an unknown gateway is `Partial`. Status and
 sync skip a distro that is not running, with a reason: neither starts one.
+
+**Removal** (`guard wsl off`) undoes the layer in the running distros, the profile's halves only,
+whatever `wsl.mode` says. The runner is taken out of `wsl.conf` and the owner's command put back
+only when nothing else needs the runner: other scripts in the startup directory, or a preserved
+command edited by hand, keep it — `WslOffKeepsTheBootRunnerWhileTheOwnersScriptsNeedIt`,
+`WslOffRemovesOurFilesAndGivesTheOwnersBootCommandBack`. Only files carrying our marker are
+deleted, each after a backup copy.
 
 ## Error Handling
 

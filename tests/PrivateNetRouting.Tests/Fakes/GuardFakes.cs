@@ -214,7 +214,7 @@ internal sealed class FakeWslRunner : IWslProcessRunner
         {
             // the reading probe (… echo SETTINGS=END) answers with the canned output;
             // the writing scripts (settings/startup) are only recorded
-            if (standardInput.Contains("echo SETTINGS=END"))
+            if (standardInput.Contains("echo SETTINGS=END") || standardInput.Contains("echo OTHERSCRIPTS="))
             {
                 Probes.Add((distro, standardInput));
                 return Task.FromResult(ProbeOutput(distro) + "PNR=ok\n");

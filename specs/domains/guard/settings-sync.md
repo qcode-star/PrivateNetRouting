@@ -76,9 +76,14 @@ is nothing to maintain locally.
 - A top-level Codex key never lands below a table header, where it would belong to that table —
   `CodexPrivacyPutsTheUpdateCheckBeforeTheFirstTable`.
 - Proxy values always name the `AppProxyEndpoint` — `SettingsSyncPointsAtTheUpstreamWhenSkipped`.
-- The sync has no reverse command: the proxy entries it wrote, in the distros too, stay until they
-  are removed by hand (the uninstaller says so). With the chain down the CLI cores that read them
-  have no route — they never fall back to a direct one.
+- With the chain down the CLI cores that read the proxy entries have no route — they never fall
+  back to a direct one. `guard settings off` and `guard wsl off` are the way out, and they take
+  back the proxy half only: an entry goes when it holds what the sync writes (our address, the
+  maintained Codex values); privacy, attribution and foreign values stay —
+  `RemovingTheCodexProxyPartRestoresTheOwnersConfig`,
+  `RemovingTheEnvProxyTakesOnlyTheValuesPointingAtUs`,
+  `RemovingTheClaudeProxyEnvKeepsPrivacyAttributionAndForeignKeys`. The window has no button for
+  it, and "Enable all" has no opposite.
 - The guard never edits `[permissions]` or `default_permissions`: whether the Codex sandbox has
   network is the app's decision.
 - One writer per file: `claude.enabled`/`codex.enabled` split the Windows files between the profiles,

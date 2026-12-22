@@ -114,6 +114,51 @@ public static class ClaudeSettingsShape
     }
 
     /// <summary>
+    /// The proxy env that points at this application removed; NO_PROXY and the fixed proxy
+    /// switch follow only when no proxy key is left for them to serve. The privacy switches and
+    /// the attribution keys stay. Returns whether the root changed.
+    /// </summary>
+    public static bool RemoveProxy(JsonObject root, string proxy, string noProxy)
+    {
+        if (root["env"] is not JsonObject env)
+        {
+            return false;
+        }
+
+        var changed = false;
+        foreach (var key in ProxyEnvKeys)
+        {
+            if (Text(env[key]) is { } value && CodexEnvFile.PointsAt(value, proxy))
+            {
+                changed |= env.Remove(key);
+            }
+        }
+
+        if (!changed || ProxyEnvKeys.Any(env.ContainsKey))
+        {
+            return changed;
+        }
+
+        foreach (var key in NoProxyEnvKeys)
+        {
+            if (Text(env[key]) is { } value && CodexEnvFile.IsOurNoProxy(value, noProxy))
+            {
+                env.Remove(key);
+            }
+        }
+
+        foreach (var (key, value) in ProxyFixedEnv)
+        {
+            if (Text(env[key]) == value)
+            {
+                env.Remove(key);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// Names of the maintained values that are missing or different, empty when the file is in
     /// sync. The proxy env is not listed here — its expected values are config-dependent and the
     /// callers compare them with their own wording.

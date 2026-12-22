@@ -265,4 +265,5 @@ requirements file (one elevation, UAC); `pnr guard settings
 sync` writes the Windows settings.json (proxy env, `NO_PROXY`, the privacy switches and the
 attribution keys); `pnr guard wsl sync` installs the
 startup script and the distro settings.json (backups first, files touched only on an actual
-change); `pnr check` is the CONNECT roundtrip.
+change); `pnr check` is the CONNECT roundtrip. `pnr guard settings off` and `pnr guard wsl off`
+take the proxy entries back out (the privacy and attribution keys stay).

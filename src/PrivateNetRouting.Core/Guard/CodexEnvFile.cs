@@ -81,6 +81,72 @@ public static class CodexEnvFile
         return string.Join(newline, lines) + newline;
     }
 
+    /// <summary>Whether a proxy value names this application: the Windows form or the WSL gateway form of it.</summary>
+    internal static bool PointsAt(string value, string proxy) => value == proxy || IsWslGatewayForm(value, proxy);
+
+    /// <summary>Whether a NO_PROXY value is one this application built, with any set of bypass zones.</summary>
+    internal static bool IsOurNoProxy(string value, string noProxy) =>
+        value == noProxy || value.StartsWith(ClaudeEnvValues.BuildNoProxy([]), StringComparison.Ordinal);
+
+    /// <summary>
+    /// The lines that point at this application removed; NO_PROXY and NODE_USE_ENV_PROXY follow
+    /// only when no proxy line is left for them to serve. Foreign lines survive byte for byte.
+    /// The same instance comes back when there is nothing to remove.
+    /// </summary>
+    public static string Remove(string existing, IReadOnlyDictionary<string, string> values)
+    {
+        var newline = existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var lines = existing.Split('\n').Select(line => line.TrimEnd('\r')).ToList();
+        if (lines.Count > 0 && lines[^1].Length == 0)
+        {
+            lines.RemoveAt(lines.Count - 1);
+        }
+
+        bool IsProxyKey(string key) => key.EndsWith("_PROXY", StringComparison.OrdinalIgnoreCase)
+            && !key.Equals("NO_PROXY", StringComparison.OrdinalIgnoreCase)
+            && !key.Equals("NODE_USE_ENV_PROXY", StringComparison.OrdinalIgnoreCase);
+
+        var removed = lines.RemoveAll(line => EntryLineOf(line) is { } entry
+            && IsProxyKey(entry.Key)
+            && Keys.Contains(entry.Key, StringComparer.OrdinalIgnoreCase)
+            && PointsAt(entry.Value, values["HTTPS_PROXY"]));
+        if (removed == 0)
+        {
+            return existing;
+        }
+
+        if (!lines.Any(line => EntryLineOf(line) is { } entry && IsProxyKey(entry.Key)))
+        {
+            lines.RemoveAll(line => EntryLineOf(line) is { } entry
+                && ((entry.Key.Equals("NO_PROXY", StringComparison.OrdinalIgnoreCase) && IsOurNoProxy(entry.Value, values["NO_PROXY"]))
+                    || (entry.Key.Equals("NODE_USE_ENV_PROXY", StringComparison.OrdinalIgnoreCase) && entry.Value == values["NODE_USE_ENV_PROXY"])));
+        }
+
+        return lines.Count == 0 ? "" : string.Join(newline, lines) + newline;
+    }
+
+    /// <summary><see cref="Remove"/> on the file of codex.envPath, after a backup.</summary>
+    public static (bool Written, string? BackupPath) Delete(AppConfig config)
+    {
+        var path = config.Codex.EnvPath;
+        if (!File.Exists(path))
+        {
+            return (false, null);
+        }
+
+        var existing = File.ReadAllText(path);
+        var updated = Remove(existing, Values(config));
+        if (updated == existing)
+        {
+            return (false, null);
+        }
+
+        var backup = ClaudeSettingsGuard.Backup(path);
+        AtomicFile.Write(path, updated);
+        ClaudeSettingsGuard.PruneBackups(path);
+        return (true, backup);
+    }
+
     /// <summary>
     /// Whether the text holds every maintained key with the expected value. The proxy addresses
     /// accept both resting forms the tooling writes: the exact Windows values, or the WSL gateway
