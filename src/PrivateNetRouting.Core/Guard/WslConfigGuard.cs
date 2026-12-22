@@ -1171,8 +1171,9 @@ public sealed class WslConfigGuard(
     }
 
     /// <summary>
-    /// Value of the [boot] command key (unquoted); null when the section, the key or the
-    /// value is missing or empty. Other sections and comment lines are ignored.
+    /// Value of the [boot] command key as WSL reads it (see UnescapeWslConfValue); null when
+    /// the section, the key or the value is missing or empty. Other sections and comment lines
+    /// are ignored.
     /// </summary>
     internal static string? ExtractBootCommand(string? wslConfText)
     {
@@ -1207,16 +1208,59 @@ public sealed class WslConfigGuard(
                 continue;
             }
 
-            var value = line[(eq + 1)..].Trim();
-            if (value.Length >= 2 && value[0] == value[^1] && (value[0] == '"' || value[0] == '\''))
-            {
-                value = value[1..^1].Trim();
-            }
-
+            var value = UnescapeWslConfValue(line[(eq + 1)..].Trim()).Trim();
             return value.Length == 0 ? null : value;
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// A wsl.conf value the way WSL parses it: the escapes `\\`, `\"`, `\n`, `\t`, `\b` are
+    /// decoded (any other backslash is literal), an unescaped double quote toggles quoting and
+    /// is dropped, `#` outside quotes starts a comment; single quotes are ordinary characters.
+    /// </summary>
+    private static string UnescapeWslConfValue(string raw)
+    {
+        var value = new StringBuilder(raw.Length);
+        var quoted = false;
+        for (var i = 0; i < raw.Length; i++)
+        {
+            var c = raw[i];
+            if (c == '\\' && i + 1 < raw.Length)
+            {
+                char? decoded = raw[i + 1] switch
+                {
+                    '\\' => '\\',
+                    '"' => '"',
+                    'n' => '\n',
+                    't' => '\t',
+                    'b' => '\b',
+                    _ => null,
+                };
+                if (decoded is not null)
+                {
+                    value.Append(decoded.Value);
+                    i++;
+                    continue;
+                }
+            }
+
+            if (c == '"')
+            {
+                quoted = !quoted;
+                continue;
+            }
+
+            if (c == '#' && !quoted)
+            {
+                break;
+            }
+
+            value.Append(c);
+        }
+
+        return value.ToString();
     }
 
     /// <summary>
@@ -1226,7 +1270,12 @@ public sealed class WslConfigGuard(
     /// </summary>
     internal static string SetBootCommand(string? original, string command)
     {
-        var escaped = command.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
+        var escaped = command
+            .Replace("\\", "\\\\", StringComparison.Ordinal) // first: the other escapes add backslashes
+            .Replace("\"", "\\\"", StringComparison.Ordinal)
+            .Replace("\n", "\\n", StringComparison.Ordinal)
+            .Replace("\t", "\\t", StringComparison.Ordinal)
+            .Replace("\b", "\\b", StringComparison.Ordinal);
         var line = $"command=\"{escaped}\"";
         if (string.IsNullOrEmpty(original))
         {

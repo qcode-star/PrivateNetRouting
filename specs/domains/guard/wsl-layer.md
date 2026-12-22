@@ -37,8 +37,10 @@ from inside itself (`PNR_BOOT_RUNNER_ACTIVE`), so a command shape the planner do
 recognize cannot loop at boot.
 
 `SetBootCommand` edits only the `[boot] command` line of `wsl.conf`; everything else survives
-byte for byte. The runner executes every executable script of the startup dir in name order
-(skipping `*.pnr-bak-*`/`*.bak-*`), logs to `/var/log/wsl-boot.log`, and continues past a
+byte for byte. The command is read the way WSL reads it (the escapes `\\`, `\"`, `\n`, `\t`,
+`\b` decoded, unescaped double quotes dropped, `#` outside quotes starting a comment, single
+quotes kept), so an adopted foreign command runs as it did from `wsl.conf`. The runner
+executes every executable script of the startup dir in name order (skipping `*.pnr-bak-*`/`*.bak-*`), logs to `/var/log/wsl-boot.log`, and continues past a
 failing script unless `FAIL_FAST=true`. The already-done marker is the `PNR-BOOT-RUNNER` line
 inside the runner.
 

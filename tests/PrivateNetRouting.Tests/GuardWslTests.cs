@@ -945,6 +945,29 @@ public partial class GuardTests
         Assert.True(guardAt >= 0 && exportAt > guardAt && loopAt > exportAt, runner);
     }
 
+    [Theory]
+    [InlineData("docker start things")]
+    [InlineData("sh -c \"echo ready > /tmp/x\"")]
+    [InlineData("printf 'a\\n' # not a comment")]
+    [InlineData("echo \\\"quoted\\\"")]
+    [InlineData("echo one\n\techo two\b.")]
+    public void BootCommandSurvivesAWslConfRoundTrip(string command)
+    {
+        var conf = WslConfigGuard.SetBootCommand("[boot]\nsystemd=true\n", command);
+
+        Assert.Equal(command, WslConfigGuard.ExtractBootCommand(conf));
+    }
+
+    [Theory]
+    [InlineData("command=service docker start # at boot", "service docker start")]
+    [InlineData("command=\"echo #1\" # at boot", "echo #1")]
+    [InlineData("command=sh -c \"a b\"", "sh -c a b")]
+    [InlineData("command=echo \\\"a\\\"", "echo \"a\"")]
+    [InlineData("command='echo a'", "'echo a'")]
+    [InlineData("command=a\\qb", "a\\qb")]
+    public void BootCommandIsReadTheWayWslConfParsesIt(string line, string expected) =>
+        Assert.Equal(expected, WslConfigGuard.ExtractBootCommand($"[boot]\n{line}\n"));
+
     [Fact]
     public void WslBootLayerPlanAndWslConfEdits()
     {
