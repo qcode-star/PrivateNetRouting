@@ -20,103 +20,64 @@ successful ban apply or removal ends in live probes, never "it should work".
 
 ## Core Types
 
-```csharp
-public enum GuardState { On, Off, Partial, Unknown }
-
-public sealed record GuardSnapshot(/* six layer statuses */);
-// LocalBanStatus, EgressPolicyStatus, ClaudeSettingsStatus, CodexSettingsStatus,
-// SystemProxyStatus, WslConfigStatus — each carries GuardState + a reason/detail
-
-public sealed record BanLiveChecks(bool? DnsBlocked, string DnsDetail,
-    bool? DirectBlocked, string DirectDetail, bool? ProxiedAlive, string ProxiedDetail);
-```
+`GuardState { On, Off, Partial, Unknown }` is the one vocabulary of every layer; each layer has its
+own status record with a reason (`GuardModel.cs`), a `GuardSnapshot` carries all six.
 
 ## Flow
 
 ```
-GetStatusAsync -> six independent layer reads (a throwing layer is Unknown + reason,
-                  one broken layer never takes the snapshot down)
-operations:
-  BanAsync(on/off)     -> one elevation (--elevated-guard-ban-on/off) -> LiveChecksAsync
-  PolicyAsync(on/off)  -> one elevation (--elevated-guard-policy-on/off): Claude HKLM policy +
-                          Codex requirements.toml
-  AllAsync(on/off)     -> one elevation (--elevated-guard-all-on/off) = ban + policy -> LiveChecks
-  EnableAllAsync()     -> one elevation (all-on) then settings sync then WSL sync (best-effort,
-                          each failure isolated) then LiveChecks, whatever failed
-  SyncSettingsAsync()  -> Claude settings.json + Codex config.toml/.env   (no elevation)
-  SyncWslAsync()       -> the distro layer                              (no elevation)
-  SetSystemProxyAsync(on/off)                                          (no elevation)
+status:     six independent layer reads -> GuardSnapshot -> GuardAggregate (the collapsed card)
+ban/policy: one elevation per action, "all on/off" included -> live probes when the ban changed
+settings, WSL, system proxy: no elevation
+enable all: elevated ban + policy -> settings -> WSL -> probes; a failed step does not stop the next
 ```
 
-Layer verdicts:
+What a state means:
 
-| Layer | `On` requires | `Partial` | `Off` |
-|---|---|---|---|
-| Local ban | hosts block present+current AND NRPT > 0 AND firewall > 0, all current with config | any layer present but missing/stale | nothing present |
-| Egress policy | each enabled app's half is in place: Claude — `egressProxyUrl` = expected AND `disableWslSessions=0` AND `disableAutoUpdates=1`; Codex — the requirements file up to date | one half in place / a value wrong / requirements present but lagging or unreadable | no enabled app carries any policy (no Claude url and no Codex requirements) |
-| Claude settings | full proxy env in sync AND zero privacy/attribution drift | any drift | file absent; app disabled in config |
-| Codex settings | `respect_system_proxy=false`, `system_proxy_fallback=false`, the network_proxy block, the privacy switches and `.env` up to date | any of them missing/wrong | both files absent; app disabled in config |
-| WSL | every enabled check of every configured distro matches | mixed / unknown gateway | layer off / every distro off |
-| SystemProxy | enabled AND ours AND no PAC/AutoDetect override | enabled otherwise | disabled |
-
-The WSL layer status is `Unknown` when any configured distro cannot be judged (stopped, not
-installed, probe failed). The collapsed-card aggregate counts active distros only. With
-`wsl.mode=on` and a failing `wsl.exe` the layer is `Unknown` with no distro to judge, so it has no
-vote either: the WSL row shows `Unknown` with the reason and the card is folded from the other
-layers.
-
-**Live probes** (`LiveChecksAsync`, after every successful ban change): DNS resolution of each
-`guard.banProbes` name (`HostNotFound`/`NoData` = blocked), a direct HTTPS GET with proxies
-off (connection error/timeout = blocked; TLS errors and responses = open), and the proxied
-CONNECT roundtrip through the chain (down = "skipped", not a verdict). Combined: any open =
-open; all blocked = blocked; otherwise null ("not checked").
+- `On` — everything the layer maintains is present **and** equals the config; `Partial` — something
+  is present but missing, stale or overridden; `Off` — nothing of it is present, or the layer or its
+  app is off in the config; `Unknown` — it could not be read. A read failure is never `Off` or `On`
+  (an unreadable Codex requirements file makes the policy `Partial`).
+- An unmanaged layer, a disabled app, the system proxy and a distro that is stopped or absent have
+  no vote in the card. With `wsl.mode=on` and a failing `wsl.exe` the WSL row says `Unknown`, but
+  has no vote either: nothing can leak through a WSL that does not run, and a vote would keep
+  offering "enable all" with its UAC prompt.
 
 ## Invariants
 
-- A ban is `On` only when all three local layers are present **and** current with the config —
-  a lagging layer makes it `Partial`, and the card re-offers the apply.
-- A malformed maintained file (unparseable `settings.json`, unterminated hosts block) is never
-  rewritten: status `Unknown`/refusal instead.
-- An app disabled in the config (`claude.enabled`/`codex.enabled=false`) is skipped on the
-  Windows side: no file of it there is written or created, policy on/off neither applies nor
-  removes its managed policy, and its half has no vote in the policy and settings status. The
-  WSL layer is switched by `wsl.syncClaude`/`wsl.syncCodex` alone ([WSL layer](wsl-layer.md)).
-- The elevated helper pins system locations (PowerShell, hosts file) regardless of config.
-- `GuardAggregate` treats SystemProxy as non-voting; a layer with no verdict has no vote;
-  Unknown dominates; all voting layers on = all-on.
-- A profile owns the machine-wide values by config: `guard.managePolicy=false` /
-  `guard.manageSystemProxy=false` make the layer display-only - not judged, not voted, never
-  applied or removed (the GUI disables the policy buttons, the CLI refuses, the elevated
-  combined action skips the policy). `guard.managePolicy` owns both machine-wide managed
-  configurations: the Claude HKLM policy and the Codex requirements file. The ban is shared by
-  design: one set of identifiers, the same lists in every profile; either profile may toggle it
-  for the machine ([Profiles](../configuration/profiles.md)).
+- A ban that lags the config is `Partial`, never `On` — `ABanLaggingBehindTheConfigIsPartialNotOn`,
+  `ABanWithFirewallRulesThatDoNotBlockIsPartial`.
+- One broken layer never takes the snapshot down — `OneFailingLayerDoesNotTakeTheWholeSnapshotDown`;
+  among voting layers `Unknown` dominates — `SummaryFoldsLayersUnknownDominatesAndMixesArePartial`.
+- Every successful ban change, removal included, ends in live probes —
+  `AllRunsOneCombinedElevatedCommandWithLiveChecks`,
+  `EnableAllRunsEveryStepPastFailuresAndKeepsTheLiveVerdict`.
+- A malformed maintained file is never rewritten: the status or the action says why instead.
+- An app disabled in the config is left alone on the Windows side: nothing of it is written,
+  created, applied or removed — `SettingsSyncAndStatusSkipAnApplicationOffInTheConfig`,
+  `ElevatedPolicySkipsTheClaudeHalfWhenClaudeIsOff`. The distro files follow
+  `wsl.syncClaude`/`wsl.syncCodex` alone ([WSL layer](wsl-layer.md)).
+- The machine-wide policy (Claude registry + Codex requirements) and the per-user system proxy have
+  one owning profile; the others show them and refuse to change them —
+  `PolicyAndSystemProxyActionsAreRefusedWhenTheProfileDoesNotManageThem`,
+  `ElevatedAllSkipsThePolicyWhenTheProfileDoesNotManageIt`. The ban is one shared set: either
+  profile toggles it for the machine ([Profiles](../configuration/profiles.md)).
+- The elevated helper uses the system PowerShell, hosts file and requirements path whatever the
+  config says: the config is user-writable — `ElevatedHelperPinsPowerShellAndHostsToTheSystem`.
+- Names, subnets and identifiers from the config are validated before they reach a system layer —
+  `ValidatorRejectsMalformedBanListsAndUnsafeWslPathsAndNames`,
+  `ValidatorRejectsUnsafeGuardIdentifiersAndFirewallGroupWildcards`.
 
 ## Configuration
 
-`guard.*` (rule identifiers — the app maintains one ban with these identifiers, never a
-parallel one):
+`guard.*`; keys, defaults and comments are in `config/appsettings.example.json`. What is easy to get
+wrong:
 
-| Key | Default | Notes |
-|---|---|---|
-| `hostsFile` | `%SystemRoot%\System32\drivers\etc\hosts` | env vars expanded |
-| `hostsBeginMarker` / `hostsEndMarker` / `hostsComment` | managed-block markers | exact-line matches |
-| `nrptRuleName` / `nrptComment` | rule identifiers | DisplayName/Comment of the one NRPT rule; single-line, ruleName non-empty |
-| `firewallGroup` | rule identifier | Group of the firewall Block rules; single-line, non-empty, no wildcards `* ? [ ]`, no leading `@` |
-| `managePolicy` | `true` | false - another profile owns the machine-wide managed policy (Claude registry + Codex requirements) |
-| `manageSystemProxy` | `true` | false - another profile owns the per-user WinINET switch |
-| `banProbes` | 2 probe names | inside ban trees, outside hosts lists |
-
-The validator requires every `banHosts`, `banTrees` and `guard.banProbes` entry to be a plain
-host name (ASCII letters, digits, `-`, `_`; no leading or trailing dot), every `firewallSubnets`
-entry to be an IP address or subnet, the hosts markers to be non-empty single lines and the hosts
-comment a single line.
-
-The name lists themselves (`claude.banHosts/banTrees/firewallSubnets`, same for `codex`) live
-in the app sections; the union is exposed as `BanHosts`/`BanTrees`/`FirewallSubnets`. The Codex
-requirements path is `codex.requirementsPath` (default
-`%ProgramData%\OpenAI\Codex\requirements.toml`); the elevated helper pins it to the system
-location like the hosts file.
+- `nrptRuleName`, `firewallGroup` and the hosts markers identify the one ban: after a change of
+  them the ban applied earlier is no longer recognized, so turn it off first.
+- Each `banProbes` name sits inside a ban tree but outside the hosts lists, otherwise the probe
+  does not test NRPT.
+- The ban lists live in the app sections (`claude.*`, `codex.*`); the guard applies their union.
 
 ## Extension Points
 

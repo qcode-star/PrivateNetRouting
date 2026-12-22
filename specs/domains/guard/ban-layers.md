@@ -16,69 +16,43 @@ probes that verify a change on real traffic.
 
 ## Behavior
 
-**Hosts block** (`HostsFileBlock.Apply/Remove/Read`): begin marker line, optional comment,
-`0.0.0.0 <domain>` lines (the union of `banHosts`), end marker. `Apply` is idempotent (an
-equal block is a no-op); `Remove` no-ops when absent; a missing hosts file (e.g. a custom path
-not created yet) is treated as empty and created by the rewrite (parent directories included).
-An unterminated block (begin without end) makes `Read` report "present, 0 entries, not current"
-and `Apply`/`Remove` **refuse**
-("refusing to rewrite it"). The rewrite is encoding-preserving (UTF-8 BOM kept, Latin-1
-fallback), CRLF, atomic (`File.Replace` from a temp file), retrying sharing violations; foreign
-lines are untouched.
+Each layer closes what the others cannot ([ADR-004](../../decisions/004-three-layer-ban.md)):
 
-**NRPT** (`BuildNrptScript`): one rule for all subtrees — `-Namespace` = every `banTrees` apex
-in both spellings (apex and `.<apex>`), `-NameServers 127.0.0.1`, `-DisplayName =
-guard.nrptRuleName`, `-Comment = guard.nrptComment`; remove-then-add (idempotent), `DnsClient`
-cmdlets.
+| Layer | Closes | Shape |
+|---|---|---|
+| hosts | finite known names | one block between the config markers, `0.0.0.0 <name>` |
+| NRPT | whole subtrees | one rule, every apex as `<apex>` and `.<apex>`, answered by `127.0.0.1` |
+| firewall | direct-by-IP | one group, outbound Block, one rule per address family |
 
-**Firewall** (`BuildFirewallScript`): rules grouped by address family (a subnet containing `:`
-is IPv6), each `New-NetFirewallRule -DisplayName "<nrptRuleName>: <family>" -Group
-<guard.firewallGroup> -Direction Outbound -Action Block -Profile Any -RemoteAddress <subnets>`;
-the group is removed first (idempotent). Both scripts use `$ErrorActionPreference='Stop'` and
-the shared `ShellQuoting.PowerShellSingleQuote` escaping (the ASCII apostrophe and U+2018..U+201B
-are doubled). The config validator keeps `guard.nrptRuleName` and `guard.firewallGroup` non-empty
-single-line values, `guard.nrptComment` single-line, and rejects firewall wildcards (`* ? [ ]`) or
-a leading `@` in `guard.firewallGroup` (PowerShell treats `-Group` as a mask).
-
-**Staleness** (`BanLayersMatch`): the applied NRPT namespaces and firewall subnets must
-exactly cover the configured `BanTrees`/`FirewallSubnets` (mask-vs-prefix spellings
-normalized). A lagging layer -> `LocalBanStatus.Stale` -> the whole ban reads `Partial`.
-
-**Effective rules**: the status counts the group's rules that are enabled, outbound and `Block`;
-any other rule of the group -> `Partial` (`FirewallInactiveRules`; re-applying the ban restores
-them). A switched-off Windows Firewall profile (read from `ActiveStore`) is a warning in the
-status, window and diagnostics details and does not change the state.
-
-**Live probes** (after every successful apply/remove; `EnableAllAsync` probes whatever failed): DNS probe (`Dns.GetHostAddressesAsync` —
-`HostNotFound`/`NoData` = blocked), direct probe (HTTPS GET with `UseProxy=false`, 6 s connect
-/ 8 s total — connection error or timeout = blocked; TLS errors and responses = open; only
-reached when DNS resolves), proxied probe (the chain's CONNECT roundtrip — chain down =
-skipped). Combined verdict: any open -> open; all blocked -> blocked; else null.
-
-**Elevation**: apply/remove run in the elevated helper (`--elevated-guard-ban-*`) — including
-the DNS cache flush (tolerant) and the post-apply DNS probes (warn-only). The elevated removal
-removes each layer independently and raises `BanPartiallyRemovedException` after all attempts
-if any layer stayed; `BanAsync` surfaces that detail as an `IOException`.
+- A layer is compared with the config, not just found: a lagging one makes the ban `Partial`, and
+  re-applying fixes it. So do rules of the group that are disabled or do not block.
+- A switched-off Windows Firewall profile is a warning, not a state: re-applying the ban cannot fix it.
+- Live probes per `guard.banProbes` name: DNS, then a direct HTTPS request (only when DNS resolves),
+  then the proxied roundtrip. A TLS error means the host was reached, so the path is open. Any open
+  probe makes the verdict open; what was not exercised is "not checked", never "blocked".
 
 ## Error Handling
 
-- An unterminated hosts block is never rewritten.
-- A partial ban removal reports which layer stayed (`BanPartiallyRemovedException`).
-- A malformed layers-state output (`ParseLayersState`) makes the layer read `Unknown`.
-- The firewall service being down is detected up front (`Get-NetFirewallProfile` probe) rather
-  than misreported as "no rules".
+- Removal attempts every layer and then reports the ones that stayed —
+  `ElevatedBanOffWithAnUnterminatedHostsBlockStillRemovesTheOtherLayers`,
+  `ElevatedBanOffWithAFailingNrptRemovalStillRemovesTheFirewallAndThePolicy`.
+- An unreadable layer makes the ban `Unknown`, not "no rules" —
+  `ABrokenBanLayerOutputIsReportedAsUnknown`, `HostsReadFailureIsNotReportedAsAbsent`.
+- A failed or partial change reports its error without probing; only "enable all" probes anyway.
 
 ## Invariants
 
-- The block content is exactly the configured name list in hosts form — no ad-hoc additions.
-- Apply/remove of every layer is idempotent (remove-then-add / add-if-different).
-- Every successful ban change ends with the full live probe triple — including a removal. A
-  failed or partial change reports its error without probing (`EnableAllAsync` excepted).
-- The application maintains one ban per `guard.*` identifiers; a foreign rule with another
-  name is never touched.
-- Profiles do not create parallel bans: both carry the same identifiers and lists, the last
-  apply is idempotent, and either profile's enable/disable acts on the one shared ban
-  ([Profiles](../configuration/profiles.md)).
+- A hosts block without its end marker is never rewritten: its extent is unknown and foreign lines
+  could be lost — `HostsBlockWithoutEndMarkerIsNeverRewritten`.
+- Foreign hosts lines and the file encoding survive —
+  `HostsApplyPreservesNonAsciiForeignLines`, `HostsApplyPreservesUtf8BomAndText`.
+- Applying and removing are idempotent; there is one ban per set of `guard.*` identifiers, never a
+  parallel one, and rules with other names are not touched.
+- Config values reach the elevated PowerShell only through `ShellQuoting.PowerShellSingleQuote`: it
+  also doubles the typographic quotes PowerShell accepts as an apostrophe —
+  `BanScriptsEscapeTypographicSingleQuotes`.
+- A verdict needs evidence: `ProbeVerdictsCombineAnyOpenProbeMakesItOpen`,
+  `ElevatedProbeTimeoutIsNotEstablishedRatherThanBlocked`.
 
 ## Related Specs
 
