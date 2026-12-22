@@ -1039,6 +1039,20 @@ public class UpdaterTests : IDisposable
     }
 
     [Fact]
+    public async Task ACorruptCachedPackageIsDiscardedSoTheNextRunRedownloadsIt()
+    {
+        var target = Path.Combine(_config.Claude.Update.CacheDir, "Claude-broken.msix");
+        Directory.CreateDirectory(_config.Claude.Update.CacheDir);
+        await File.WriteAllBytesAsync(target, new byte[4096]); // right size, not a ZIP
+        var updater = Create();
+
+        var error = await Assert.ThrowsAsync<PackageVerificationException>(() => updater.VerifyAsync(target, CancellationToken.None));
+
+        Assert.Contains("damaged", error.Message);
+        Assert.False(File.Exists(target));
+    }
+
+    [Fact]
     public void MsixWithoutManifestYieldsNullIdentity()
     {
         var path = Path.Combine(_root, "empty.msix");

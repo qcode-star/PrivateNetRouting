@@ -1523,6 +1523,7 @@ public partial class MainWindow : Window
 
         if (_chainBusy || _launchBusy)
         {
+            _viewModel.SetCheckResult("Main.Launch.BusyRetry");
             return;
         }
 
@@ -1557,6 +1558,7 @@ public partial class MainWindow : Window
         // card's operations use, so a concurrent start would leave Stop cancelling the wrong one
         if (_chainBusy || _launchBusy)
         {
+            _viewModel.SetCheckResult("Main.Launch.BusyRetry");
             return;
         }
 
@@ -2655,6 +2657,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(CanChainUp));
         OnPropertyChanged(nameof(CanChainDown));
         OnPropertyChanged(nameof(CanStopApps));
+        OnPropertyChanged(nameof(CanLaunch));
     }
 
     public void SetCheckResult(string key, params object?[] args)

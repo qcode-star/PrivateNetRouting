@@ -324,6 +324,33 @@ public class WatchdogTests : IDisposable
         Assert.Contains("timeout 20 \"$exe\" --stop", WslAppHostStopper.Script(stopClaude: true, stopCodex: false));
     }
 
+    [Fact]
+    public async Task ListingFailureIsARunFailureNotNothingRunning()
+    {
+        var stopper = new WslAppHostStopper(["d1"], stopClaude: true, stopCodex: false, new FailingListingWsl());
+
+        var error = await Assert.ThrowsAsync<IOException>(() => stopper.StopAsync(CancellationToken.None));
+
+        Assert.Contains("exit 5", error.Message);
+    }
+
+    [Fact]
+    public void DistroListingParsesTheDefaultMarkerAndNuls()
+    {
+        var names = WslDistroListing.Parse("* Debian-12\0\r\nUbuntu\0\r\n");
+
+        Assert.Equal(["Debian-12", "Ubuntu"], names);
+    }
+
+    private sealed class FailingListingWsl : IWslProcessRunner
+    {
+        public Task<string> RunAsync(IReadOnlyList<string> arguments, string? standardInput, Encoding outputEncoding, CancellationToken ct) =>
+            Task.FromResult("");
+
+        public Task<WslProcessResult> RunWithResultAsync(IReadOnlyList<string> arguments, string? standardInput, Encoding outputEncoding, CancellationToken ct) =>
+            Task.FromResult(new WslProcessResult(5, "", "WSL service is unavailable"));
+    }
+
     /// <summary>wsl.exe that never returns for the hanging distro and answers STATE=stopped for the others.</summary>
     private sealed class HangingWsl(string hangingDistro, string listing) : IWslProcessRunner
     {

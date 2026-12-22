@@ -157,6 +157,7 @@ public partial class CodexUpdateWindow : Window
             _wslBefore = await CheckWslAsync(ct);
             if (check.StoreUnavailable)
             {
+                SetStep(0, ChainStepStatus.Failed);
                 SetDetailKey("CodexUpdate.Check.StoreUnavailable");
                 Finish(success: false);
                 return;
@@ -409,8 +410,10 @@ public partial class CodexUpdateWindow : Window
     private void MarkCurrentStepFailed()
     {
         // Check is index 0; the update itself (download or install) fails step 1 while it is the
-        // active one — the install step only after the poll handed the work over to it
-        var index = _states[2] == ChainStepStatus.Active ? 2
+        // active one — the install step only after the poll handed the work over to it. The check
+        // is tested first: on a failure inside CheckAsync it is still the active step.
+        var index = _states[0] == ChainStepStatus.Active ? 0
+            : _states[2] == ChainStepStatus.Active ? 2
             : _states[1] is ChainStepStatus.Active or ChainStepStatus.Pending ? 1
             : 0;
         if (_states[index] is ChainStepStatus.Pending or ChainStepStatus.Active)

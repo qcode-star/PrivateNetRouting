@@ -924,6 +924,67 @@ public class GuardTests : IDisposable
     // ----- the managed network proxy block of config.toml -----
 
     [Fact]
+    public void CodexNetworkProxyQuotedBooleansAreNotUpToDateAndAreRewritten()
+    {
+        var existing =
+            "[features.network_proxy]\nenabled = \"true\"\nallow_upstream_proxy = true\nenable_socks5 = \"false\"\n\n"
+            + "[features.network_proxy.domains]\n\"*\" = \"allow\"\n";
+
+        Assert.False(CodexSettingsGuard.NetworkProxyUpToDate(existing)); // quoted strings are not TOML booleans
+        var applied = CodexSettingsGuard.ApplyNetworkProxy(existing);
+
+        Assert.Contains("\nenabled = true\n", applied);
+        Assert.Contains("\nallow_upstream_proxy = true\n", applied);
+        Assert.Contains("\nenable_socks5 = false\n", applied);
+        Assert.True(CodexSettingsGuard.NetworkProxyUpToDate(applied));
+    }
+
+    [Fact]
+    public void CodexRequirementsInlineFeaturesRoundTripRemovesTheKeys()
+    {
+        const string existing = "keep = 1\nfeatures = { in_app_updates = false, daemon_updates = false, other = \"x\" }\n";
+
+        var applied = CodexSettingsGuard.ApplyRequirements(existing);
+        Assert.True(CodexSettingsGuard.ReadRequirements(applied).UpToDate);
+
+        var removed = CodexSettingsGuard.RemoveRequirements(applied);
+        Assert.NotNull(removed);
+        Assert.DoesNotContain("in_app_updates", removed);
+        Assert.DoesNotContain("daemon_updates", removed);
+        Assert.Contains("other = \"x\"", removed);
+        Assert.Contains("keep = 1", removed);
+        Assert.Null(CodexSettingsGuard.RemoveRequirements("features = { in_app_updates = false, daemon_updates = false }\n"));
+    }
+
+    [Fact]
+    public async Task WslSyncScriptsUsePrivateUniqueTempFilesAndCleanThemUp()
+    {
+        var settings = WslConfigGuard.BuildStartupScript("u1", 18082);
+        Assert.Contains("pnr-tmp.%d", settings);
+        // the sync passes: mktemp, umask 077, cleanup trap and no fixed-name /tmp path
+        const string existing = "SCRIPT=missing\nPROXYENV=missing\nRUNNER=missing\nWSLCONF=missing\nSETTINGS=missing\n";
+        var runner = new FakeWslRunner
+        {
+            Installed = ["d1"],
+            Running = ["d1"],
+            ProbeOutput = _ => existing,
+            WriteOutput = "RUNNER=written\nWSLCONF=written\nSETTINGS=written\nSCRIPT=written\nENVFILE=written\nCODEXCFG=written\nPNR=ok\n",
+        };
+        var guard = new WslConfigGuard(WslConfig("on", ("d1", "u1")), runner, gatewayProvider: () => IPAddress.Parse("192.0.2.1"));
+        await guard.SyncAsync(CancellationToken.None);
+
+        var scripts = runner.Scripts.Where(s => !s.Script.Contains("CLAUDEDIR=chowned")).Select(s => s.Script).ToList();
+        Assert.NotEmpty(scripts);
+        foreach (var script in scripts)
+        {
+            Assert.Contains("umask 077", script);
+            Assert.Contains("mktemp /tmp/.pnr-", script);
+            Assert.Contains("trap '[ -n \"$NEW\" ] && rm -f -- \"$NEW\"' EXIT", script);
+            Assert.DoesNotContain("NEW=\"/tmp/", script); // no fixed /tmp name, only mktemp templates
+        }
+    }
+
+    [Fact]
     public void CodexNetworkProxyBlockIsAddedAndIdempotent()
     {
         var applied = CodexSettingsGuard.ApplyNetworkProxy(
@@ -2046,7 +2107,13 @@ public class GuardTests : IDisposable
         var script = Encoding.UTF8.GetString(Convert.FromBase64String(payload));
         Assert.Contains("USER_NAME='u1'", script);
         Assert.Contains("PORT=18082", script);
-        Assert.Contains("env['HTTPS_PROXY'] = proxy", script);
+        Assert.Contains("for key in proxy_keys:", script);
+        Assert.Contains("env[key] = proxy", script);
+        foreach (var key in ClaudeSettingsShape.ProxyEnvKeys)
+        {
+            Assert.Contains($"'{key}'", script);
+        }
+
         Assert.DoesNotContain("env['NO_PROXY']", script); // the startup script does not touch NO_PROXY (mentioned only in a comment)
 
         // the boot-time writer must never wipe an unparseable settings.json: it reads with a

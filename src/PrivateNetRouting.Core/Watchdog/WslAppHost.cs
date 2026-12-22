@@ -33,15 +33,63 @@ public interface IWslAppHost
     Task<WslHostStopResult> StopAsync(CancellationToken ct);
 }
 
+/// <summary>One wsl.exe invocation: its exit code and the two character streams kept apart.</summary>
+public sealed record WslProcessResult(int ExitCode, string StandardOutput, string StandardError)
+{
+    /// <summary>The historical combined view (stdout followed by stderr) the script callers parse.</summary>
+    public string Combined => StandardOutput + StandardError;
+}
+
 /// <summary>Running wsl.exe with arguments and optional stdin (a fake for tests).</summary>
 public interface IWslProcessRunner
 {
     Task<string> RunAsync(IReadOnlyList<string> arguments, string? standardInput, Encoding outputEncoding, CancellationToken ct);
+
+    /// <summary>
+    /// The structured form: exit code and stdout/stderr separately. The default implementation
+    /// adapts a plain <see cref="RunAsync"/> fake as a successful combined answer.
+    /// </summary>
+    async Task<WslProcessResult> RunWithResultAsync(IReadOnlyList<string> arguments, string? standardInput, Encoding outputEncoding, CancellationToken ct) =>
+        new(0, await RunAsync(arguments, standardInput, outputEncoding, ct), "");
+}
+
+/// <summary>The distro list of `wsl --list` in every place, with its exit code checked and one trimming rule.</summary>
+public static class WslDistroListing
+{
+    /// <summary>Names from `wsl --list` output: UTF-16LE with possible NULs, a `*` default marker and CRLF.</summary>
+    public static IReadOnlyList<string> Parse(string output) =>
+        output.Split('\n')
+            .Select(line => line.Replace("\0", "").Trim().TrimStart('*').Trim())
+            .Where(line => line.Length > 0)
+            .ToList();
+
+    /// <summary>Runs `wsl --list &lt;flag&gt; --quiet`; a non-zero exit code is a listing failure, never an empty list.</summary>
+    public static async Task<IReadOnlyList<string>> ListAsync(IWslProcessRunner wsl, string flag, CancellationToken ct)
+    {
+        var result = await wsl.RunWithResultAsync(["--list", flag, "--quiet"], null, Encoding.Unicode, ct);
+        if (result.ExitCode != 0)
+        {
+            var detail = result.StandardError.Trim();
+            if (detail.Length == 0)
+            {
+                detail = result.StandardOutput.Trim();
+            }
+
+            throw new IOException($"wsl.exe --list {flag} --quiet failed (exit {result.ExitCode}){(detail.Length > 0 ? $": {detail}" : "")}");
+        }
+
+        return Parse(result.StandardOutput);
+    }
 }
 
 public sealed class WslProcessRunner : IWslProcessRunner
 {
-    public async Task<string> RunAsync(IReadOnlyList<string> arguments, string? standardInput, Encoding outputEncoding, CancellationToken ct)
+    private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
+    public async Task<string> RunAsync(IReadOnlyList<string> arguments, string? standardInput, Encoding outputEncoding, CancellationToken ct) =>
+        (await RunWithResultAsync(arguments, standardInput, outputEncoding, ct)).Combined;
+
+    public async Task<WslProcessResult> RunWithResultAsync(IReadOnlyList<string> arguments, string? standardInput, Encoding outputEncoding, CancellationToken ct)
     {
         var info = new ProcessStartInfo("wsl.exe")
         {
@@ -52,6 +100,9 @@ public sealed class WslProcessRunner : IWslProcessRunner
             RedirectStandardInput = standardInput is not null,
             StandardOutputEncoding = outputEncoding,
             StandardErrorEncoding = outputEncoding,
+            // the scripts carry Windows paths (a user profile may be non-ASCII): UTF-8 bytes are
+            // what bash expects, never the console OEM code page the default would pick
+            StandardInputEncoding = Utf8NoBom,
         };
         foreach (var argument in arguments)
         {
@@ -86,7 +137,9 @@ public sealed class WslProcessRunner : IWslProcessRunner
         }
 
         await process.WaitForExitAsync(ct);
-        return await stdoutTask + await stderrTask;
+        var stdout = await stdoutTask;
+        var stderr = await stderrTask;
+        return new WslProcessResult(process.ExitCode, stdout, stderr);
     }
 
     /// <summary>
@@ -125,24 +178,19 @@ public sealed class WslAppHostStopper(
 
     public async Task<WslHostStopResult> StopAsync(CancellationToken ct)
     {
-        string listing;
+        IReadOnlyList<string> running;
         using (var listCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             listCts.CancelAfter(ListTimeout);
             try
             {
-                listing = await wsl.RunAsync(["--list", "--running", "--quiet"], null, Encoding.Unicode, listCts.Token);
+                running = await WslDistroListing.ListAsync(wsl, "--running", listCts.Token);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
                 throw new IOException($"wsl.exe --list did not answer within {ListTimeout.TotalSeconds:0} s");
             }
         }
-
-        var running = listing.Split('\n')
-            .Select(line => line.Replace("\0", "").Trim())
-            .Where(line => line.Length > 0)
-            .ToList();
         var targets = distros
             .Where(distro => !string.IsNullOrWhiteSpace(distro))
             .Where(distro => running.Contains(distro.Trim(), StringComparer.OrdinalIgnoreCase))

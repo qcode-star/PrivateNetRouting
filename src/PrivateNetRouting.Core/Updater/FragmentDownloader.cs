@@ -108,9 +108,12 @@ public sealed class FragmentDownloader(HttpClient http, ClaudeUpdateConfig confi
             throw new IOException("the server did not report the package size (Content-Length)");
         }
 
-        if (File.Exists(targetFile) && new FileInfo(targetFile).Length == expectedLength)
+        var manifestPath = CompleteManifestPath(targetFile);
+        if (File.Exists(targetFile) && new FileInfo(targetFile).Length == expectedLength
+            && CompleteManifestMatches(manifestPath, url, expectedLength))
         {
             log.Info("updater: the package is already downloaded in full");
+            DeletePartsQuietly(targetFile + ".parts");
             progress?.Report((expectedLength, expectedLength));
             return;
         }
@@ -185,17 +188,80 @@ public sealed class FragmentDownloader(HttpClient http, ClaudeUpdateConfig confi
             }
         }
 
-        Concatenate(chunks, targetFile, expectedLength);
+        // assemble next to the target and swap it in one rename: a failure or a killed process
+        // never leaves a truncated target that looks complete
+        var assembling = targetFile + ".assembling";
         try
         {
-            Directory.Delete(partsDir, recursive: true);
+            Concatenate(chunks, assembling, expectedLength);
+            File.Move(assembling, targetFile, overwrite: true);
         }
-        catch (IOException)
+        finally
         {
-            // an empty fragments directory in the cache does not hurt
+            TryDeleteFile(assembling);
         }
 
+        WriteCompleteManifest(manifestPath, url, expectedLength);
+        DeletePartsQuietly(partsDir);
         log.Info($"updater: package assembled: {targetFile} ({ByteSize.Format(expectedLength)})");
+    }
+
+    /// <summary>The sidecar manifest of a fully assembled package: what URL and size it belongs to.</summary>
+    internal static string CompleteManifestPath(string targetFile) => targetFile + ".meta";
+
+    internal static string CompleteManifest(string url, long length) =>
+        string.Create(CultureInfo.InvariantCulture, $"url={url}\nlength={length}\n");
+
+    private static bool CompleteManifestMatches(string path, string url, long length)
+    {
+        try
+        {
+            return File.Exists(path) && File.ReadAllText(path) == CompleteManifest(url, length);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static void WriteCompleteManifest(string path, string url, long length)
+    {
+        var temporary = path + ".tmp";
+        try
+        {
+            File.WriteAllText(temporary, CompleteManifest(url, length));
+            File.Move(temporary, path, overwrite: true);
+        }
+        finally
+        {
+            TryDeleteFile(temporary);
+        }
+    }
+
+    private static void DeletePartsQuietly(string partsDir)
+    {
+        try
+        {
+            if (Directory.Exists(partsDir))
+            {
+                Directory.Delete(partsDir, recursive: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // leftover parts in the cache do not hurt
+        }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     /// <summary>The resume manifest inside the parts directory: what the parts were cut from.</summary>

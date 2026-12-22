@@ -43,7 +43,7 @@ public static class ConnectRequestParser
         {
             // the method only: the rest of the line is a URL, and a URL can carry tokens
             error = parts.Length == 3
-                ? $"not a CONNECT request (method {Truncate(parts[0], 16)})"
+                ? $"not a CONNECT request (method {Safe(parts[0], 16)})"
                 : "malformed request line";
             return false;
         }
@@ -183,12 +183,21 @@ public static class ConnectRequestParser
         return false;
     }
 
-    private static string Truncate(string value, int max = 120) => value.Length <= max ? value : value[..max];
-
-    /// <summary>For error text: cut at a path or query (a URL can carry tokens) and shorten.</summary>
-    private static string Safe(string value)
+    /// <summary>
+    /// For error text: cut at a path or query (a URL can carry tokens), replace control
+    /// characters (a request line can hold a bare LF or NUL — log-line forgery) and shorten.
+    /// </summary>
+    private static string Safe(string value, int max = 64)
     {
         var cut = value.IndexOfAny(['/', '?', '#']);
-        return Truncate(cut < 0 ? value : value[..cut], 64);
+        var text = cut < 0 ? value : value[..cut];
+        var length = Math.Min(text.Length, max);
+        var chars = new char[length];
+        for (var i = 0; i < length; i++)
+        {
+            chars[i] = char.IsControl(text[i]) ? '?' : text[i];
+        }
+
+        return new string(chars);
     }
 }

@@ -179,7 +179,7 @@ public partial class App : Application
         MainWindow = window;
         window.Closing += (_, e2) =>
         {
-            if (_exiting)
+            if (_exiting || _tray is null)
             {
                 return; // real exit: the window closes, OnExit will stop everything
             }
@@ -197,15 +197,27 @@ public partial class App : Application
         }
 #endif
 
-        _tray = new TrayIcon(_runtime.Profile.DisplayName(config));
-        _tray.ShowLaunchClaude(config.Claude.Enabled);
-        _tray.OpenRequested += ActivateMainWindow;
-        _tray.ChainUpRequested += () => _ = window.ChainUpAsync();
-        _tray.ChainDownRequested += () => _ = window.ChainDownAsync();
-        _tray.LaunchClaudeRequested += () => _ = window.LaunchClaudeAsync();
-        _tray.ExitRequested += () => _ = ExitFromTrayAsync(stopChain: false);
-        _tray.ExitAndStopChainRequested += () => _ = ExitFromTrayAsync(stopChain: true);
-        window.AttachTray(_tray);
+        try
+        {
+            _tray = new TrayIcon(_runtime.Profile.DisplayName(config));
+            _tray.ShowLaunchClaude(config.Claude.Enabled);
+            _tray.OpenRequested += ActivateMainWindow;
+            _tray.ChainUpRequested += () => _ = window.ChainUpAsync();
+            _tray.ChainDownRequested += () => _ = window.ChainDownAsync();
+            _tray.LaunchClaudeRequested += () => _ = window.LaunchClaudeAsync();
+            _tray.ExitRequested += () => _ = ExitFromTrayAsync(stopChain: false);
+            _tray.ExitAndStopChainRequested += () => _ = ExitFromTrayAsync(stopChain: true);
+            window.AttachTray(_tray);
+        }
+        catch (Exception ex)
+        {
+            // without a tray the hide-on-close would leave an unreachable windowless process:
+            // fall back to closing the main window as the real exit
+            _tray?.Dispose();
+            _tray = null;
+            LogUnhandled("tray", ex);
+            ShutdownMode = ShutdownMode.OnMainWindowClose;
+        }
 
         if (launchOnStart)
         {

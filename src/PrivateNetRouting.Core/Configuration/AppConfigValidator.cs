@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Reflection;
+using System.Text.Json.Serialization;
 using PrivateNetRouting.Core.Net.Socks;
 using PrivateNetRouting.Core.SystemOps;
 
@@ -19,6 +20,7 @@ public static class AppConfigValidator
     {
         var errors = new List<string>();
         CheckNulls(config, "", errors);
+        CheckProfileName(config, errors);
         if (errors.Count > 0)
         {
             // everything below dereferences sections: a null one has to be fixed first
@@ -41,28 +43,87 @@ public static class AppConfigValidator
         }
     }
 
-    /// <summary>Every section and list the code dereferences must exist ("ui": null is a crash waiting to happen).</summary>
+    /// <summary>
+    /// Every section, string and list the code dereferences must exist ("ui": null is a crash
+    /// waiting to happen; "powerShellPath": null or a null list element fails much later). Lists
+    /// are walked by their element type: a null element or a nested config object with nulls is
+    /// reported by its own key.
+    /// </summary>
     private static void CheckNulls(object node, string path, List<string> errors)
     {
         foreach (var property in node.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
-            if (!property.CanRead || property.GetIndexParameters().Length > 0 || property.PropertyType.IsValueType
-                || property.PropertyType == typeof(string))
+            if (!property.CanRead || property.GetIndexParameters().Length > 0
+                || property.SetMethod is null
+                || property.GetCustomAttribute<JsonIgnoreAttribute>() is not null)
             {
                 continue;
             }
 
             var key = path.Length == 0 ? CamelCase(property.Name) : $"{path}.{CamelCase(property.Name)}";
             var value = property.GetValue(node);
+            var type = property.PropertyType;
+            if (type == typeof(string))
+            {
+                if (value is null)
+                {
+                    errors.Add($"{key}: must not be null");
+                }
+
+                continue;
+            }
+
+            if (type.IsValueType)
+            {
+                continue;
+            }
+
             if (value is null)
             {
                 errors.Add($"{key}: must not be null");
             }
-            else if (property.PropertyType.Namespace == typeof(AppConfig).Namespace && value is not IEnumerable)
+            else if (value is IEnumerable enumerable)
+            {
+                var elementType = ElementType(type);
+                var index = 0;
+                foreach (var item in enumerable)
+                {
+                    var itemKey = $"{key}[{index}]";
+                    if (item is null)
+                    {
+                        errors.Add($"{itemKey}: must not be null");
+                    }
+                    else if (elementType != typeof(string) && elementType.Namespace == typeof(AppConfig).Namespace)
+                    {
+                        CheckNulls(item, itemKey, errors);
+                    }
+
+                    index++;
+                }
+            }
+            else if (type.Namespace == typeof(AppConfig).Namespace)
             {
                 CheckNulls(value, key, errors);
             }
         }
+    }
+
+    private static Type ElementType(Type type)
+    {
+        if (type.IsArray)
+        {
+            return type.GetElementType() ?? typeof(object);
+        }
+
+        foreach (var candidate in type.GetInterfaces().Append(type))
+        {
+            if (candidate.IsGenericType && candidate.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+            {
+                return candidate.GetGenericArguments()[0];
+            }
+        }
+
+        return typeof(object);
     }
 
     private static void CheckEndpoints(AppConfig config, List<string> errors)
@@ -211,6 +272,16 @@ public static class AppConfigValidator
         if (value < 0)
         {
             errors.Add($"{key}: {value} must not be negative");
+        }
+    }
+
+    private const int MaxProfileNameLength = 64;
+
+    private static void CheckProfileName(AppConfig config, List<string> errors)
+    {
+        if (config.Profile?.Name is { Length: > MaxProfileNameLength } name)
+        {
+            errors.Add($"profile.name: {name.Length} characters is too long (max {MaxProfileNameLength})");
         }
     }
 

@@ -48,9 +48,16 @@ internal sealed class TrayIcon : IDisposable
     /// <summary>The user chose "Exit with full chain stop" — bring the chain down, then terminate.</summary>
     public event Action? ExitAndStopChainRequested;
 
+    /// <summary>WinForms.NotifyIcon.Text accepts at most 127 characters (longer throws in the constructor).</summary>
+    internal const int MaxTooltipLength = 127;
+
     public TrayIcon(string? profileDisplayName = null)
     {
         _title = string.IsNullOrWhiteSpace(profileDisplayName) ? AppTitle : $"{AppTitle} — {profileDisplayName}";
+        if (_title.Length > MaxTooltipLength)
+        {
+            _title = _title[..(MaxTooltipLength - 1)] + "…";
+        }
         _openItem = new WinForms.ToolStripMenuItem();
         _openItem.Click += (_, _) => OpenRequested?.Invoke();
         _chainUpItem = new WinForms.ToolStripMenuItem();

@@ -165,7 +165,12 @@ public sealed class ProxyRuntime : IAsyncDisposable
         // carried by the CONNECT — nothing in this process resolves anything
         var external = mode is ChainMode.Socks5 or ChainMode.Http;
         var (upstream, upstreamUser, upstreamPassword) = ResolveUpstream(config);
-        var socks = new Socks5Client(upstream, upstreamUser, upstreamPassword);
+        // the http mode has no SOCKS5 dialer at all: the provided HTTP upstream is the clients'
+        // endpoint and nothing in this process dials through it — the tailscale section may stay
+        // empty there, so building a client from its empty listener would fail the composition
+        Socks5Client? socks = mode == ChainMode.Http
+            ? null
+            : new Socks5Client(upstream, upstreamUser, upstreamPassword);
 
         // The DoH machinery is a tailscale-mode tool: the sidecar's own resolution is poisoned by
         // the bans, so names resolve through the tailnet DoH (discovered from the netmap or taken
@@ -201,7 +206,7 @@ public sealed class ProxyRuntime : IAsyncDisposable
                 log.Warn("doh: discovery is off and the seed set is empty — name resolution will not work");
             }
             pool = new DohEndpointPool(
-                socks,
+                socks!,
                 seed,
                 log,
                 TimeSpan.FromSeconds(fp.DohRefreshSeconds),
@@ -211,7 +216,7 @@ public sealed class ProxyRuntime : IAsyncDisposable
                 source);
 
             resolver = new CachingDnsResolver(
-                new DohResolver(socks, pool, TimeSpan.FromSeconds(fp.DohTimeoutSeconds)),
+                new DohResolver(socks!, pool, TimeSpan.FromSeconds(fp.DohTimeoutSeconds)),
                 TimeSpan.FromSeconds(fp.CacheTtlMinSeconds),
                 TimeSpan.FromSeconds(fp.CacheTtlMaxSeconds));
         }
@@ -238,7 +243,7 @@ public sealed class ProxyRuntime : IAsyncDisposable
         ForwardProxyService? proxy = skipProxy
             ? null
             : new ForwardProxyService(
-                fp, resolver, socks, marker, log,
+                fp, resolver, socks!, marker, log,
                 passHostNameToUpstream: mode == ChainMode.Socks5,
                 // the bypass zones leave this machine directly, whichever chain mode is running;
                 // the providers read the live config so a reload updates the route without a restart
@@ -464,7 +469,7 @@ public sealed class ProxyRuntime : IAsyncDisposable
     /// </summary>
     private static async Task<bool> EgressCheckAsync(
         AppConfig config,
-        Socks5Client socks,
+        Socks5Client? socks,
         FileLog log,
         CancellationToken ct)
     {
@@ -483,7 +488,7 @@ public sealed class ProxyRuntime : IAsyncDisposable
                     ct);
             }
 
-            using var connection = await socks.ConnectAsync(
+            using var connection = await (socks ?? throw new InvalidOperationException("forward-proxy: no SOCKS5 dialer in the http mode")).ConnectAsync(
                 fp.HealthCheckHost,
                 fp.HealthCheckPort,
                 TimeSpan.FromSeconds(fp.SocksTimeoutSeconds),

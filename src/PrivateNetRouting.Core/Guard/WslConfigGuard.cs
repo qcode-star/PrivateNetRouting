@@ -458,7 +458,6 @@ public sealed class WslConfigGuard(
                 + "(e.g. /etc/wsl.d/startup/10-claude-proxy.sh): the boot runner executes every script of that directory as root");
         }
 
-        var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
         var read = await ReadInsideAsync(distro, ct);
         if (config.Wsl.SyncClaude && read.SettingsNotObject)
         {
@@ -489,7 +488,7 @@ public sealed class WslConfigGuard(
             // current); the plan decides only about the preserved user command and the wsl.conf edit
             var bootScript = BuildBootSyncScript(
                 bootPlan, runnerPath, UserCommandPath(scriptPath), StartupDir(scriptPath),
-                bootCommand, SetBootCommand(read.WslConfText, runnerPath), stamp);
+                bootCommand, SetBootCommand(read.WslConfText, runnerPath));
             var bootOutput = await wsl.RunAsync(["-d", distro.Name, "-u", "root", "--", "bash", "-s"], bootScript, Encoding.UTF8, ct);
             RequireCompleted(bootOutput, $"boot layer sync in '{distro.Name}'");
             bootRunnerWritten = bootOutput.Contains("RUNNER=written", StringComparison.Ordinal);
@@ -517,9 +516,11 @@ public sealed class WslConfigGuard(
 
             var settingsScript = NormalizeLf($$"""
                 {{PnrBakFn}}
+                umask 077
                 SETTINGS="$HOME/.claude/settings.json"
                 mkdir -p "$HOME/.claude" || { echo "FAILED: cannot create $HOME/.claude"; exit 1; }
-                NEW="/tmp/.pnr-settings-{{stamp}}"
+                NEW=$(mktemp /tmp/.pnr-settings-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
+                trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
                 echo '{{DistroPayload(json)}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
                 if [ -f "$SETTINGS" ] && cmp -s "$NEW" "$SETTINGS"; then
                     echo SETTINGS=unchanged
@@ -540,8 +541,10 @@ public sealed class WslConfigGuard(
             var scriptContent = BuildStartupScript(distro.User, ClaudeEnvValues.Port(config), ClaudeEnvValues.WslFixedHost(config));
             var rootScript = NormalizeLf($$"""
                 {{PnrBakFn}}
+                umask 077
                 SCRIPT={{BashQuote(scriptPath)}}
-                NEW="/tmp/.pnr-startup-{{stamp}}"
+                NEW=$(mktemp /tmp/.pnr-startup-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
+                trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
                 echo '{{DistroPayload(scriptContent)}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
                 mkdir -p "$(dirname "$SCRIPT")"
                 if [ -f "$SCRIPT" ] && cmp -s "$NEW" "$SCRIPT"; then
@@ -575,8 +578,10 @@ public sealed class WslConfigGuard(
                 ClaudeEnvValues.WslFixedHost(config));
             var envScript = NormalizeLf($$"""
                 {{PnrBakFn}}
+                umask 077
                 ENVFILE={{BashQuote(envPath)}}
-                NEW="/tmp/.pnr-codexenv-{{stamp}}"
+                NEW=$(mktemp /tmp/.pnr-codexenv-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
+                trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
                 echo '{{DistroPayload(envContent)}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
                 mkdir -p "$(dirname "$ENVFILE")"
                 if [ -f "$ENVFILE" ] && cmp -s "$NEW" "$ENVFILE"; then
@@ -619,9 +624,11 @@ public sealed class WslConfigGuard(
             {
                 var configScript = NormalizeLf($$"""
                     {{PnrBakFn}}
+                    umask 077
                     CFG="$HOME/.codex/config.toml"
                     mkdir -p "$HOME/.codex" || { echo "FAILED: cannot create $HOME/.codex"; exit 1; }
-                    NEW="/tmp/.pnr-codexcfg-{{stamp}}"
+                    NEW=$(mktemp /tmp/.pnr-codexcfg-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
+                    trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
                     echo '{{DistroPayload(updated)}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
                     if [ -f "$CFG" ] && cmp -s "$NEW" "$CFG"; then
                         echo CODEXCFG=unchanged
@@ -710,14 +717,8 @@ public sealed class WslConfigGuard(
             ? line["BACKUP=".Length..].Trim()
             : null;
 
-    private async Task<IReadOnlyList<string>> ListDistrosAsync(string listFlag, CancellationToken ct)
-    {
-        var listing = await wsl.RunAsync(["--list", listFlag, "--quiet"], null, Encoding.Unicode, ct);
-        return listing.Split('\n')
-            .Select(line => line.Replace("\0", "").Trim())
-            .Where(line => line.Length > 0)
-            .ToList();
-    }
+    private async Task<IReadOnlyList<string>> ListDistrosAsync(string listFlag, CancellationToken ct) =>
+        await WslDistroListing.ListAsync(wsl, listFlag, ct);
 
     internal sealed record WslRead(
         bool ScriptPresent,
@@ -1292,14 +1293,15 @@ public sealed class WslConfigGuard(
         string userCommandPath,
         string startupDir,
         string? userCommand,
-        string wslConfText,
-        string stamp)
+        string wslConfText)
     {
         var sb = new StringBuilder();
         sb.Append($$"""
             {{PnrBakFn}}
+            umask 077
             RUNNER={{BashQuote(runnerPath)}}
-            NEW="/tmp/.pnr-runner-{{stamp}}"
+            NEW=$(mktemp /tmp/.pnr-runner-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
+            trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
             echo '{{DistroPayload(BuildBootRunner(startupDir))}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
             mkdir -p "$(dirname "$RUNNER")"
             if [ -f "$RUNNER" ] && cmp -s "$NEW" "$RUNNER"; then
@@ -1319,7 +1321,8 @@ public sealed class WslConfigGuard(
         {
             sb.Append($$"""
                 USERCMD={{BashQuote(userCommandPath)}}
-                NEW="/tmp/.pnr-usercmd-{{stamp}}"
+                NEW=$(mktemp /tmp/.pnr-usercmd-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
+                trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
                 echo '{{DistroPayload(BuildUserCommandScript(userCommand))}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
                 mkdir -p "$(dirname "$USERCMD")"
                 if [ -f "$USERCMD" ] && cmp -s "$NEW" "$USERCMD"; then
@@ -1340,7 +1343,8 @@ public sealed class WslConfigGuard(
         {
             sb.Append($$"""
                 WSLCONF="/etc/wsl.conf"
-                NEW="/tmp/.pnr-wslconf-{{stamp}}"
+                NEW=$(mktemp /tmp/.pnr-wslconf-XXXXXX) || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
+                trap '[ -n "$NEW" ] && rm -f -- "$NEW"' EXIT
                 echo '{{DistroPayload(wslConfText)}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
                 if [ -f "$WSLCONF" ] && cmp -s "$NEW" "$WSLCONF"; then
                     echo WSLCONF=unchanged
@@ -1392,13 +1396,16 @@ public sealed class WslConfigGuard(
         """;
 
     /// <summary>Startup script text (proxy address and port come from the application config).</summary>
-    internal static string BuildStartupScript(string user, int port, string? fixedHost = null) => NormalizeLf($$"""
+    internal static string BuildStartupScript(string user, int port, string? fixedHost = null)
+    {
+        var proxyKeys = "[" + string.Join(", ", ClaudeSettingsShape.ProxyEnvKeys.Select(key => $"'{key}'")) + "]";
+        return NormalizeLf($$"""
         #!/bin/bash
         # Managed by PrivateNetRouting (wsl.startupScriptPath). Keeps the Claude Code proxy
         # env pointing at the Windows side of the WSL NAT gateway, where the application's
         # forward proxy listens. Runs from /etc/wsl.d/startup.sh at WSL start (as root);
         # safe to run by hand. Idempotent: NO_PROXY is not touched (it is synced from
-        # Windows by the app), only HTTPS_PROXY/HTTP_PROXY are refreshed.
+        # Windows by the app), all proxy env spellings are refreshed.
         TAG="[10-claude-proxy]"
         USER_NAME={{BashQuote(user)}}
         USER_HOME=$(getent passwd "$USER_NAME" | cut -d: -f6)
@@ -1447,6 +1454,7 @@ public sealed class WslConfigGuard(
         if python3 - "$SETTINGS" "$PROXY" <<'PYEOF'
         import json, os, sys
         path, proxy = sys.argv[1], sys.argv[2]
+        proxy_keys = {{proxyKeys}}
         real = os.path.realpath(path)
         data = {}
         if os.path.exists(real):
@@ -1462,8 +1470,8 @@ public sealed class WslConfigGuard(
                 print('cannot parse %s (%s)' % (path, e))
                 sys.exit(3)
         env = data.setdefault('env', {})
-        env['HTTPS_PROXY'] = proxy
-        env['HTTP_PROXY'] = proxy
+        for key in proxy_keys:
+            env[key] = proxy
         # the pid in the name: a sync pass and a boot-script pass writing the same file at
         # once must not tear each other's temp file
         tmp = '%s.pnr-tmp.%d' % (real, os.getpid())
@@ -1483,6 +1491,7 @@ public sealed class WslConfigGuard(
             exit 1
         fi
         """);
+    }
 
     internal static GuardState Aggregate(IReadOnlyList<WslDistroStatus> distros)
     {

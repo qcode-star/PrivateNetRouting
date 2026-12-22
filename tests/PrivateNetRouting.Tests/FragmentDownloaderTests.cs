@@ -173,10 +173,28 @@ public class FragmentDownloaderTests : IDisposable
     {
         var target = Path.Combine(_root, "app.msix");
         await File.WriteAllBytesAsync(target, RecordingHandler.Payload);
+        await File.WriteAllTextAsync(
+            FragmentDownloader.CompleteManifestPath(target),
+            FragmentDownloader.CompleteManifest("https://pkg.example.com/app.msix", RecordingHandler.Payload.Length));
 
         await _downloader.DownloadAsync("https://pkg.example.com/app.msix", target, RecordingHandler.Payload.Length, null, CancellationToken.None);
 
         Assert.DoesNotContain(_handler.Requests, r => r.Method == "GET");
+    }
+
+    [Fact]
+    public async Task ACompleteFileOfAnotherUrlIsDownloadedAnew()
+    {
+        var target = Path.Combine(_root, "app.msix");
+        await File.WriteAllBytesAsync(target, RecordingHandler.Payload);
+        await File.WriteAllTextAsync(
+            FragmentDownloader.CompleteManifestPath(target),
+            FragmentDownloader.CompleteManifest("https://pkg.example.com/other.msix", RecordingHandler.Payload.Length));
+
+        await _downloader.DownloadAsync("https://pkg.example.com/app.msix", target, RecordingHandler.Payload.Length, null, CancellationToken.None);
+
+        Assert.Contains(_handler.Requests, r => r.Method == "GET");
+        Assert.Equal(RecordingHandler.Payload, await File.ReadAllBytesAsync(target));
     }
 
     [Fact]

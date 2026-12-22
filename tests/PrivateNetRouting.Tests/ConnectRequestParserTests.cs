@@ -115,6 +115,28 @@ public class ConnectRequestParserTests
     }
 
     [Fact]
+    public void ErrorsReplaceControlCharactersInHostAndMethod()
+    {
+        var cases = new[]
+        {
+            "CONNECT a\nb:443 HTTP/1.1",
+            "CONNECT a\x01b:443 HTTP/1.1",
+            "GET\nx http://example.com/path?token=SECRET HTTP/1.1",
+        };
+        foreach (var firstLine in cases)
+        {
+            var ok = ConnectRequestParser.TryParse(Encoding.Latin1.GetBytes(firstLine + "\r\n\r\n"), out _, out var error);
+
+            Assert.False(ok);
+            Assert.NotNull(error);
+            Assert.DoesNotContain('\n', error);
+            Assert.DoesNotContain('\r', error);
+            Assert.DoesNotContain("SECRET", error);
+            Assert.DoesNotContain(error!, c => char.IsControl(c));
+        }
+    }
+
+    [Fact]
     public void RejectsWithoutCarriageReturn()
     {
         var ok = ConnectRequestParser.TryParse("CONNECT example.com:443 HTTP/1.1\n\n"u8, out _, out _);

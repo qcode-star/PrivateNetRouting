@@ -9,6 +9,28 @@ public class AppConfigTests : IDisposable
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"pnr-test-{Guid.NewGuid():N}.json");
 
     [Fact]
+    public void ValidatorRejectsNullStringsNullListElementsAndAnOverlongProfileName()
+    {
+        var config = new AppConfig();
+        config.PowerShellPath = null!;
+        config.Logging.Directory = null!;
+        config.Guard.HostsBeginMarker = null!;
+        config.Wsl.Distros = [null!, new WslDistroConfig { Name = "d1", User = "u1" }];
+        config.Claude.BanHosts = [null!];
+        config.Profile.Name = new string('x', 65);
+
+        var errors = AppConfigValidator.Validate(config);
+
+        Assert.Contains(errors, e => e.StartsWith("powerShellPath:", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.StartsWith("logging.directory:", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.StartsWith("guard.hostsBeginMarker:", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.StartsWith("wsl.distros[0]:", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.StartsWith("claude.banHosts[0]:", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.StartsWith("profile.name:", StringComparison.Ordinal));
+        Assert.DoesNotContain(errors, e => e.Contains("wsl.distros[1]", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void LoadOrCreateCreatesFileWithDefaults()
     {
         Assert.False(File.Exists(_path));

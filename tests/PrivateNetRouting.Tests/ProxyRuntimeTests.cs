@@ -49,4 +49,37 @@ public class ProxyRuntimeTests
         Assert.Equal("alice", user);
         Assert.Equal("s3cret", password);
     }
+
+    [Fact]
+    public async Task HttpModeComposesWithAnEmptyTailscaleSection()
+    {
+        var dir = Directory.CreateTempSubdirectory("pnr-runtime-").FullName;
+        try
+        {
+            var config = new AppConfig
+            {
+                Logging = new LoggingConfig { Directory = dir },
+                Chain = new ChainConfig
+                {
+                    Mode = "http",
+                    Http = new ChainHttpConfig { Upstream = "127.0.0.1:3128" },
+                    Tailscale = new ChainTailscaleConfig { SocksListen = "" },
+                },
+            };
+
+            await using var runtime = ProxyRuntime.FromConfig(config);
+
+            Assert.Null(runtime.ProxyService);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
 }

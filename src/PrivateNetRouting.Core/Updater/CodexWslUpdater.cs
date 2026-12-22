@@ -334,21 +334,15 @@ public sealed class CodexWslUpdater(
 
     private async Task<HashSet<string>> RunningDistrosAsync(CancellationToken ct)
     {
-        string output;
         try
         {
-            output = await wsl.RunAsync(["--list", "--running", "--quiet"], null, Encoding.Unicode, ct)
-                .ConfigureAwait(false);
+            var running = await WslDistroListing.ListAsync(wsl, "--running", ct).ConfigureAwait(false);
+            return running.ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception)
         {
             throw new IOException($"WSL is not available: {ex.Message}");
         }
-
-        return output.Split('\n')
-            .Select(line => line.Trim().Trim('\0', '\r').TrimStart('*').Trim())
-            .Where(line => line.Length > 0)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>The distro runtime version; null — the runtime is not installed.</summary>

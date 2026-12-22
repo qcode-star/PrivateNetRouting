@@ -446,9 +446,28 @@ public sealed class ClaudeUpdater(
             File.Delete(file);
             log.Info($"updater: package removed from cache: {file}");
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             log.Warn($"updater: cannot remove the package from cache: {ex.Message}");
+        }
+
+        try
+        {
+            var parts = file + ".parts";
+            if (Directory.Exists(parts))
+            {
+                Directory.Delete(parts, recursive: true);
+            }
+
+            var meta = FragmentDownloader.CompleteManifestPath(file);
+            if (File.Exists(meta))
+            {
+                File.Delete(meta);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log.Debug($"updater: cannot remove the download leftovers of {file}: {ex.Message}");
         }
     }
 

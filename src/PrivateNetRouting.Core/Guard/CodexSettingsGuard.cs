@@ -549,6 +549,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
         var lines = SplitLines(existing);
         var structural = StructuralLines(lines);
         var remove = new HashSet<int>();
+        var changed = false;
         var current = "";
         for (var i = 0; i < lines.Count; i++)
         {
@@ -570,16 +571,37 @@ public sealed class CodexSettingsGuard(AppConfig config)
                 continue;
             }
 
+            if (current.Length == 0 && key == SectionName && ValueOf(trimmed).StartsWith('{'))
+            {
+                // features = { … } is the table in inline form: the two maintained keys leave it,
+                // the foreign entries survive (the line goes when nothing else is left)
+                if (RemoveInlineFeatureKeys(lines[i], out var inline))
+                {
+                    changed = true;
+                    if (inline is null)
+                    {
+                        remove.Add(i);
+                    }
+                    else
+                    {
+                        lines[i] = inline;
+                    }
+                }
+
+                continue;
+            }
+
             if ((current.Length == 0 && (key == SectionName + "." + InAppUpdatesKey || key == SectionName + "." + DaemonUpdatesKey))
                 || (current == SectionName && (key == InAppUpdatesKey || key == DaemonUpdatesKey))
                 || (current == "feedback" && key == "enabled")
                 || (current.Length == 0 && key == UpdateCheckKey))
             {
                 remove.Add(i);
+                changed = true;
             }
         }
 
-        if (remove.Count == 0)
+        if (!changed)
         {
             return existing;
         }
@@ -856,13 +878,177 @@ public sealed class CodexSettingsGuard(AppConfig config)
     {
         foreach (var (key, value) in expected)
         {
-            if (!actual.TryGetValue(NormalizeKey(key), out var current) || Unquote(current) != Unquote(value))
+            if (!actual.TryGetValue(NormalizeKey(key), out var current) || !MaintainedValueMatches(current, value))
             {
                 return false;
             }
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Exact TOML type for the maintained values: a boolean must be the bare literal (a quoted
+    /// "true" is a string, not the maintained flag); a string entry (the domains map) must be
+    /// quoted and carries the same text under either quote style.
+    /// </summary>
+    private static bool MaintainedValueMatches(string actual, string expected)
+    {
+        var current = actual.Trim();
+        var wanted = expected.Trim();
+        if (wanted is "true" or "false")
+        {
+            return current == wanted;
+        }
+
+        if (wanted.Length >= 2 && wanted[0] == wanted[^1] && wanted[0] is '"' or '\'')
+        {
+            return current.Length >= 2 && current[0] == current[^1] && current[0] is '"' or '\'' && Unquote(current) == Unquote(wanted);
+        }
+
+        return current == wanted;
+    }
+
+    /// <summary>
+    /// Removes the maintained feature keys from an inline `features = { … }` table; false — the
+    /// line is not such a table or holds neither key. A table left without entries yields null.
+    /// </summary>
+    private static bool RemoveInlineFeatureKeys(string line, out string? updated)
+    {
+        updated = null;
+        var eq = line.IndexOf('=');
+        if (eq < 0)
+        {
+            return false;
+        }
+
+        var brace = line.IndexOf('{', eq + 1);
+        if (brace < 0)
+        {
+            return false;
+        }
+
+        var close = -1;
+        var depth = 0;
+        var quote = '\0';
+        for (var i = brace; i < line.Length; i++)
+        {
+            var c = line[i];
+            if (quote != '\0')
+            {
+                if (c == '\\' && quote == '"')
+                {
+                    i++;
+                }
+                else if (c == quote)
+                {
+                    quote = '\0';
+                }
+
+                continue;
+            }
+
+            if (c is '"' or '\'')
+            {
+                quote = c;
+            }
+            else if (c == '{')
+            {
+                depth++;
+            }
+            else if (c == '}' && --depth == 0)
+            {
+                close = i;
+                break;
+            }
+        }
+
+        if (close < 0)
+        {
+            return false;
+        }
+
+        var entries = SplitInlineEntries(line[(brace + 1)..close]);
+        var kept = new List<string>();
+        var removed = false;
+        foreach (var entry in entries)
+        {
+            var trimmed = entry.Trim();
+            if (trimmed.Length == 0)
+            {
+                continue;
+            }
+
+            var key = KeyOf(trimmed);
+            if (key is InAppUpdatesKey or DaemonUpdatesKey)
+            {
+                removed = true;
+                continue;
+            }
+
+            kept.Add(trimmed);
+        }
+
+        if (!removed)
+        {
+            updated = line;
+            return false;
+        }
+
+        if (kept.Count == 0)
+        {
+            return true;
+        }
+
+        updated = line[..(brace + 1)] + " " + string.Join(", ", kept) + " " + line[close..];
+        return true;
+    }
+
+    /// <summary>Top-level comma-separated entries of an inline table body (quotes and nested containers kept intact).</summary>
+    private static List<string> SplitInlineEntries(string body)
+    {
+        var entries = new List<string>();
+        var start = 0;
+        var depth = 0;
+        var quote = '\0';
+        for (var i = 0; i < body.Length; i++)
+        {
+            var c = body[i];
+            if (quote != '\0')
+            {
+                if (c == '\\' && quote == '"')
+                {
+                    i++;
+                }
+                else if (c == quote)
+                {
+                    quote = '\0';
+                }
+
+                continue;
+            }
+
+            if (c is '"' or '\'')
+            {
+                quote = c;
+            }
+            else if (c is '{' or '[')
+            {
+                depth++;
+            }
+            else if (c is '}' or ']')
+            {
+                depth--;
+            }
+            else if (c == ',' && depth == 0)
+            {
+                entries.Add(body[start..i]);
+                start = i + 1;
+            }
+        }
+
+        entries.Add(body[start..]);
+        return entries;
     }
 
     private static string Unquote(string value)
