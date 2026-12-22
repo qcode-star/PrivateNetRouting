@@ -3,6 +3,7 @@ using PrivateNetRouting.Core.Chain;
 using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.Logging;
 using PrivateNetRouting.Core.Runtime;
+using PrivateNetRouting.Core.SystemOps;
 
 namespace PrivateNetRouting.Core.Updater;
 
@@ -427,7 +428,48 @@ public sealed class ClaudeUpdater(
             DiscardDownloaded(file);
         }
 
+        if (changed || reinstall)
+        {
+            DeleteAbandonedParts();
+        }
+
         return new UpdateInstallResult(after, changed, Reinstall: reinstall);
+    }
+
+    /// <summary>
+    /// The parts of other downloads nobody is running: after a successful update they will not be
+    /// resumed. Ready packages and anything deeper in the cache stay.
+    /// </summary>
+    private void DeleteAbandonedParts()
+    {
+        var cache = config.Claude.Update.CacheDir;
+        try
+        {
+            if (!Directory.Exists(cache))
+            {
+                return;
+            }
+
+            foreach (var parts in Directory.EnumerateDirectories(cache, "*.msix.parts"))
+            {
+                var target = parts[..^".parts".Length];
+                using (var held = ExclusiveFile.TryOpen(target + ".lock", FileAccess.Read))
+                {
+                    if (held is null)
+                    {
+                        continue; // a download is running into it
+                    }
+
+                    Directory.Delete(parts, recursive: true);
+                }
+
+                FileLock.DeleteQuietly(target);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log.Debug($"updater: cannot remove the abandoned download parts: {ex.Message}");
+        }
     }
 
     /// <summary>The registration reached the package (or went past it — another update landed meanwhile).</summary>

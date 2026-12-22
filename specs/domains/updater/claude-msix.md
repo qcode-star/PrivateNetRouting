@@ -61,6 +61,8 @@ same verification.
   `FullBodyInsteadOfRangeFailsFragment`.
 - `--force` accepts only a reinstall of the version it asked for: a newer package that did not land is
   still a failure — `AForcedUpdateThatDoesNotReachThePackageIsNotAReinstall`.
+- A successful update drops the parts of other downloads nobody is running; ready packages stay —
+  `ASuccessfulUpdateRemovesTheAbandonedPartsOfOtherDownloads`.
 - Cleanup never touches a file outside `cacheDir` — `AFileOutsideTheCacheIsNeverRemovedOnAFailedVerification`.
 
 ## Related Specs

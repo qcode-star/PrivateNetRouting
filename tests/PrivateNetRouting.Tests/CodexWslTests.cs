@@ -1,3 +1,4 @@
+using PrivateNetRouting.Core.SystemOps;
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Net;
@@ -486,6 +487,35 @@ public class CodexWslTests : IDisposable
         var version = Path.Combine(_cacheDir, "0.177.1");
         Assert.Empty(Directory.GetDirectories(version));
         Assert.Empty(Directory.GetFiles(version, "*.lock"));
+    }
+
+    [Fact]
+    public async Task ASuccessfulUpdateRemovesTheCacheOfOtherVersions()
+    {
+        var http = new HttpClient(new ReleaseHandler(BuildPackage("0.177.1", Target), "0.177.1", Target));
+        var updater = CreateUpdater(http, new FakeWsl { DistroVersion = "0.171.0" }, windowsVersion: "0.177.1");
+        string Cached(string directory)
+        {
+            var path = Path.Combine(_cacheDir, directory);
+            Directory.CreateDirectory(path);
+            File.WriteAllText(Path.Combine(path, "package.tar.gz"), "x");
+            return path;
+        }
+
+        var previous = Cached("0.171.0-alpha.13.2");
+        var downloading = Cached("0.172.0");
+        var installing = Cached("0.173.0");
+        Directory.CreateDirectory(Path.Combine(installing, $"{Target}-stage-live"));
+        var foreign = Cached("notes");
+        using var held = await FileLock.AcquireAsync(Path.Combine(downloading, "package.tar.gz"), TimeSpan.Zero, CancellationToken.None);
+
+        await updater.UpdateAsync(null, chainProgress: null, CancellationToken.None);
+
+        Assert.False(Directory.Exists(previous));
+        Assert.True(File.Exists(Path.Combine(downloading, "package.tar.gz")));
+        Assert.True(Directory.Exists(installing));
+        Assert.True(Directory.Exists(foreign));
+        Assert.True(Directory.Exists(Path.Combine(_cacheDir, "0.177.1")));
     }
 
     [Fact]

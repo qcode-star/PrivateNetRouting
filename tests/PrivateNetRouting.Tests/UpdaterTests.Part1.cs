@@ -179,6 +179,35 @@ public partial class UpdaterTests
     }
 
     [Fact]
+    public async Task ASuccessfulUpdateRemovesTheAbandonedPartsOfOtherDownloads()
+    {
+        var cache = _config.Claude.Update.CacheDir;
+        string Parts(string relative)
+        {
+            var directory = Path.Combine(cache, relative);
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, "part0000"), "x");
+            return directory;
+        }
+
+        var abandoned = Parts("Claude-old.msix.parts");
+        var live = Parts("Claude-live.msix.parts");
+        var nested = Parts(Path.Combine("keep", "Claude-deep.msix.parts"));
+        var ready = Path.Combine(cache, "Claude-ready.msix");
+        File.WriteAllText(ready, "x");
+        using var held = await FileLock.AcquireAsync(Path.Combine(cache, "Claude-live.msix"), TimeSpan.Zero, CancellationToken.None);
+        var feed = new FakeUrlFinder("https://downloads.claude.ai/releases/win32/x64/2.26455.1/Claude-feed.msix");
+
+        var result = await Create(feed: feed).RunAsync(UpdateOptions.Default, null, null, CancellationToken.None);
+
+        Assert.Equal(UpdateOutcome.Installed, result.Outcome);
+        Assert.False(Directory.Exists(abandoned));
+        Assert.True(Directory.Exists(live));
+        Assert.True(Directory.Exists(nested));
+        Assert.True(File.Exists(ready));
+    }
+
+    [Fact]
     public async Task RunRaisesChainToAskFeedWhenUrlMissing()
     {
         // both sources are silent on a dead chain (the feed is skipped, the journal is empty);

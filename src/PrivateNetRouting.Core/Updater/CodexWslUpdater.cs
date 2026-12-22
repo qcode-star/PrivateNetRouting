@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Diagnostics;
 using System.Formats.Tar;
 using System.IO.Compression;
@@ -188,7 +189,7 @@ public sealed class WindowsCodexCli(CodexWslConfig config) : IWindowsCodexCli
 /// under the direct-access ban), verified against the release manifest, unpacked and installed
 /// with the same layout into a fresh runtime directory whose `current` symlink is then switched.
 /// </summary>
-public sealed class CodexWslUpdater(
+public sealed partial class CodexWslUpdater(
     AppConfig config,
     IAppxPackageSource appx,
     IWindowsCodexCli windowsCli,
@@ -411,6 +412,7 @@ public sealed class CodexWslUpdater(
                 }
             }
 
+            DeleteOtherVersions(before.WindowsVersion);
             progress?.Report(new UpdateProgress(
                 UpdatePhase.Done, 0, 0, $"the WSL runtime is {before.WindowsVersion}"));
             return new CodexWslUpdateResult(before.WindowsVersion, before.Distros, after.Distros);
@@ -663,6 +665,43 @@ public sealed class CodexWslUpdater(
 
         return root;
     }
+
+    /// <summary>
+    /// The cache of the other releases, after a successful update. Only directories named like a
+    /// version are ours; one another run still downloads into or installs from stays.
+    /// </summary>
+    private void DeleteOtherVersions(string current)
+    {
+        var cutoff = DateTime.UtcNow - AbandonedStageAge;
+        try
+        {
+            foreach (var directory in Directory.EnumerateDirectories(config.Codex.Wsl.CacheDir))
+            {
+                var name = Path.GetFileName(directory);
+                if (string.Equals(name, current, StringComparison.OrdinalIgnoreCase) || !VersionDirectoryName().IsMatch(name)
+                    || Directory.EnumerateFiles(directory, "*.lock").Any(IsHeld)
+                    || Directory.EnumerateDirectories(directory, "*-linux-musl-stage*").Any(stage => Directory.GetLastWriteTimeUtc(stage) >= cutoff))
+                {
+                    continue;
+                }
+
+                DeleteQuietly(directory);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log.Debug($"codex-wsl: cannot clean the old releases out of the cache: {ex.Message}");
+        }
+    }
+
+    private static bool IsHeld(string lockFile)
+    {
+        using var stream = ExclusiveFile.TryOpen(lockFile, FileAccess.Read);
+        return stream is null;
+    }
+
+    [GeneratedRegex(@"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?\z")]
+    private static partial Regex VersionDirectoryName();
 
     private void DeleteAbandonedStages()
     {

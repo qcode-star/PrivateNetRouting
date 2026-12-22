@@ -57,6 +57,8 @@ of the WSL half never changes it.
 - Parallel runs do not disturb each other: a stage per run, one download per target, leftovers of a
   killed run removed only when no live run can own them — `EveryRunUnpacksIntoItsOwnStage`,
   `StagesAbandonedByAKilledRunAreRemovedOnceNoRunCanOwnThem`.
+- A successful update drops the cache of the other releases: only directories named like a
+  version, and none another run holds — `ASuccessfulUpdateRemovesTheCacheOfOtherVersions`.
 - The install runs only on the owner's explicit confirmation, never from the startup check.
 
 ## Configuration
