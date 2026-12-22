@@ -25,10 +25,16 @@ at least one configured distro is installed.
 
 | Command state | Runner state | Action |
 |---|---|---|
-| direct call of the runner path (`runnerPath`, `bash runnerPath`, `sh runnerPath`) | marked ours | `AlreadyOurs` (the runner **file** is still compared and refreshed if stale) |
+| direct call of the runner path (see below) | marked ours | `AlreadyOurs` (the runner **file** is still compared and refreshed if stale) |
 | direct call of the runner path | foreign file at the path | `TakeoverRunner` (replace the file, keep the command — wrapping would recurse) |
 | empty | — | `InstallRunner` |
 | something else | — | `AdoptForeignCommand` (preserved as `00-user-boot-command.sh`, runs first) |
+
+A direct call is the runner path as a command of its own — alone, after `exec`, or as the
+script of `bash`/`sh` (by any path, with options other than `-c`, `-s`, `-n`) — anywhere in a
+compound line split on `;`, `&&`, `||`, `|` and a lone `&`. The runner also refuses to start
+from inside itself (`PNR_BOOT_RUNNER_ACTIVE`), so a command shape the planner does not
+recognize cannot loop at boot.
 
 `SetBootCommand` edits only the `[boot] command` line of `wsl.conf`; everything else survives
 byte for byte. The runner executes every executable script of the startup dir in name order

@@ -933,6 +933,19 @@ public partial class GuardTests
 
 
     [Fact]
+    public void BootRunnerRefusesToReenterItself()
+    {
+        // a [boot] command shape the planner does not recognize ends up in 00-user-boot-command.sh
+        // and calls the runner from inside the runner
+        var runner = WslConfigGuard.BuildBootRunner("/etc/wsl.d/startup");
+
+        var guardAt = runner.IndexOf("if [ -n \"${PNR_BOOT_RUNNER_ACTIVE:-}\" ]; then", StringComparison.Ordinal);
+        var exportAt = runner.IndexOf("export PNR_BOOT_RUNNER_ACTIVE=1", StringComparison.Ordinal);
+        var loopAt = runner.IndexOf("for script in", StringComparison.Ordinal);
+        Assert.True(guardAt >= 0 && exportAt > guardAt && loopAt > exportAt, runner);
+    }
+
+    [Fact]
     public void WslBootLayerPlanAndWslConfEdits()
     {
         var runnerPath = "/etc/wsl.d/startup.sh";
@@ -958,6 +971,15 @@ public partial class GuardTests
             $"{runnerPath} >/dev/null 2>&1",
             $"\"{runnerPath}\"",
             $"docker start things; {runnerPath}",
+            $"/bin/bash {runnerPath}",
+            $"/usr/bin/sh {runnerPath}",
+            $"bash -l {runnerPath}",
+            $"bash -e -o pipefail {runnerPath}",
+            $"bash --norc -- {runnerPath}",
+            $"exec {runnerPath}",
+            $"exec -a boot /bin/bash -l {runnerPath}",
+            $"docker start things & {runnerPath}",
+            $"{runnerPath}& docker start things",
         })
         {
             Assert.Equal(WslBootPlan.AlreadyOurs, WslConfigGuard.PlanBootLayer(runnerPath, command, WslBootRunnerState.Ours));
@@ -972,6 +994,11 @@ public partial class GuardTests
             $"rm -f {runnerPath}",
             $"{runnerPath}.disabled",
             $"cat {runnerPath} > /dev/null",
+            $"bash -n {runnerPath}",
+            $"bash -lc true {runnerPath}",
+            $"echo x >& {runnerPath}",
+            $"echo x 2>&1 {runnerPath}",
+            $"echo x &> {runnerPath}",
         })
         {
             Assert.Equal(WslBootPlan.AdoptForeignCommand, WslConfigGuard.PlanBootLayer(runnerPath, command, WslBootRunnerState.Ours));

@@ -1272,8 +1272,8 @@ public sealed class WslConfigGuard(
     /// <summary>The boot-layer plan for one distro from the state read inside it.</summary>
     internal static WslBootPlan PlanBootLayer(string runnerPath, string? bootCommand, WslBootRunnerState runnerState)
     {
-        // A command that executes the runner (`runnerPath`, `bash runnerPath`, `sh runnerPath`,
-        // with trailing redirection/backgrounding or as one command of a compound line) already
+        // A command that executes the runner (`runnerPath`, through `bash`/`sh` with options or
+        // `exec`, with redirection/backgrounding or as one command of a compound line) already
         // runs it: adopting it would preserve it as 00-user-boot-command.sh, which the runner
         // executes first — it would call the runner again at every boot, endlessly. Such a
         // command is left exactly as the owner wrote it. A mere mention (`echo runnerPath`,
@@ -1286,30 +1286,57 @@ public sealed class WslConfigGuard(
         return string.IsNullOrWhiteSpace(bootCommand) ? WslBootPlan.InstallRunner : WslBootPlan.AdoptForeignCommand;
     }
 
-    private static bool CommandRunsRunner(string command, string runnerPath)
+    private static bool CommandRunsRunner(string command, string runnerPath) =>
+        SplitShellSegments(command).Any(segment => SegmentRunsRunner(ShellWords(segment), runnerPath));
+
+    private static bool SegmentRunsRunner(List<string> words, string runnerPath)
     {
-        foreach (var segment in SplitShellSegments(command))
+        var i = 0;
+        if (i < words.Count && words[i] == "exec")
         {
-            var words = ShellWords(segment);
-            if (words.Count == 0)
+            i++;
+            while (i < words.Count && words[i].StartsWith('-'))
             {
-                continue;
-            }
-
-            if (string.Equals(words[0], runnerPath, StringComparison.Ordinal))
-            {
-                return true;
-            }
-
-            if (words.Count >= 2
-                && (words[0] is "bash" or "sh")
-                && string.Equals(words[1], runnerPath, StringComparison.Ordinal))
-            {
-                return true;
+                i += words[i] == "-a" ? 2 : 1; // `exec -a name` takes a value
             }
         }
 
-        return false;
+        if (i < words.Count && words[i][(words[i].LastIndexOf('/') + 1)..] is "bash" or "sh")
+        {
+            i++;
+            while (i < words.Count && words[i].Length > 1 && words[i][0] is '-' or '+')
+            {
+                var option = words[i++];
+                if (option == "--")
+                {
+                    break;
+                }
+
+                if (option.StartsWith("--", StringComparison.Ordinal))
+                {
+                    if (option is "--rcfile" or "--init-file")
+                    {
+                        i++;
+                    }
+
+                    continue;
+                }
+
+                // -c takes a command string, -s reads stdin, -n only checks the syntax:
+                // none of them runs the script named next
+                if (option[0] == '-' && option.AsSpan(1).IndexOfAny('c', 's', 'n') >= 0)
+                {
+                    return false;
+                }
+
+                if (option[^1] is 'o' or 'O')
+                {
+                    i++; // `-o pipefail`, `-eO extglob`
+                }
+            }
+        }
+
+        return i < words.Count && string.Equals(words[i], runnerPath, StringComparison.Ordinal);
     }
 
     private static IEnumerable<string> SplitShellSegments(string command)
@@ -1350,7 +1377,11 @@ public sealed class WslConfigGuard(
                 continue;
             }
 
-            if (c == '|')
+            // a lone `&` backgrounds and separates; in `>&`, `<&`, `&>` it is a redirection
+            if (c == '|'
+                || (c == '&'
+                    && (i == 0 || command[i - 1] is not ('>' or '<'))
+                    && (i + 1 >= command.Length || command[i + 1] != '>')))
             {
                 yield return command[start..i];
                 start = i + 1;
@@ -1428,6 +1459,13 @@ public sealed class WslConfigGuard(
         export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
         log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" >> "$LOG_FILE"; }
+
+        # A startup script that calls this runner again would loop at every boot.
+        if [ -n "${PNR_BOOT_RUNNER_ACTIVE:-}" ]; then
+            log "[SKIP] the runner is already running, not starting it again"
+            exit 0
+        fi
+        export PNR_BOOT_RUNNER_ACTIVE=1
 
         [ -d "$SCRIPT_DIR" ] || mkdir -p "$SCRIPT_DIR"
         log "=== [START] WSL boot sequence (PrivateNetRouting runner) ==="
