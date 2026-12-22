@@ -226,6 +226,69 @@ public class DohClientTests
     }
 
     [Fact]
+    public async Task SocksConnectTimeoutSurfacesAsTimeoutNotCancellation()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var accepted = new List<TcpClient>();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (true)
+                {
+                    var client = await listener.AcceptTcpClientAsync();
+                    lock (accepted)
+                    {
+                        accepted.Add(client);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is ObjectDisposedException or SocketException)
+            {
+            }
+        });
+        try
+        {
+            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            var socks = new Socks5Client($"127.0.0.1:{port}");
+            var endpoint = new DohEndpoint(IPAddress.Parse("203.0.113.4"), 443);
+
+            // the upstream accepts the TCP connection but never answers the SOCKS greeting
+            var error = await Assert.ThrowsAsync<TimeoutException>(() =>
+                DohClient.QueryAsync(socks, endpoint, "probe.example", TimeSpan.FromMilliseconds(300), CancellationToken.None));
+
+            Assert.Contains("timeout", error.Message);
+        }
+        finally
+        {
+            listener.Stop();
+            lock (accepted)
+            {
+                foreach (var client in accepted)
+                {
+                    client.Dispose();
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public async Task CallerCancellationIsNotTurnedIntoATimeout()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var socks = new Socks5Client($"127.0.0.1:{port}");
+        var endpoint = new DohEndpoint(IPAddress.Parse("203.0.113.4"), 443);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            DohClient.QueryAsync(socks, endpoint, "probe.example", TimeSpan.FromSeconds(5), cts.Token));
+    }
+
+    [Fact]
     public async Task QueriesHttpsEndpointThroughSocksRelay()
     {
         DohClient.TestCertificateValidation = (_, _, _, _) => true;

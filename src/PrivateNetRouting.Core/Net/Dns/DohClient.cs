@@ -27,9 +27,9 @@ public static class DohClient
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(timeout);
 
-        var socket = await socks.ConnectAsync(endpoint.Ip, endpoint.Port, timeout, cts.Token);
         try
         {
+            var socket = await socks.ConnectAsync(endpoint.Ip, endpoint.Port, timeout, cts.Token);
             using var _ = socket;
             using var transport = new NetworkStream(socket, ownsSocket: false);
             if (!endpoint.Secure)
