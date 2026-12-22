@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace PrivateNetRouting.Core.Guard;
 
 /// <summary>
@@ -9,7 +11,7 @@ namespace PrivateNetRouting.Core.Guard;
 /// <c>&lt;file&gt;.bak-&lt;timestamp&gt;</c> copies are pruned and at most <see cref="Count"/> slots
 /// are kept.
 /// </summary>
-internal static class BackupSlots
+internal static partial class BackupSlots
 {
     /// <summary>How many backup slots are kept per file.</summary>
     public const int Count = 3;
@@ -22,6 +24,13 @@ internal static class BackupSlots
 
     /// <summary>The find pattern of a legacy timestamped copy inside the distro scripts.</summary>
     public const string LegacyBashPattern = ".bak-2[0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]";
+
+    /// <summary>
+    /// What follows the file name in a legacy copy, exactly: the glob above also matches files the
+    /// owner named themselves, and those are not ours to delete.
+    /// </summary>
+    [GeneratedRegex(@"^\.bak-2[0-9]{7}-[0-9]{6}\z")]
+    public static partial Regex LegacySuffix();
 
     /// <summary>The slot numbers in contract order.</summary>
     public static IReadOnlyList<string> Numbers { get; } = ["1", "2", "3"];

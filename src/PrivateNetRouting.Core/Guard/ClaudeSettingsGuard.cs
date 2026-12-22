@@ -259,7 +259,8 @@ public sealed class ClaudeSettingsGuard(AppConfig config)
             File.Delete(stale);
         }
 
-        foreach (var stale in Directory.GetFiles(dir, $"{name}{BackupSlots.LegacyGlobSuffix}"))
+        foreach (var stale in Directory.GetFiles(dir, $"{name}{BackupSlots.LegacyGlobSuffix}")
+            .Where(file => BackupSlots.LegacySuffix().IsMatch(Path.GetFileName(file)[name.Length..])))
         {
             File.Delete(stale);
         }

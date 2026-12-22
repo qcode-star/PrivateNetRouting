@@ -138,6 +138,10 @@ public partial class GuardTests
 
         var legacy = Path.Combine(dir, $"{name}.bak-20260101-000000");
         File.WriteAllText(legacy, "previous naming");
+        var owners = new[] { ".bak-2", ".bak-2026-before-refactor", ".bak-20260101-000000.keep" }
+            .Select(suffix => Path.Combine(dir, name + suffix))
+            .ToList();
+        owners.ForEach(path => File.WriteAllText(path, "the owner's copy"));
 
         var guard = new ClaudeSettingsGuard(config);
         var result = guard.Sync();
@@ -149,6 +153,7 @@ public partial class GuardTests
         Assert.True(File.Exists(Path.Combine(dir, $"{name}.pnr-bak-20260104-000000"))); // kept by mtime, not by name
         Assert.True(File.Exists(Path.Combine(dir, $"{name}.pnr-bak-20260105-000000")));
         Assert.False(File.Exists(legacy));
+        Assert.All(owners, path => Assert.True(File.Exists(path), path)); // only the exact timestamp naming is ours
     }
 
     [Fact]
