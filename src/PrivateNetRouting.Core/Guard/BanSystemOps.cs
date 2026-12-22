@@ -34,8 +34,8 @@ public sealed class PowerShellBanSystemOps(AppConfig config, IPowerShellExecutor
 {
     public async Task<BanLayersState> GetLayersStateAsync(CancellationToken ct)
     {
-        var name = PsLiteral(config.Guard.NrptRuleName);
-        var group = PsLiteral(config.Guard.FirewallGroup);
+        var name = ShellQuoting.PowerShellSingleQuote(config.Guard.NrptRuleName);
+        var group = ShellQuoting.PowerShellSingleQuote(config.Guard.FirewallGroup);
         var (code, output) = await powershell.RunScriptAsync($$"""
             $ErrorActionPreference = 'Stop'
             # a dead firewall/DNS service must end in a non-zero exit (the caller reads the layer as
@@ -76,15 +76,15 @@ public sealed class PowerShellBanSystemOps(AppConfig config, IPowerShellExecutor
     /// </summary>
     internal string BuildNrptScript(bool apply)
     {
-        var name = PsLiteral(config.Guard.NrptRuleName);
+        var name = ShellQuoting.PowerShellSingleQuote(config.Guard.NrptRuleName);
         var remove = $"Get-DnsClientNrptRule | Where-Object {{ $_.DisplayName -eq {name} }} | Remove-DnsClientNrptRule -Force";
         if (!apply)
         {
             return $"$ErrorActionPreference = 'Stop'\n{remove}";
         }
 
-        var namespaces = string.Join(",", config.BanTrees.SelectMany(t => new[] { t, "." + t }).Select(PsLiteral));
-        var comment = PsLiteral(config.Guard.NrptComment);
+        var namespaces = string.Join(",", config.BanTrees.SelectMany(t => new[] { t, "." + t }).Select(ShellQuoting.PowerShellSingleQuote));
+        var comment = ShellQuoting.PowerShellSingleQuote(config.Guard.NrptComment);
         return $"""
             $ErrorActionPreference = 'Stop'
             {remove}
@@ -95,7 +95,7 @@ public sealed class PowerShellBanSystemOps(AppConfig config, IPowerShellExecutor
     /// <summary>Outbound Block rules grouped by address family (IPv4/IPv6); the group is removed first — applying is idempotent.</summary>
     internal string BuildFirewallScript(bool apply)
     {
-        var group = PsLiteral(config.Guard.FirewallGroup);
+        var group = ShellQuoting.PowerShellSingleQuote(config.Guard.FirewallGroup);
         var remove = $"Get-NetFirewallRule -Group {group} -ErrorAction SilentlyContinue | Remove-NetFirewallRule";
         if (!apply)
         {
@@ -106,7 +106,7 @@ public sealed class PowerShellBanSystemOps(AppConfig config, IPowerShellExecutor
         var rules = config.FirewallSubnets
             .GroupBy(subnet => subnet.Contains(':') ? "IPv6" : "IPv4")
             .Select(family => $"""
-                New-NetFirewallRule -DisplayName {PsLiteral($"{name}: {family.Key}")} -Group {group} -Direction Outbound -Action Block -Profile Any -RemoteAddress @({string.Join(",", family.Select(PsLiteral))}) | Out-Null
+                New-NetFirewallRule -DisplayName {ShellQuoting.PowerShellSingleQuote($"{name}: {family.Key}")} -Group {group} -Direction Outbound -Action Block -Profile Any -RemoteAddress @({string.Join(",", family.Select(ShellQuoting.PowerShellSingleQuote))}) | Out-Null
                 """);
         return $"$ErrorActionPreference = 'Stop'\n{remove}\n{string.Join("\n", rules)}";
     }
@@ -150,7 +150,4 @@ public sealed class PowerShellBanSystemOps(AppConfig config, IPowerShellExecutor
             throw new IOException($"{what} failed (exit {code}): {tail}");
         }
     }
-
-    /// <summary>PowerShell single quotes with inner quotes doubled.</summary>
-    internal static string PsLiteral(string value) => $"'{value.Replace("'", "''")}'";
 }

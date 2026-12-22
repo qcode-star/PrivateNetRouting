@@ -91,8 +91,8 @@ parallel one):
 |---|---|---|
 | `hostsFile` | `%SystemRoot%\System32\drivers\etc\hosts` | env vars expanded |
 | `hostsBeginMarker` / `hostsEndMarker` / `hostsComment` | managed-block markers | exact-line matches |
-| `nrptRuleName` / `nrptComment` | rule identifiers | DisplayName of the one NRPT rule |
-| `firewallGroup` | rule identifier | Group of the firewall Block rules |
+| `nrptRuleName` / `nrptComment` | rule identifiers | DisplayName/Comment of the one NRPT rule; single-line, ruleName non-empty |
+| `firewallGroup` | rule identifier | Group of the firewall Block rules; single-line, non-empty, no wildcards `* ? [ ]`, no leading `@` |
 | `managePolicy` | `true` | false - another profile owns the machine-wide managed policy (Claude registry + Codex requirements) |
 | `manageSystemProxy` | `true` | false - another profile owns the per-user WinINET switch |
 | `banProbes` | 2 probe names | inside ban trees, outside hosts lists |

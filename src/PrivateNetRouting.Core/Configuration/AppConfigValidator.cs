@@ -329,6 +329,14 @@ public static class AppConfigValidator
         CheckSingleLine("guard.hostsBeginMarker", config.Guard.HostsBeginMarker, requireNonEmpty: true, errors);
         CheckSingleLine("guard.hostsEndMarker", config.Guard.HostsEndMarker, requireNonEmpty: true, errors);
         CheckSingleLine("guard.hostsComment", config.Guard.HostsComment, requireNonEmpty: false, errors);
+        CheckSingleLine("guard.nrptRuleName", config.Guard.NrptRuleName, requireNonEmpty: true, errors);
+        CheckSingleLine("guard.nrptComment", config.Guard.NrptComment, requireNonEmpty: false, errors);
+        CheckSingleLine("guard.firewallGroup", config.Guard.FirewallGroup, requireNonEmpty: true, errors);
+        if (config.Guard.FirewallGroup.Length > 0
+            && (config.Guard.FirewallGroup[0] == '@' || config.Guard.FirewallGroup.IndexOfAny(['*', '?', '[', ']']) >= 0))
+        {
+            errors.Add("guard.firewallGroup: must not start with '@' or contain firewall wildcards (*, ?, [, ])");
+        }
     }
 
     private static void CheckHostList(string key, IReadOnlyList<string> values, List<string> errors)

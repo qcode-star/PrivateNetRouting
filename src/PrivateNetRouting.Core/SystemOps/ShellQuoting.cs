@@ -6,8 +6,20 @@ namespace PrivateNetRouting.Core.SystemOps;
 /// </summary>
 public static class ShellQuoting
 {
-    /// <summary>A single-quoted PowerShell string literal (embedded quotes doubled).</summary>
-    public static string PowerShellSingleQuote(string value) => "'" + value.Replace("'", "''") + "'";
+    /// <summary>
+    /// A single-quoted PowerShell string literal: every character PowerShell accepts as a
+    /// single-quote delimiter (ASCII apostrophe and U+2018..U+201B) is doubled.
+    /// </summary>
+    public static string PowerShellSingleQuote(string value)
+    {
+        var escaped = value
+            .Replace("'", "''", StringComparison.Ordinal)
+            .Replace("\u2018", "\u2018\u2018", StringComparison.Ordinal)
+            .Replace("\u2019", "\u2019\u2019", StringComparison.Ordinal)
+            .Replace("\u201A", "\u201A\u201A", StringComparison.Ordinal)
+            .Replace("\u201B", "\u201B\u201B", StringComparison.Ordinal);
+        return "'" + escaped + "'";
+    }
 
     /// <summary>A single-quoted bash word; quotes and line breaks stay inside the literal.</summary>
     public static string BashSingleQuote(string value)

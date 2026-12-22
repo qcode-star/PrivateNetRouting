@@ -34,7 +34,10 @@ cmdlets.
 is IPv6), each `New-NetFirewallRule -DisplayName "<nrptRuleName>: <family>" -Group
 <guard.firewallGroup> -Direction Outbound -Action Block -Profile Any -RemoteAddress <subnets>`;
 the group is removed first (idempotent). Both scripts use `$ErrorActionPreference='Stop'` and
-single-quote escaping.
+the shared `ShellQuoting.PowerShellSingleQuote` escaping (the ASCII apostrophe and U+2018..U+201B
+are doubled). The config validator keeps `guard.nrptRuleName` and `guard.firewallGroup` non-empty
+single-line values, `guard.nrptComment` single-line, and rejects firewall wildcards (`* ? [ ]`) or
+a leading `@` in `guard.firewallGroup` (PowerShell treats `-Group` as a mask).
 
 **Staleness** (`BanLayersMatch`): the applied NRPT namespaces and firewall subnets must
 exactly cover the configured `BanTrees`/`FirewallSubnets` (mask-vs-prefix spellings

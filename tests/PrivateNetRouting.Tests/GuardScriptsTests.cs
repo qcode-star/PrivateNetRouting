@@ -37,6 +37,27 @@ public partial class GuardTests
     }
 
     [Fact]
+    public void BanScriptsEscapeTypographicSingleQuotes()
+    {
+        var config = new AppConfig();
+        config.Guard.NrptRuleName = "ai\u2019direct";
+        config.Guard.NrptComment = "it\u2019s";
+        config.Guard.FirewallGroup = "grp\u2019x";
+        config.Claude.BanTrees = ["claude.ai"];
+        config.Claude.FirewallSubnets = ["192.0.2.0/24"];
+        var ops = new PowerShellBanSystemOps(config, new StubPowerShell());
+
+        var nrpt = ops.BuildNrptScript(apply: true);
+        Assert.Contains("-DisplayName 'ai\u2019\u2019direct'", nrpt);
+        Assert.Contains("-Comment 'it\u2019\u2019s'", nrpt);
+
+        var firewall = ops.BuildFirewallScript(apply: true);
+        Assert.Contains("-DisplayName 'ai\u2019\u2019direct: IPv4' -Group 'grp\u2019\u2019x'", firewall);
+        var remove = ops.BuildFirewallScript(apply: false);
+        Assert.Contains("-Group 'grp\u2019\u2019x'", remove);
+    }
+
+    [Fact]
     public void FirewallScriptSplitsFamiliesAndUsesGroup()
     {
         var config = new AppConfig();

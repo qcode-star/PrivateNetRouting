@@ -58,6 +58,34 @@ public class AppConfigTests : IDisposable
     }
 
     [Fact]
+    public void ValidatorRejectsUnsafeGuardIdentifiersAndFirewallGroupWildcards()
+    {
+        var config = new AppConfig();
+        config.Guard.NrptRuleName = "line\nbreak";
+        config.Guard.NrptComment = "comment\rline";
+        config.Guard.FirewallGroup = "*";
+
+        var errors = AppConfigValidator.Validate(config);
+        Assert.Contains(errors, e => e.StartsWith("guard.nrptRuleName:", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.StartsWith("guard.nrptComment:", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.StartsWith("guard.firewallGroup:", StringComparison.Ordinal));
+
+        config.Guard.NrptRuleName = "";
+        config.Guard.NrptComment = "";
+        foreach (var group in new[] { "", "?", "a*b", "[x]", "@grp", "line\nbreak" })
+        {
+            config.Guard.FirewallGroup = group;
+            var groupErrors = AppConfigValidator.Validate(config);
+            Assert.Contains(groupErrors, e => e.StartsWith("guard.nrptRuleName:", StringComparison.Ordinal));
+            Assert.Contains(groupErrors, e => e.StartsWith("guard.firewallGroup:", StringComparison.Ordinal));
+        }
+
+        config.Guard.NrptRuleName = "ai'direct";
+        config.Guard.FirewallGroup = "ai'direct";
+        Assert.Empty(AppConfigValidator.Validate(config));
+    }
+
+    [Fact]
     public void ValidatorRejectsAnIncompleteOrOverlongSocks5CredentialPair()
     {
         var config = new AppConfig();

@@ -11,6 +11,13 @@ public class ShellQuotingTests
     }
 
     [Fact]
+    public void PowerShellSingleQuoteDoublesTypographicSingleQuotes()
+    {
+        var value = "a\u2018b\u2019c\u201Ad\u201Be";
+        Assert.Equal("'a\u2018\u2018b\u2019\u2019c\u201A\u201Ad\u201B\u201Be'", ShellQuoting.PowerShellSingleQuote(value));
+    }
+
+    [Fact]
     public void BashSingleQuoteKeepsQuotesAndEscapesLineBreaks()
     {
         Assert.Equal("'it'\\''s'", ShellQuoting.BashSingleQuote("it's"));
