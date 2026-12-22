@@ -50,7 +50,7 @@ Where the proxy does not exist there is no direct route either.
 
 ## Invariants
 
-- The chain path never asks the system resolver: the ban poisons it, and asking would leak the name.
+- The chain path never asks the system resolver: the ban poisons it.
 - A name inside a bypass zone leaves directly in every shape where the proxy runs and never falls back
   to the chain ([ADR-009](../../decisions/009-direct-route-for-bypass-zones.md)) —
   `ABypassZoneTakesTheDirectRoute`, `AFailedDirectDialIs502`.

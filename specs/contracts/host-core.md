@@ -10,56 +10,44 @@ contracts.
 
 | Interface | Package | Consumed By | Purpose |
 |---|---|---|---|
-| `ProxyRuntime.FromConfig(AppConfig, logFileName?, ProfileContext?)` | `Core` | App, CLI, workers | the whole object graph: `Config`, `Profile`, `ProxyService?`, `ProxyControl`, `Chain`, `Launcher`, `CodexLauncher`, `AppStopper`, `Browser`, `BrowserProfile`, `Watchdog`, `WatchdogControl`, `Updater`, `CodexUpdater`, `CodexWsl`, `Guard`, `Diagnostics`, `Logs`, `AppUpdate`, `Log` |
-| `ProxyRuntime.StartAsync/StopAsync/DisposeAsync` | `Core` | both hosts | proxy lifecycle (dispose on the thread pool from the GUI) |
-| `ProxyRuntime.HandOverProxyAsync(ct)` | `Core` | both hosts | hand the in-process listener to a worker under the chain lock |
-| `ProxyRuntime.CheckHealthAsync(timeout)` | `Core` | both hosts | the live CONNECT roundtrip |
-| `ProxyRuntime.ReloadConfig()` + `ProxyRuntime.ConfigNeedsRestart` | `Core` | both hosts | config reload + restart note |
-| `LogStore` (`List`, `ReadTail`, `Rotate`) via `ProxyRuntime.Logs` | `Core` | diagnostics surfaces | log viewing and manual rotation |
-| `AppConfigStore` (`LoadOrCreate`, `UpdateAsync`, `ReloadInto`, `GetDefaultConfigPath`) | `Core` | both hosts | config access |
-| `AppProxyEndpoint` (`IsSkipped`/`Address`/`Url`) | `Core` | both hosts | the applications proxy endpoint |
-| `ProxyWorker` / `WatchdogWorker` | `Core` | both hosts | the hidden worker bodies |
-| `ElevatedChainCommands` / `GuardElevatedCommands` / `ElevatedHelperArguments` | `Core` | both hosts | the hidden helper dispatch |
-| `ForwardProxySupervisor.WorkerMarker` / `WatchdogSupervisor.WorkerMarker` | `Core` | both hosts | the shared identity markers |
-| `AppLanguage`, `Loc` (App only) | `Core`/`App` | App | language resolution / string lookup |
+| `ProxyRuntime` | `Core` | App, CLI, workers | the whole object graph and its lifecycle: start, stop, handover, health check, config reload |
+| `AppConfigStore`, `AppProxyEndpoint` | `Core` | both hosts | the only way to the config and to the address the applications point at |
+| `ProxyWorker`, `WatchdogWorker` | `Core` | both hosts | the bodies of the hidden worker roles |
+| `ElevatedChainCommands`, `GuardElevatedCommands` | `Core` | both hosts | the bodies of the elevated commands |
+| `WorkerMarker` of `ForwardProxySupervisor` and `WatchdogSupervisor` | `Core` | both hosts | how a running worker is recognised: the same marker in both |
 
 ## Initialization
 
-`AppConfigStore.LoadOrCreate(profile.ConfigPath)` -> `ProxyRuntime.FromConfig(config,
-profile: profile)` ([Profiles](../domains/configuration/profiles.md)); the App additionally
-creates its single-instance events and tray around it. Both hosts dispose the runtime on
-exit (the GUI via `Task.Run(...).GetAwaiter().GetResult()` — never on the dispatcher).
+Load the profile's config, then `ProxyRuntime.FromConfig` — once per process. The App creates its
+single-instance events and the tray around it. Both hosts dispose the runtime on exit, the GUI off the
+dispatcher: a blocking wait on it with a dispatcher continuation is a deadlock.
 
 ## Data Flow Across Boundary
 
-Down: `AppConfig` values and user decisions (consent answers as flags/delegates — e.g.
-`LauncherOptions.RestartRunning`, `BrowserLauncherOptions.ConfirmDeadEgress`). Up: result records
-(`LaunchResult`, `AppStopResult`, `UpdateRunResult`, `GuardSnapshot`, `DiagnosticsSummary`,
-`ChainState`, `ChainStep` progress), typed failures (`ChainException`, `UpdateOutcome.NoChange`),
-and one-shot events (auth URL on a `ChainStep`).
+Down: config values and the user's decisions. Core never asks a question itself: consent arrives as a
+flag or a delegate (`LauncherOptions.RestartRunning`, `BrowserLauncherOptions.ConfirmDeadEgress`).
+Up: result records, step progress and typed failures; the login address comes once, on a `ChainStep`.
 
 ## Error Propagation
 
-- Cancellation is `OperationCanceledException` end to end; `ChainException` means a failed
-  link, never a cancel. The hosts map: failure -> exit 1 / a message box, `NoChange` -> exit 1
-  (except a `--force` reinstall), cancel -> exit 130 (CLI).
-- Exit-code conventions of the CLI live in [CLI](../domains/cli.md); the GUI surfaces the same
-  outcomes as step states and dialogs.
+- Cancellation is `OperationCanceledException` end to end; `ChainException` means a failed link, never
+  a cancel.
+- `NoChange` of an update is a failure in both hosts, except a `--force` reinstall.
+- Exit codes are in [CLI](../domains/cli.md); the GUI shows the same outcomes as step states and
+  dialogs.
 
 ## Breaking Change Checklist
 
 If you change X, you MUST also update Y:
 
-- Change `ProxyRuntime`'s surface or lifecycle -> both hosts' startup/exit paths and this
-  contract; run the GUI manually (no automated host coverage).
-- Change an outcome enum (`LaunchOutcome`, `UpdateOutcome`, `GuardState`) -> every consumer in
-  both hosts (buttons, dots, exit codes) and the localization dictionaries if words changed.
-- Change a hidden marker (`--proxy-worker`, `--watchdog-worker`, `--elevated-*`) -> both hosts'
-  dispatch (`Program.cs`, `HeadlessHost.cs`), the supervisors' identification logic, and
-  `WatchdogSupervisorTests`/`ForwardProxySupervisorTests`.
-- Change the handover-on-exit rule -> [CLI](../domains/cli.md) orchestration and
-  `App.ExitFromTrayAsync`.
+- The lifecycle of `ProxyRuntime` -> the start and exit paths of both hosts; run the GUI by hand, the
+  hosts have no automated coverage.
+- An outcome enum (`LaunchOutcome`, `UpdateOutcome`, `GuardState`) -> every consumer in both hosts
+  (buttons, dots, exit codes), and the localization dictionaries when words changed.
+- A hidden marker (`--proxy-worker`, `--watchdog-worker`, `--elevated-*`) -> the dispatch of both hosts
+  (`Program.cs`, `HeadlessHost.cs`) and the identification in the supervisors.
+- The handover on exit -> [CLI](../domains/cli.md) and `App.ExitFromTrayAsync`.
 
-Known host-side duplications (kept deliberately small; a change to one must mirror the other):
-the restart-consent policy (CLI console prompt vs `LaunchPrompts` dialog), the ban-verdict rule
-for `pnr guard status --live`, and the elevated-helper parsing/dispatch in both hosts.
+Kept in both hosts on purpose; a change to one must mirror the other: the restart-consent policy
+(console prompt and `LaunchPrompts`), the ban verdict of `pnr guard status --live`, and the dispatch of
+the elevated helper.

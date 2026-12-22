@@ -10,93 +10,52 @@ everything that would reach Windows.
 ## Layer Map
 
 ```
-+---------------------------------------------------------------+
-|  Hosts                                                         |
-|  src/PrivateNetRouting.App   (WPF: windows, tray, headless     |
-|                               worker/helper roles)             |
-|  src/PrivateNetRouting.Cli   (pnr verbs)                       |
-+-------------------------------|--------------------------------+
-                                | composes, no logic of its own
-                                v
-+---------------------------------------------------------------+
-|  Core  src/PrivateNetRouting.Core                              |
-|                                                               |
-|  Composition: ProxyRuntime.FromConfig(AppConfig)               |
-|                                                               |
-|  Modules (depend on each other sideways only through the      |
-|  interfaces listed in contracts/system-boundary.md):           |
-|    Configuration   Logging     SystemOps (interfaces)          |
-|    Net/{Dns,Socks,Proxy}   Runtime (ActivityMarker)            |
-|    Chain           Launcher    Updater     Guard               |
-|    Watchdog        Diagnostics AppUpdate                       |
-+-------------------------------|--------------------------------+
-                                | interfaces only
-                                v
-+---------------------------------------------------------------+
-|  System boundary (real OS contact lives in SystemOps           |
-|  implementations and module-specific stores):                  |
-|    processes/WMI, TCP table, PowerShell, registry, hosts file, |
-|    NRPT/firewall, WinINET, AppX/Store, WSL, named pipes        |
-+---------------------------------------------------------------+
+hosts     src/PrivateNetRouting.App (WPF, tray, windowless roles)   src/PrivateNetRouting.Cli (pnr)
+            |  one facade: ProxyRuntime
+Core      src/PrivateNetRouting.Core (all behavior)
+            |  interfaces only
+Windows   SystemOps implementations and module-specific stores
 ```
 
-Dependency direction: **hosts -> Core -> system interfaces**. Core never references
-`PrivateNetRouting.App` or `PrivateNetRouting.Cli`. Within Core, modules are wired by
-`ProxyRuntime` (`src/PrivateNetRouting.Core/ProxyRuntime.cs`); `ProxyRuntime.FromConfig` builds
-the graph through subsystem factories (proxy/DoH, chain, launchers, browser, watchdog, updaters,
-guard, host services) and assembles the facade from a parts object. A module reaches another's
-behavior through constructor-injected interfaces or delegates, never through static calls
-into a sibling module's internals.
+Dependencies go down only. Inside Core a module reaches another through injected interfaces or
+delegates, never through its internals; `ProxyRuntime` is the one place that wires them.
 
 ## Responsibilities
 
 | Layer | Owns | Never owns |
 |---|---|---|
-| App | window/tray presentation, dialog flows, UI state persistence (`ui.*` config keys and the `watchdog.autoStart` checkbox), user confirmations | business logic, direct OS manipulation beyond trivial shell-outs (Explorer open) |
-| Cli | argument parsing, exit codes, console prompts, host-side exit orchestration | business logic |
-| Core | all behavior: chain orchestration, proxy, guards, launchers, updaters, watchdog, diagnostics | WPF types, console I/O |
-| System interfaces | the contract each OS touchpoint must satisfy | policy decisions of when/why to call |
+| App | presentation, dialogs, confirmations, UI preferences | business logic, direct OS manipulation beyond trivial shell-outs |
+| Cli | arguments, prompts, exit codes, the handover before exit | business logic |
+| Core | all behavior | WPF types, console I/O |
+| System interfaces | the contract of each OS touchpoint | when and why to call it |
 
 ## Initialization
 
-`AppConfigStore.LoadOrCreate()` -> `AppConfig` -> `ProxyRuntime.FromConfig(config)` builds the
-whole object graph (proxy, chain, launchers, watchdog, updaters, guard, diagnostics, logs) and
-exposes it as one facade. Both hosts consume only that facade plus static Core helpers
-(`AppConfigStore`, `AppProxyEndpoint`, `AppLanguage`, worker bodies, elevated-helper commands).
-See [Host <-> Core](../contracts/host-core.md).
+Config -> `ProxyRuntime.FromConfig` -> one facade for both hosts
+([Host <-> Core](../contracts/host-core.md)). Composition happens once per process; the elevated
+commands compose their own few implementations. A value captured at composition cannot be changed by a
+reload, which then says "restart required" ([Configuration store](../domains/configuration/store.md)).
 
 ## Invariants
 
-- Core compiles and its tests run without WPF, WinForms, or console dependencies; the only
-  external package of Core is `System.Management` (WMI process lookup).
-- Every OS touchpoint sits behind an interface injectable with a fake; the tests project
-  references `PrivateNetRouting.Core` only.
-- The hosts contain no business rules beyond presentation and exit-code mapping; a rule found
-  in a host belongs in Core (known small duplications are tracked in
-  [Host <-> Core](../contracts/host-core.md)).
-- Composition happens exactly once per process, in `ProxyRuntime.FromConfig` (the elevated
-  helper commands compose their own few implementations); a config value
-  the composition captures at build time is listed in
-  [Configuration store](../domains/configuration/store.md) and triggers the restart note on reload.
-- Long waits in the WPF host run through async/await off the UI thread; Core start/stop paths
-  use `ConfigureAwait(false)` and never capture the caller's `SynchronizationContext`
-  (regression test `StopCompletesUnderBlockedSynchronizationContext`).
-- Visual properties come from the `App.xaml` token dictionary (semantic brush/font/space keys)
-  via `{DynamicResource}`/`Theme`; no window or code-behind hardcodes a color. Shared spacing,
-  radius and type steps come from the tokens; a control's own geometry (margins, widths, drawn
-  marks) is set in place.
+- Core builds and is tested without WPF, WinForms or a console; its only external package is
+  `System.Management`.
+- Every OS touchpoint sits behind an interface a test can fake
+  ([System boundary](../contracts/system-boundary.md)).
+- A business rule found in a host belongs in Core; the few deliberate duplications are listed in
+  [Host <-> Core](../contracts/host-core.md).
+- The WPF host never blocks the UI thread on Core work, and Core start/stop paths never capture the
+  caller's `SynchronizationContext` — `StopCompletesUnderBlockedSynchronizationContext`.
+- Colours, type, spacing and radii come from the `App.xaml` tokens; a control's own geometry may be set
+  in place.
 
 ## Anti-Patterns
 
-- **A Core module news up a system implementation** (e.g. `new WmiProcessFinder()`) with no way to
-  pass another — untestable and hides the privilege requirement. An optional constructor parameter
-  that defaults to a config-free implementation is fine
-  ([System boundary](../contracts/system-boundary.md)).
-- **A host reads or writes config sections directly** outside `AppConfigStore` — the surgical
-  patch contract and the restart semantics would be bypassed.
-- **Blocking `.Result`/`.Wait()` on Core async work from the UI thread** — deadlock by design;
-  hop to the thread pool first (see `Task.Run` usage in `App.OnExit`).
-- **Adding a NuGet package to Core** without a written reason in the PR/commit — BCL and the
-  `SystemOps` wrappers are the default.
-- **A second composition root** (a host building its own `ForwardProxyService` etc.) — the
-  facade and its lifecycle contracts would drift between hosts.
+- **A Core module that creates a system implementation with no way to pass another** — it cannot be
+  tested and hides the privilege it needs.
+- **A host that reads or writes the config past `AppConfigStore`** — comments of the user's file and the
+  restart note would be lost.
+- **`.Result`/`.Wait()` on Core work from the UI thread** — a deadlock by design; hop to the thread pool
+  first.
+- **A new package in Core without a written reason** — the BCL and `SystemOps` come first.
+- **A second composition root** — the lifecycle contracts would drift between the hosts.

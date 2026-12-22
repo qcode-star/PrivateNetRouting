@@ -15,60 +15,49 @@ do not control, so a change here is a breaking change for every client.
 | DoH (RFC 8484) | forward proxy -> resolvers | `http(s)://IP[:port]/dns-query` | `DohClient`, `DnsWire` |
 | HTTP (plain GET) | updater -> feed/manifest | vendor update endpoints | `UpdateFeedUrlFinder`, `CodexVersionManifest` |
 
-Each profile is its own client set: the default profile uses the documented ports, a second
-profile must give its `forwardProxy.listen` (and, in the tailscale mode, its own
-`stateDir`/`socket`/listeners) a distinct value — two profiles on one port would point one
-app's traffic at the other profile's chain ([Profiles](../domains/configuration/profiles.md)).
+Two profiles never share a port: one application's traffic would go through the other's chain
+([Profiles](../domains/configuration/profiles.md)).
 
 ## Initialization
 
-The proxy answers on the configured listener from `ForwardProxyService.StartAsync`; upstream
-sockets are dialed per request; DoH endpoints come from the pool (seed + netmap discovery).
+The proxy answers from the moment its listener is bound; upstream sockets are dialed per request.
 
 ## Data Flow Across Boundary
 
-CONNECT request line `CONNECT <authority> HTTP/1.1` + `Host:` header; the optional
-`X-Pnr-Probe: 1` marker header means "serve but do not count as activity". Responses:
-`200 Connection Established`, `400 Bad Request` (not a CONNECT / malformed authority),
-`403 Forbidden` (forbidden target), `502 Bad Gateway` (upstream failure before the 200). After
-the 200 the connection is an opaque byte tunnel (half-close aware).
+**CONNECT**: `CONNECT <authority> HTTP/1.1`. The optional header `X-Pnr-Probe: 1` means "serve, but do
+not count as activity". Answers: `200 Connection Established`, `400` (not a valid CONNECT), `403`
+(forbidden target), `502` (failed before the tunnel). After the `200` the connection is an opaque,
+half-close aware byte tunnel.
 
-Where the tunnel goes is the proxy's business and invisible on this wire: a CONNECT to a name
-inside a `bypassDomains` zone is answered from the machine's own network path (the direct route,
-[ADR-009](../decisions/009-direct-route-for-bypass-zones.md)) with the same statuses — a zone
-that cannot be resolved or reached directly is a `502`, never a detour through the chain.
+Which way the tunnel went, through the chain or by the direct route
+([ADR-009](../decisions/009-direct-route-for-bypass-zones.md)), is invisible on this wire.
 
-SOCKS5: method offer (no-auth or RFC 1929 pair), CONNECT with ATYP 1 (IPv4) / 3 (name) / 4
-(IPv6); REP != 0 is a refusal. DoH: `GET /dns-query?dns=<base64url>` with
-`Accept: application/dns-message`; a 200 body is a DNS wire message (framed by `Content-Length`
-or by connection close; chunked transfer encoding is refused); A records + min TTL are the answer; NXDOMAIN/NODATA are
-negative answers.
+**SOCKS5**: one offered method; the address type is IPv4, IPv6 or a name; any non-zero reply is a
+refusal.
+
+**DoH**: `GET /dns-query?dns=<base64url>` with `Accept: application/dns-message`; the body is framed by
+`Content-Length` or by the end of the connection, a chunked body is refused.
 
 ## Error Propagation
 
-- Pre-200 failures become the HTTP status codes above — never a raw socket close for a parsed
-  request. An unparsable request line or authority is answered `400`; an incomplete or oversized
-  header is closed without a response.
-- After the 200 no proxy bytes are ever injected (a 502 would corrupt the client's TLS).
-- SOCKS5/DoH protocol errors surface as `IOException`/`FormatException` at the caller (the
-  proxy turns them into 502 or into a resolver failover). A DoH body with TC=1, chunked
-  transfer encoding or a malformed DNS label is a `FormatException`.
-- Parse error strings never echo URL paths/queries (token hygiene) and never carry control
-  characters (log-forgery hygiene).
+- A parsed request always gets a status, never a bare close; an incomplete or oversized header is closed
+  without an answer.
+- After the `200` nothing of ours is written: it would corrupt the client's TLS.
+- Upstream and resolver errors end as a `502` or as a fail-over to another resolver.
+- Error texts carry no URL paths, queries or control characters: they may hold tokens or forge log
+  lines.
 
 ## Breaking Change Checklist
 
 If you change X, you MUST also update Y:
 
-- Change a status code, the probe header, or the accepted authority forms -> the client docs
-  (`docs/claude-proxy.md`, `docs/codex-proxy.md`), `ConnectRequestParserTests`/
-  `ForwardProxyEndToEndTests`, and the health-check expectations (`ProxyHealthCheckTests`).
-- Change what takes the direct route (`DirectRoutePolicy`) -> `DirectRoutePolicyTests`, the
-  direct-route cases of `ForwardProxyEndToEndTests`, the security model and the bypass-list
-  paragraph of `docs/claude-proxy.md`.
-- Change the SOCKS5 method/ATYP set -> `Socks5ClientTests` and every mode contract that names
-  the addressing (the socks5 mode's "name rides CONNECT" rule).
-- Change the DoH request/response handling -> `DohClientTests`/`DnsWireTests` and the pool
-  probe semantics (what counts as a dead endpoint).
-- Change the feed/manifest JSON shapes -> `UpdaterTests`/`CodexTests` and the version-compare
-  fallbacks ("no version" must never hide an update).
+- A status, the probe header or the accepted authority forms -> `docs/claude-proxy.md`,
+  `docs/codex-proxy.md`, `ConnectRequestParserTests`, `ProxyHealthCheckTests`.
+- What takes the direct route -> `DirectRoutePolicyTests`, the
+  [security model](../architecture/security-model.md) and the bypass paragraph of
+  `docs/claude-proxy.md`.
+- The SOCKS5 methods or address types -> `Socks5ClientTests` and the rule that in the socks5 mode the
+  name rides the CONNECT.
+- DoH requests or answers -> `DohClientTests`, `DnsWireTests` and what the pool counts as a dead
+  endpoint.
+- The feed or manifest parsing -> `UpdaterTests`, `CodexTests`; a missing version never hides an update.
