@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using PrivateNetRouting.Core;
 using PrivateNetRouting.Core.Chain;
 using PrivateNetRouting.Core.Configuration;
@@ -1470,40 +1471,18 @@ internal static class Program
                 return snapshot[GuardKind.LocalBan].State != GuardState.On || BanHolds(checks) ? 0 : 1;
 
             case "ban":
-                bool? banOn = rest.FirstOrDefault() switch
-                {
-                    "on" => true,
-                    "off" => false,
-                    _ => null,
-                };
-                if (banOn is null)
-                {
-                    Console.Error.WriteLine("unknown action: pnr guard ban on|off");
-                    return 1;
-                }
-
-                var ban = await runtime.Guard.BanAsync(banOn.Value, CancellationToken.None);
+                var banOn = rest.FirstOrDefault() == "on";
+                var ban = await runtime.Guard.BanAsync(banOn, CancellationToken.None);
                 Console.WriteLine(ban.Detail);
                 Console.WriteLine(ban.Live.DnsDetail);
                 Console.WriteLine(ban.Live.DirectDetail);
                 Console.WriteLine(ban.Live.ProxiedDetail);
                 // switching it on must leave the direct path closed, and the probes say whether it did
-                return banOn.Value && !BanHolds(ban.Live) ? 1 : 0;
+                return banOn && !BanHolds(ban.Live) ? 1 : 0;
 
             case "policy":
-                bool? policyOn = rest.FirstOrDefault() switch
-                {
-                    "on" => true,
-                    "off" => false,
-                    _ => null,
-                };
-                if (policyOn is null)
-                {
-                    Console.Error.WriteLine("unknown action: pnr guard policy on|off");
-                    return 1;
-                }
-
-                Console.WriteLine(await runtime.Guard.PolicyAsync(policyOn.Value, CancellationToken.None));
+                var policyOn = rest.FirstOrDefault() == "on";
+                Console.WriteLine(await runtime.Guard.PolicyAsync(policyOn, CancellationToken.None));
                 return 0;
 
             case "settings":
@@ -1618,24 +1597,12 @@ internal static class Program
                 return wsl.Distros.Any(d => d.Failed) ? 1 : 0;
 
             case "sysproxy":
-                bool? sysOn = rest.FirstOrDefault() switch
-                {
-                    "on" => true,
-                    "off" => false,
-                    _ => null,
-                };
-                if (sysOn is null)
-                {
-                    Console.Error.WriteLine("unknown action: pnr guard sysproxy on|off");
-                    return 1;
-                }
-
-                Console.WriteLine(await runtime.Guard.SetSystemProxyAsync(sysOn.Value, CancellationToken.None));
+                var sysOn = rest.FirstOrDefault() == "on";
+                Console.WriteLine(await runtime.Guard.SetSystemProxyAsync(sysOn, CancellationToken.None));
                 return 0;
 
             default:
-                Console.Error.WriteLine($"unknown action: {action} (status [--live] | ban on|off | policy on|off | settings sync|off | wsl sync|off | sysproxy on|off)");
-                return 1;
+                throw new UnreachableException($"guard action not validated: {action}");
         }
 
         static int PrintSettingsRemoval(SettingsSyncResult result)
