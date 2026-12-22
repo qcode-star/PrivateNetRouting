@@ -14,84 +14,50 @@ launch action row and the stop row beneath it, the compact collapsed form, and t
 
 ## Behavior
 
-**Rail** (stage keys picked by mode): tailscale 5 stages (Daemon/Keeper/Node/Proxy/Health),
-external modes 3 (Egress/Proxy/Health), skipped shapes 2 (Egress/Health — `ProxyRunning` is
-null there). Stage words during an operation: Active "starting"/"stopping" (accent, breathing),
-Done "ready"/"stopped" (check), Skipped "skipped", Failed "failed" (cross), Pending "waiting".
-The `Lock` component shows the wait hint; a `Daemon` step with `NeedsUac` shows the UAC hint;
-a `Node` step with a new `AuthUrl` opens the browser once per URL.
+**Rail**: one stage per link of the current shape, so the external modes show fewer. A wait for
+another process's operation, a UAC prompt and a node login are named in words next to the rail, because
+each of them waits for the user or for somebody else. The login page opens once per address.
 
-**Snapshot protection**: `RefreshChainAsync` bails while an operation is busy; every snapshot
-carries an epoch (bumped at operation begin/end) and a monotonic sequence number — a result
-whose epoch moved or whose sequence is older than the applied one is dropped. A chain
-snapshot taken during an operation never overwrites the rail. A language change relabels the
-rail labels and the live stage/hint words in place; outside an operation it repaints from the
-last snapshot.
+**Snapshots against operations**: polling and an operation draw the same rail. Every status read
+carries an epoch, which moves when an operation begins or ends, and a sequence number; a late read is
+dropped, so it never repaints a live operation.
 
-**Stop-as-cancel**: while a bring-up runs, "Stop" cancels it — the raised links are rolled
-back (nothing, if the bring-up was still waiting for another process's lock). While a launch
-runs, its cancel rolls back only the links the launch raised. Both tray exits await the same
-cancel-and-rollback before their own stop/handover.
+**"Stop" while something is coming up** means "cancel it": only the links this operation raised are
+rolled back. "Stop" during a stop waits.
 
-**Compact row**: collapsed shows an overall dot + word and the two buttons; a chain operation
-expands the card and collapses it back on success; the choice persists in
-`ui.chainCardExpanded` (an operation-driven expand does not persist).
+**Collapsed card**: an operation expands it and collapses it again on success; after a failure it stays
+open. Only the user's own choice is saved.
 
-**Status rows**: listeners + connection counters (with "—" when the counters live in another
-process); the upstream row (daemon listeners + TCP-table state, or the upstream with its user
-— never the password — and a reachability word); the config path with open/reload actions
-(a reload that changed `forwardProxy`/`chain` or a captured value says "restart applies it");
-the idle stopper with its single enabled checkbox (checked starts the stopper over a live chain
-and keeps it armed after every raise; unchecked stops it; a chain that is down shows "waiting
-for the chain" until the next raise).
+**Status rows**: a counter that lives in another process is shown as "—", not as zero. The upstream row
+may name the user and never the password. After a reload that cannot take effect in place the row says
+that a restart applies it.
 
-**Launch row**: the Claude pair (launch + update with its coral dot) pinned left, the shared
-"Browser" button centered (leaning to the freed side when one app is disabled), the Codex pair
-(launch in the OpenAI green + update with its green dot) pinned right. `claude.enabled=false`
-/ `codex.enabled=false` remove the pair and its tray item. All launches share the
-running-copy consent flow (`LaunchPrompts`) and the health-check-first contract.
+**Idle stopper checkbox** is a preference: over a stopped chain it stays checked and waits for the next
+raise.
 
-**Stop row**: the owner's explicit shutdown of that app's processes on Windows and its hosts in
-the running configured WSL distros ([App stop](../launchers/app-stop.md)). With both apps
-enabled the two quiet ghost buttons take a row of their own under the launch pairs and hold its
-outer edges — "Stop Claude" under Launch Claude, "Stop Codex" under Launch Codex; with only one
-app enabled its stop button sits in the launch row next to that pair (the missing group left
-room).
-No dialog: the click is the decision; the chain stays untouched, and a stop that started is not
-cancelled. The launch buttons keep their meaning — a launch of a running copy still activates
-its window. Both stop buttons gray out while a chain/launch/stop operation runs; launches and chain
-operations wait while a stop runs. The result line says what was found ("nothing to stop" included), how many
-Windows processes were closed and the WSL outcome; survivors make it a partial result.
+**Stop buttons** ([App stop](../launchers/app-stop.md)): no confirmation, the click is the decision.
+The launch buttons keep their meaning: launching a running copy activates its window.
 
-**Guards card**: four rows (ban / policy / settings / WSL) with per-layer state words and
-actions; the collapsed form shows the aggregate (`GuardAggregate`: Unknown dominates, all-on
-good, all-off bad, else mixed) plus one combined button — "enable all" (one elevation for ban
-+ policy, then settings and WSL sync best-effort; the result line names the failures and keeps
-the live ban verdict) / "disable all" (ban + policy, one elevation). Status is polled on a
-60 s timer with the same epoch/seq staleness drop. Collapsed state persists in
-`ui.guardsCardExpanded`.
+**Guards card**: per-layer words, and in the collapsed form one combined action. "Enable all" asks for
+one elevation, goes on past a failed step, names the failures and keeps the verdict of the live probes
+([Guard](../guard/README.md)).
 
 ## Error Handling
 
-- A failing chain link paints its rail stage Failed (cross) with the component's message; the
-  operation slot clears and the card collapses back on success only.
-- A failed proxy handover on exit logs + a MessageBox and the exit continues (never blocks).
-- The idle-stop checkbox persists the preference before acting: a failed save changes nothing,
-  and a failed stopper start or stop rolls the preference back and reports on the result line.
-- A failed config reload is reported on the result line; `ConfigNeedsRestart` persists until the
-  file matches the running values.
-- A snapshot repaint is dropped when stale (epoch/seq guard) — a slow refresh never clobbers a
-  live operation's rail.
+- A failed link is marked on its stage with the message; the card stays expanded.
+- A failed proxy handover on exit is shown, and the exit continues.
+- The checkbox saves the preference first: a failed save changes nothing, a failed start or stop of the
+  stopper puts the preference back.
+- A failed config reload is reported and the running values stay.
 
 ## Invariants
 
-- At most one chain/launch operation at a time (shared busy flags and one operation slot).
-- A manual app stop is not a chain operation: it has its own busy flag, blocks launches and chain
-  up/down while it runs, and never touches the operation slot, the rail or the chain.
-- Stop during a bring-up cancels; Stop during a stop waits it out.
-- A cancelled bring-up restores the pre-operation chain state (rollback of raised links only).
-- The rail is never repainted from a stale or mid-operation snapshot.
-- Every state color is paired with its word.
+- At most one chain or launch operation at a time.
+- A manual app stop is not a chain operation: launches and chain operations wait for it, and it never
+  touches the rail or the chain.
+- A cancelled bring-up leaves the chain as it was before.
+- The rail is never repainted from a stale snapshot or one taken in the middle of an operation.
+- Every state colour is paired with its word.
 
 ## Related Specs
 
