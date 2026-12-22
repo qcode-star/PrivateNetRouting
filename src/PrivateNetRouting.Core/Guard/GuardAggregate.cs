@@ -43,7 +43,7 @@ public static class GuardAggregate
     private static IEnumerable<GuardState> Votes(GuardSnapshot snapshot)
     {
         yield return snapshot.Ban.State;
-        if (snapshot.Policy.Managed)
+        if (snapshot.Policy.Managed && (snapshot.ClaudeEnabled || snapshot.CodexEnabled))
         {
             yield return snapshot.Policy.State;
         }

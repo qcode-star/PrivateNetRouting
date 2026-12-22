@@ -83,6 +83,12 @@ public sealed record EgressPolicyStatus(
 
     /// <summary>Codex requirements are up to date, or the app is off in the config.</summary>
     public bool CodexRequirementsOn => CodexRequirementsError is null && (CodexRequirements is null || CodexRequirements.UpToDate);
+
+    /// <summary>claude.enabled: false — the Claude registry half of the policy is not judged.</summary>
+    public bool ClaudeEnabled { get; init; } = true;
+
+    /// <summary>codex.enabled: false — the Codex requirements half of the policy is not judged.</summary>
+    public bool CodexEnabled { get; init; } = true;
 }
 
 /// <summary>

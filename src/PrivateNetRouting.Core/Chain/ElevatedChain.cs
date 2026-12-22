@@ -37,7 +37,7 @@ public static class ElevatedChainCommands
                 throw new InvalidOperationException("the config path of the elevated helper is not an absolute .json path");
             }
 
-            var config = AppConfigStore.LoadOrCreate(configPath, ElevatedHelperArguments.ToProfileEnvironment(profileEnvironment));
+            var config = AppConfigStore.Load(configPath, ElevatedHelperArguments.ToProfileEnvironment(profileEnvironment));
             log = ElevatedHelperTrust.OpenPinnedLog(config, "chain-elevated.log");
             var stateDir = config.Chain.Tailscale.StateDir;
             if (!ElevatedHelperTrust.IsValidStateDir(stateDir))

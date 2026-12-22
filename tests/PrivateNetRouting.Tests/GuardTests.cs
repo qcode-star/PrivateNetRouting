@@ -923,6 +923,17 @@ public class GuardTests : IDisposable
 
     // ----- the managed network proxy block of config.toml -----
 
+    [Theory]
+    [InlineData("features = 1\n")]
+    [InlineData("features = []\n")]
+    [InlineData("features = \"x\"\n")]
+    public void CodexEditorsRefuseANonTableFeaturesValue(string text)
+    {
+        Assert.Throws<InvalidDataException>(() => CodexSettingsGuard.Apply(text));
+        Assert.Throws<InvalidDataException>(() => CodexSettingsGuard.ApplyNetworkProxy(text));
+        Assert.Throws<InvalidDataException>(() => CodexSettingsGuard.ApplyRequirements(text));
+    }
+
     [Fact]
     public void CodexNetworkProxyQuotedBooleansAreNotUpToDateAndAreRewritten()
     {
@@ -954,6 +965,94 @@ public class GuardTests : IDisposable
         Assert.Contains("other = \"x\"", removed);
         Assert.Contains("keep = 1", removed);
         Assert.Null(CodexSettingsGuard.RemoveRequirements("features = { in_app_updates = false, daemon_updates = false }\n"));
+    }
+
+    [Fact]
+    public void WslReadTreatsANonStringProxyValueAsAbsentAndReportsTheCanonicalEncoder()
+    {
+        var read = WslConfigGuard.ParseRead("SETTINGS=present\n{\"env\":{\"HTTPS_PROXY\":123}}\nSETTINGS=END\n");
+
+        Assert.Null(read.SettingsProxy);
+
+        var root = new JsonObject { ["env"] = new JsonObject { ["K"] = "Привет <&>" } };
+        var json = root.ToJsonString(WslConfigGuard.SettingsJsonOptions);
+        Assert.Contains("Привет <&>", json);
+        Assert.Contains("ensure_ascii=False", WslConfigGuard.BuildStartupScript("u1", 18082));
+    }
+
+    [Fact]
+    public async Task WslWithoutPython3IsReportedAndSyncRefuses()
+    {
+        var runner = new FakeWslRunner
+        {
+            Installed = ["d1"],
+            Running = ["d1"],
+            ProbeOutput = _ => WslProbeInSync("u1").Replace("SCRIPT=present", "PYTHON3=missing\nSCRIPT=present", StringComparison.Ordinal),
+        };
+        var guard = new WslConfigGuard(WslConfig("on", ("d1", "u1")), runner, gatewayProvider: () => IPAddress.Parse("192.0.2.1"));
+
+        var status = await guard.ReadAsync(CancellationToken.None);
+
+        var distro = Assert.Single(status.Distros);
+        Assert.Equal(GuardState.Partial, distro.State);
+        Assert.Contains("python3", distro.Reason);
+
+        var sync = await guard.SyncAsync(CancellationToken.None);
+        var failed = Assert.Single(sync.Distros);
+        Assert.True(failed.Failed);
+        Assert.Contains("python3", failed.Reason);
+        Assert.Empty(runner.Scripts);
+    }
+
+    [Fact]
+    public void ElevatedPolicySkipsTheClaudeHalfWhenClaudeIsOff()
+    {
+        var config = new AppConfig { Claude = new ClaudeConfig { Enabled = false } };
+        var policy = new FakeEgressPolicyStore();
+        var requirements = new FakeCodexRequirementsStore();
+        using var log = new FileLog(Path.Combine(_tempDir, "policy-claude-off.log"));
+
+        var on = GuardElevatedCommands.ApplyPolicy(config, policy, requirements, enable: true);
+        Assert.Null(policy.AppliedUrl);
+        Assert.True(requirements.Applied);
+        Assert.Contains("claude policy skipped (claude.enabled=false)", on);
+
+        var off = GuardElevatedCommands.ApplyPolicy(config, policy, requirements, enable: false);
+        Assert.False(policy.Removed);
+        Assert.True(requirements.Removed);
+        Assert.Contains("claude policy skipped (claude.enabled=false)", off);
+    }
+
+    [Fact]
+    public async Task StatusOfAPolicyWithClaudeOffJudgesOnlyCodexRequirements()
+    {
+        var config = new AppConfig
+        {
+            Claude = new ClaudeConfig { Enabled = false },
+            Guard = new GuardConfig { HostsFile = Path.Combine(_tempDir, "hosts-claude-off-policy") },
+        };
+        var policyStore = new FakeEgressPolicyStore(); // no HKLM Claude values at all
+        var service = MakeService(config, policyStore, new FakeBanSystemOps(), new FakeSystemProxyStore(), new FakeElevatedRunner(), out _);
+
+        var snapshot = await service.GetStatusAsync(CancellationToken.None);
+
+        Assert.Equal(GuardState.On, snapshot.Policy.State); // Codex requirements are up to date
+        Assert.Contains("claude policy skipped (claude.enabled=false)", snapshot[GuardKind.EgressPolicy].Detail);
+    }
+
+    [Fact]
+    public void HostsReadFailureIsNotReportedAsAbsent()
+    {
+        var path = Path.Combine(_tempDir, "hosts-locked");
+        File.WriteAllText(path, "127.0.0.1 localhost\r\n");
+
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.ThrowsAny<IOException>(() =>
+                HostsFileBlock.Read(path, "# >>> b", "# <<< b", "# c", ["claude.ai"]));
+        }
+
+        Assert.False(HostsFileBlock.Read(Path.Combine(_tempDir, "hosts-absent"), "# >>> b", "# <<< b", "# c", []).Present);
     }
 
     [Fact]
@@ -2311,6 +2410,19 @@ public class GuardTests : IDisposable
             Assert.Equal(WslBootPlan.AlreadyOurs, WslConfigGuard.PlanBootLayer(runnerPath, command, WslBootRunnerState.Ours));
             Assert.Equal(WslBootPlan.TakeoverRunner, WslConfigGuard.PlanBootLayer(runnerPath, command, WslBootRunnerState.Foreign));
             Assert.Equal(WslBootPlan.TakeoverRunner, WslConfigGuard.PlanBootLayer(runnerPath, command, WslBootRunnerState.Missing));
+        }
+
+        // a mere mention of the path is not execution: it is a foreign command and gets adopted
+        foreach (var command in new[]
+        {
+            $"echo {runnerPath}",
+            $"rm -f {runnerPath}",
+            $"{runnerPath}.disabled",
+            $"cat {runnerPath} > /dev/null",
+        })
+        {
+            Assert.Equal(WslBootPlan.AdoptForeignCommand, WslConfigGuard.PlanBootLayer(runnerPath, command, WslBootRunnerState.Ours));
+            Assert.Equal(WslBootPlan.AdoptForeignCommand, WslConfigGuard.PlanBootLayer(runnerPath, command, WslBootRunnerState.Missing));
         }
 
         // extraction: quoted and unquoted, case-insensitive; wrong section and comments ignored

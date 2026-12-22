@@ -261,15 +261,34 @@ public sealed class GuardService(
             }
 
             var requirementsOn = requirementsError is null && (requirements is null || requirements.UpToDate);
-            policyStatus = values.EgressProxyUrl is null
-                ? new EgressPolicyStatus(GuardState.Off, null, expected, values.DisableWslSessions, values.DisableAutoUpdates)
-                : values.EgressProxyUrl == expected && values.DisableWslSessions == 0 && values.DisableAutoUpdates == 1 && requirementsOn
-                    ? new EgressPolicyStatus(GuardState.On, values.EgressProxyUrl, expected, values.DisableWslSessions, values.DisableAutoUpdates)
-                    : new EgressPolicyStatus(GuardState.Partial, values.EgressProxyUrl, expected, values.DisableWslSessions, values.DisableAutoUpdates);
-            policyStatus = policyStatus with
+            var claudeEnabled = config.Claude.Enabled;
+            var codexEnabled = config.Codex.Enabled;
+            var claudeOk = values.EgressProxyUrl == expected && values.DisableWslSessions == 0 && values.DisableAutoUpdates == 1;
+            GuardState policyState;
+            if (!claudeEnabled && !codexEnabled)
+            {
+                policyState = GuardState.Off; // nothing to judge: neither application is used here
+            }
+            else if (!claudeEnabled)
+            {
+                policyState = requirementsOn ? GuardState.On : GuardState.Partial;
+            }
+            else if (values.EgressProxyUrl is null)
+            {
+                policyState = GuardState.Off;
+            }
+            else
+            {
+                policyState = claudeOk && requirementsOn ? GuardState.On : GuardState.Partial;
+            }
+
+            policyStatus = new EgressPolicyStatus(
+                policyState, values.EgressProxyUrl, expected, values.DisableWslSessions, values.DisableAutoUpdates)
             {
                 CodexRequirements = requirements,
                 CodexRequirementsError = requirementsError,
+                ClaudeEnabled = claudeEnabled,
+                CodexEnabled = codexEnabled,
             };
             if (!config.Guard.ManagePolicy)
             {
@@ -315,34 +334,48 @@ public sealed class GuardService(
 
         if (policy.State == GuardState.On)
         {
-            return $"egressProxyUrl={policy.CurrentUrl}, disableWslSessions={policy.DisableWslSessions}, disableAutoUpdates={policy.DisableAutoUpdates}"
-                + (requirements is null ? "" : $", {requirements}");
+            var claudePart = policy.ClaudeEnabled
+                ? $"egressProxyUrl={policy.CurrentUrl}, disableWslSessions={policy.DisableWslSessions}, disableAutoUpdates={policy.DisableAutoUpdates}"
+                : "claude policy skipped (claude.enabled=false)";
+            return claudePart + (requirements is null ? "" : $", {requirements}");
         }
 
         if (policy.State == GuardState.Off)
         {
+            if (!policy.ClaudeEnabled && !policy.CodexEnabled)
+            {
+                return "claude.enabled=false and codex.enabled=false - policy not judged";
+            }
+
             return "policy is not set";
         }
 
         var parts = new List<string>();
-        if (policy.CurrentUrl != policy.ExpectedUrl)
+        if (policy.ClaudeEnabled)
         {
-            parts.Add($"egressProxyUrl={policy.CurrentUrl} (expected {policy.ExpectedUrl})");
-        }
+            if (policy.CurrentUrl != policy.ExpectedUrl)
+            {
+                parts.Add($"egressProxyUrl={policy.CurrentUrl} (expected {policy.ExpectedUrl})");
+            }
 
-        if (policy.DisableWslSessions != 0)
-        {
-            parts.Add($"disableWslSessions={policy.DisableWslSessions?.ToString() ?? "<none>"} (expected 0)");
-        }
+            if (policy.DisableWslSessions != 0)
+            {
+                parts.Add($"disableWslSessions={policy.DisableWslSessions?.ToString() ?? "<none>"} (expected 0)");
+            }
 
-        if (policy.DisableAutoUpdates != 1)
-        {
-            parts.Add($"disableAutoUpdates={policy.DisableAutoUpdates?.ToString() ?? "<none>"} (expected 1)");
+            if (policy.DisableAutoUpdates != 1)
+            {
+                parts.Add($"disableAutoUpdates={policy.DisableAutoUpdates?.ToString() ?? "<none>"} (expected 1)");
+            }
         }
 
         if (requirements is not null && !policy.CodexRequirementsOn)
         {
             parts.Add(requirements);
+        }
+        else if (requirements is null && !policy.CodexEnabled)
+        {
+            parts.Add("codex requirements skipped (codex.enabled=false)");
         }
 
         return parts.Count > 0 ? string.Join("; ", parts) : "policy is incomplete";
@@ -844,6 +877,10 @@ public sealed class GuardService(
         catch (SocketException ex)
         {
             return (null, $"DNS {probe}: inconclusive - the resolver failed ({ex.SocketErrorCode}), not a block");
+        }
+        catch (ArgumentException ex)
+        {
+            return (null, $"DNS {probe}: invalid probe name ({ex.Message})");
         }
     }
 

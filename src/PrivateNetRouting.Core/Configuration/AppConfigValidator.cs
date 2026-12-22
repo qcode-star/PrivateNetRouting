@@ -1,6 +1,10 @@
 using System.Collections;
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Text.Json.Serialization;
+using PrivateNetRouting.Core.Guard;
 using PrivateNetRouting.Core.Net.Socks;
 using PrivateNetRouting.Core.SystemOps;
 
@@ -30,6 +34,8 @@ public static class AppConfigValidator
         CheckEndpoints(config, errors);
         CheckTailscaleCommandLine(config, errors);
         CheckTimings(config, errors);
+        CheckGuard(config, errors);
+        CheckWsl(config, errors);
         return errors;
     }
 
@@ -273,6 +279,224 @@ public static class AppConfigValidator
         {
             errors.Add($"{key}: {value} must not be negative");
         }
+    }
+
+    /// <summary>
+    /// The ban lists, markers and comments reach hosts/NRPT/firewall as data: a name with
+    /// whitespace/control characters or a malformed subnet would either inject lines into hosts or
+    /// fail after the layers were already applied.
+    /// </summary>
+    private static void CheckGuard(AppConfig config, List<string> errors)
+    {
+        CheckHostList("claude.banHosts", config.Claude.BanHosts, errors);
+        CheckHostList("codex.banHosts", config.Codex.BanHosts, errors);
+        CheckHostList("claude.banTrees", config.Claude.BanTrees, errors);
+        CheckHostList("codex.banTrees", config.Codex.BanTrees, errors);
+        CheckHostList("guard.banProbes", config.Guard.BanProbes, errors);
+        CheckSubnetList("claude.firewallSubnets", config.Claude.FirewallSubnets, errors);
+        CheckSubnetList("codex.firewallSubnets", config.Codex.FirewallSubnets, errors);
+        CheckSingleLine("guard.hostsBeginMarker", config.Guard.HostsBeginMarker, requireNonEmpty: true, errors);
+        CheckSingleLine("guard.hostsEndMarker", config.Guard.HostsEndMarker, requireNonEmpty: true, errors);
+        CheckSingleLine("guard.hostsComment", config.Guard.HostsComment, requireNonEmpty: false, errors);
+    }
+
+    private static void CheckHostList(string key, IReadOnlyList<string> values, List<string> errors)
+    {
+        for (var i = 0; i < values.Count; i++)
+        {
+            var value = values[i];
+            if (!IsValidHostName(value))
+            {
+                errors.Add($"{key}[{i}]: '{value}' is not a valid host name");
+            }
+        }
+    }
+
+    private static bool IsValidHostName(string value)
+    {
+        if (value.Length is 0 or > 253 || value.StartsWith('.') || value.EndsWith('.'))
+        {
+            return false;
+        }
+
+        foreach (var label in value.Split('.'))
+        {
+            if (label.Length is < 1 or > 63)
+            {
+                return false;
+            }
+
+            foreach (var ch in label)
+            {
+                if (!char.IsAsciiLetterOrDigit(ch) && ch is not ('-' or '_'))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static void CheckSubnetList(string key, IReadOnlyList<string> values, List<string> errors)
+    {
+        for (var i = 0; i < values.Count; i++)
+        {
+            var value = values[i];
+            if (!IsValidSubnet(value))
+            {
+                errors.Add($"{key}[{i}]: '{value}' is not an IP address or CIDR subnet");
+            }
+        }
+    }
+
+    private static bool IsValidSubnet(string value)
+    {
+        if (value.Length == 0 || value.Any(ch => char.IsWhiteSpace(ch) || char.IsControl(ch)))
+        {
+            return false;
+        }
+
+        var slash = value.IndexOf('/');
+        var addressPart = slash < 0 ? value : value[..slash];
+        if (!IPAddress.TryParse(addressPart, out var address))
+        {
+            return false;
+        }
+
+        if (slash < 0)
+        {
+            return true;
+        }
+
+        var prefix = value[(slash + 1)..];
+        var max = address.AddressFamily == AddressFamily.InterNetworkV6 ? 128 : 32;
+        if (int.TryParse(prefix, NumberStyles.None, CultureInfo.InvariantCulture, out var bits))
+        {
+            return bits is >= 0 && bits <= max;
+        }
+
+        return IPAddress.TryParse(prefix, out var mask)
+            && mask.AddressFamily == address.AddressFamily
+            && IsContiguousMask(mask);
+    }
+
+    private static bool IsContiguousMask(IPAddress mask)
+    {
+        var seenZero = false;
+        foreach (var b in mask.GetAddressBytes())
+        {
+            for (var i = 7; i >= 0; i--)
+            {
+                var set = (b >> i & 1) == 1;
+                if (set && seenZero)
+                {
+                    return false;
+                }
+
+                if (!set)
+                {
+                    seenZero = true;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static void CheckSingleLine(string key, string value, bool requireNonEmpty, List<string> errors)
+    {
+        if (value.Any(char.IsControl))
+        {
+            errors.Add($"{key}: must not contain line breaks or control characters");
+        }
+        else if (requireNonEmpty && string.IsNullOrWhiteSpace(value))
+        {
+            errors.Add($"{key}: is empty");
+        }
+    }
+
+    /// <summary>
+    /// The WSL paths and names are written into root scripts / `wsl.exe -d … -u …`: a path
+    /// outside the maintained locations, a `..` segment, a shell metacharacter or a distro name
+    /// that looks like an option would let the config steer a root write elsewhere.
+    /// </summary>
+    private static void CheckWsl(AppConfig config, List<string> errors)
+    {
+        var wsl = config.Wsl;
+        if (wsl.SyncClaude)
+        {
+            var script = wsl.StartupScriptPath;
+            if (!WslConfigGuard.IsDedicatedStartupScriptPath(script))
+            {
+                errors.Add(
+                    $"wsl.startupScriptPath: '{script}' must live in a dedicated directory named 'startup' (e.g. /etc/wsl.d/startup/10-claude-proxy.sh)");
+            }
+            else if (!IsSafeDistroPath(script))
+            {
+                errors.Add($"wsl.startupScriptPath: '{script}' contains a forbidden path segment or shell metacharacter");
+            }
+        }
+
+        var envPath = wsl.ProxyEnvPath;
+        if (wsl.SyncCodex && !string.IsNullOrWhiteSpace(envPath)
+            && (!envPath.StartsWith("/etc/profile.d/", StringComparison.Ordinal) || envPath.Length == "/etc/profile.d/".Length
+                || !IsSafeDistroPath(envPath)))
+        {
+            errors.Add($"wsl.proxyEnvPath: '{envPath}' must be a file under /etc/profile.d/ without '..' or shell metacharacters");
+        }
+
+        for (var i = 0; i < wsl.Distros.Count; i++)
+        {
+            var distro = wsl.Distros[i];
+            if (!IsSafeIdentifier(distro.Name, allowLeadingDigit: true))
+            {
+                errors.Add($"wsl.distros[{i}].name: '{distro.Name}' is not a valid distro name");
+            }
+
+            if (!IsSafeIdentifier(distro.User, allowLeadingDigit: false))
+            {
+                errors.Add($"wsl.distros[{i}].user: '{distro.User}' is not a valid user name");
+            }
+        }
+    }
+
+    private static bool IsSafeDistroPath(string value)
+    {
+        if (!value.StartsWith('/') || value.Contains("..", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        foreach (var ch in value)
+        {
+            if (char.IsControl(ch) || ch is '"' or '\'' or '\\' or '`' or '$' or ';' or '&' or '|' or '<' or '>' or '(' or ')')
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsSafeIdentifier(string value, bool allowLeadingDigit)
+    {
+        if (value.Length is 0 or > 128)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < value.Length; i++)
+        {
+            var ch = value[i];
+            var valid = char.IsAsciiLetterOrDigit(ch) || ch is '.' or '_' or '-';
+            if (!valid || (i == 0 && (ch == '-' || (!allowLeadingDigit && char.IsAsciiDigit(ch)))))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private const int MaxProfileNameLength = 64;

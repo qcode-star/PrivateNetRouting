@@ -48,11 +48,7 @@ public static class AppConfigStore
         path ??= GetDefaultConfigPath();
         if (File.Exists(path))
         {
-            var config = Deserialize(ReadShared(path), path);
-            // per-key messages now, instead of a FormatException from deep inside the composition
-            AppConfigValidator.ThrowIfInvalid(config, path);
-            config.ExpandEnvironmentVariables(environment);
-            return config;
+            return Load(path, environment);
         }
 
         // saved first: the file keeps %VAR% as written (no user name leaks into it), the
@@ -73,6 +69,25 @@ public static class AppConfigStore
 
         fresh.ExpandEnvironmentVariables(environment);
         return fresh;
+    }
+
+    /// <summary>
+    /// Reads an existing config without ever creating one (the elevated helper: an administrator
+    /// must not materialize a user-writable default file in a path a crafted argument named).
+    /// </summary>
+    public static AppConfig Load(string? path = null, IReadOnlyDictionary<string, string>? environment = null)
+    {
+        path ??= GetDefaultConfigPath();
+        if (!File.Exists(path))
+        {
+            throw new FileNotFoundException($"config {path} does not exist", path);
+        }
+
+        var config = Deserialize(ReadShared(path), path);
+        // per-key messages now, instead of a FormatException from deep inside the composition
+        AppConfigValidator.ThrowIfInvalid(config, path);
+        config.ExpandEnvironmentVariables(environment);
+        return config;
     }
 
     /// <summary>

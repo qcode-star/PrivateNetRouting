@@ -262,6 +262,38 @@ public class ElevatedHelperTests : IDisposable
         Assert.Equal(expected, ElevatedHelperArguments.IsHelperCommand(command));
 
     [Fact]
+    public void TheHelperConfigLoadNeverCreatesAMissingFile()
+    {
+        var path = Path.Combine(_dir, "missing-helper-config.json");
+
+        Assert.Throws<FileNotFoundException>(() => AppConfigStore.Load(path));
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public void APinnedDirectoryThatIsAFileIsRefused()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(PinnedDir)!);
+        File.WriteAllText(PinnedDir, "not a directory");
+
+        Assert.False(ElevatedHelperTrust.IsValidResultFile(Path.Combine(PinnedDir, "elevated-x=0a1b2c3d.result")));
+        Assert.Throws<IOException>(() => ElevatedHelperTrust.EnsurePinnedDirectory());
+    }
+
+    [Fact]
+    public async Task AHelperWithAMissingConfigFailsAndDoesNotCreateIt()
+    {
+        var configPath = Path.Combine(_dir, "absent-helper-config.json");
+        var resultFile = Path.Combine(PinnedDir, "elevated-start-daemon=0a1b2c3d.result");
+
+        var code = await Task.Run(() => ElevatedChainCommands.Execute(ElevatedChainCommands.StartDaemon, resultFile, configPath));
+
+        Assert.Equal(1, code);
+        Assert.False(File.Exists(configPath));
+        Assert.StartsWith("fail", File.ReadAllText(resultFile));
+    }
+
+    [Fact]
     public async Task AHelperThatCannotLoadTheConfigReportsAFailureInsteadOfWritingNothing()
     {
         var resultFile = Path.Combine(PinnedDir, "elevated-start-daemon=0a1b2c3d.result");

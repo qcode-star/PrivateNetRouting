@@ -40,8 +40,9 @@ public static class GuardElevatedCommands
                 throw new InvalidOperationException("the config path of the elevated helper is not an absolute .json path");
             }
 
-            // the paths are expanded with the asking user's profile variables, not the administrator's
-            var config = AppConfigStore.LoadOrCreate(configPath, ElevatedHelperArguments.ToProfileEnvironment(profileEnvironment));
+            // the paths are expanded with the asking user's profile variables, not the administrator's;
+            // the helper only reads an existing config — it never creates one as administrator
+            var config = AppConfigStore.Load(configPath, ElevatedHelperArguments.ToProfileEnvironment(profileEnvironment));
             log = ElevatedHelperTrust.OpenPinnedLog(config, "guard-elevated.log");
 
             // the config is writable by any process of the user; what runs and is overwritten as
@@ -119,7 +120,7 @@ public static class GuardElevatedCommands
             ops.ApplyNrptAsync(CancellationToken.None).GetAwaiter().GetResult();
             ops.ApplyFirewallAsync(CancellationToken.None).GetAwaiter().GetResult();
             FlushTolerantly(ops, log);
-            var probes = guard.BanProbes.Count > 0 ? guard.BanProbes : ["probe.claudeusercontent.com"];
+            var probes = guard.BanProbes;
             var blocked = probes.ToDictionary(probe => probe, probe => ProbeBlocked(probe));
             if (blocked.Any(pair => pair.Value == false))
             {
@@ -133,9 +134,11 @@ public static class GuardElevatedCommands
                 log.Warn($"elevated ban: the resolver gave no answer for {unknown} — the block is not established");
             }
 
+            var probeDetail = blocked.Count == 0
+                ? "probes skipped (guard.banProbes is empty)"
+                : "probes " + string.Join(", ", blocked.Select(pair => $"{pair.Key} {ProbeVerdict(pair.Value)}"));
             return $"hosts {config.BanHosts.Count} names, NRPT rule on {config.BanTrees.Count * 2} namespaces, "
-                + $"firewall {config.FirewallSubnets.Count} subnets; probes "
-                + string.Join(", ", blocked.Select(pair => $"{pair.Key} {ProbeVerdict(pair.Value)}"));
+                + $"firewall {config.FirewallSubnets.Count} subnets; {probeDetail}";
         }
         else
         {
@@ -246,30 +249,45 @@ public static class GuardElevatedCommands
                 "guard.managePolicy=false - this profile does not manage the machine-wide managed policy");
         }
 
-        if (enable)
+        var parts = new List<string>();
+        if (config.Claude.Enabled)
         {
-            var url = ClaudeEnvValues.WindowsProxyUrl(config);
-            policy.Apply(url);
-            if (config.Codex.Enabled)
+            if (enable)
             {
-                codexRequirements.Apply();
-                return $"egressProxyUrl={url}, disableWslSessions=0, disableAutoUpdates=1; "
-                    + "codex requirements: in_app_updates=false, daemon_updates=false, feedback.enabled=false, check_for_update_on_startup=false";
+                var url = ClaudeEnvValues.WindowsProxyUrl(config);
+                policy.Apply(url);
+                parts.Add($"egressProxyUrl={url}, disableWslSessions=0, disableAutoUpdates=1");
             }
-
-            return $"egressProxyUrl={url}, disableWslSessions=0, disableAutoUpdates=1; "
-                + "codex requirements skipped (codex.enabled=false)";
+            else
+            {
+                policy.Remove();
+                parts.Add("egressProxyUrl, disableWslSessions and disableAutoUpdates removed");
+            }
+        }
+        else
+        {
+            parts.Add("claude policy skipped (claude.enabled=false)");
         }
 
-        policy.Remove();
         if (config.Codex.Enabled)
         {
-            codexRequirements.Remove();
-            return "egressProxyUrl, disableWslSessions and disableAutoUpdates removed; codex requirements keys removed";
+            if (enable)
+            {
+                codexRequirements.Apply();
+                parts.Add("codex requirements: in_app_updates=false, daemon_updates=false, feedback.enabled=false, check_for_update_on_startup=false");
+            }
+            else
+            {
+                codexRequirements.Remove();
+                parts.Add("codex requirements keys removed");
+            }
+        }
+        else
+        {
+            parts.Add("codex requirements skipped (codex.enabled=false)");
         }
 
-        return "egressProxyUrl, disableWslSessions and disableAutoUpdates removed; "
-            + "codex requirements skipped (codex.enabled=false)";
+        return string.Join("; ", parts);
     }
 
     private static string ProbeVerdict(bool? blocked) => blocked switch
@@ -302,6 +320,11 @@ public static class GuardElevatedCommands
         catch (AggregateException ex) when (ex.InnerException is SocketException socket)
         {
             return socket.SocketErrorCode is SocketError.HostNotFound or SocketError.NoData ? true : null;
+        }
+        catch (AggregateException ex) when (ex.InnerException is ArgumentException)
+        {
+            // an invalid probe name proves nothing about the block instead of failing the layer
+            return null;
         }
     }
 }

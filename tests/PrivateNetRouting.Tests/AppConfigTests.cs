@@ -31,6 +31,33 @@ public class AppConfigTests : IDisposable
     }
 
     [Fact]
+    public void ValidatorRejectsMalformedBanListsAndUnsafeWslPathsAndNames()
+    {
+        var config = new AppConfig();
+        config.Claude.BanHosts = ["ok.example", "bad host"];
+        config.Codex.BanTrees = ["line\nbreak"];
+        config.Claude.FirewallSubnets = ["not-a-subnet", "192.0.2.0/33"];
+        config.Guard.BanProbes = ["probe?bad"];
+        config.Guard.HostsComment = "# line\n0.0.0.0 evil.example";
+        config.Wsl.StartupScriptPath = "/usr/local/bin/x.sh";
+        config.Wsl.ProxyEnvPath = "/etc/sudoers";
+        config.Wsl.Distros = [new WslDistroConfig { Name = "-rf", User = "bad user" }];
+
+        var errors = AppConfigValidator.Validate(config);
+
+        Assert.Contains(errors, e => e.StartsWith("claude.banHosts[1]:", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.StartsWith("codex.banTrees[0]:", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.StartsWith("claude.firewallSubnets[0]:", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.StartsWith("claude.firewallSubnets[1]:", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.StartsWith("guard.banProbes[0]:", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.StartsWith("guard.hostsComment:", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.StartsWith("wsl.startupScriptPath:", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.StartsWith("wsl.proxyEnvPath:", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.StartsWith("wsl.distros[0].name:", StringComparison.Ordinal));
+        Assert.Contains(errors, e => e.StartsWith("wsl.distros[0].user:", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void LoadOrCreateCreatesFileWithDefaults()
     {
         Assert.False(File.Exists(_path));

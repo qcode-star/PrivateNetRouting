@@ -225,6 +225,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
     {
         var newline = existing is not null && existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         var lines = SplitLines(existing ?? "");
+        RefuseNonTableFeature(lines);
 
         // every key lands right after the table's start (or after the first dotted sibling), so
         // the keys go in reverse: each one then stands after the keys declared before it
@@ -509,6 +510,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
 
         var newline = existing is not null && existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         var lines = SplitLines(existing ?? "");
+        RefuseNonTableFeature(lines);
         RefuseUnsupportedPrivacyShapes(lines);
         // reversed so a fresh [features] lists in_app_updates first, then daemon_updates
         ApplyFeature(lines, DaemonUpdatesKey);
@@ -780,6 +782,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
     /// </summary>
     private static void RefuseUnsupportedNetworkShapes(IReadOnlyList<string> lines)
     {
+        RefuseNonTableFeature(lines);
         var structural = StructuralLines(lines);
         var current = "";
         for (var i = 0; i < lines.Count; i++)
@@ -817,6 +820,34 @@ public sealed class CodexSettingsGuard(AppConfig config)
             {
                 throw new InvalidDataException(
                     $"{NetworkSection} is defined by dotted keys in config.toml; the block cannot be added without rewriting it");
+            }
+        }
+    }
+
+    /// <summary>
+    /// A root `features = 1` / `[]` / `"x"` already defines the name as a non-table value: adding
+    /// `[features]` or `features.*` would be invalid TOML (a duplicate/conflicting definition).
+    /// </summary>
+    private static void RefuseNonTableFeature(IReadOnlyList<string> lines)
+    {
+        var structural = StructuralLines(lines);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (!structural[i])
+            {
+                continue;
+            }
+
+            var trimmed = lines[i].Trim();
+            if (trimmed.StartsWith('[') && trimmed.IndexOf(']') > 1)
+            {
+                return; // the root region is over
+            }
+
+            if (KeyOf(trimmed) == SectionName && !ValueOf(trimmed).StartsWith('{'))
+            {
+                throw new InvalidDataException(
+                    $"{SectionName} is a non-table value in this TOML file; the {SectionName} keys cannot be added without rewriting it");
             }
         }
     }

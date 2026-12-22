@@ -52,13 +52,78 @@ public static partial class ElevatedHelperTrust
 
         try
         {
-            return Path.GetFullPath(path).StartsWith(
-                PinnedDirectory + Path.DirectorySeparatorChar,
-                StringComparison.OrdinalIgnoreCase);
+            var full = Path.GetFullPath(path);
+            return full.StartsWith(PinnedDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                && IsPinnedPathSafe(full);
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
         {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// The pinned directory is created on the user side before the helper runs, so a medium-integrity
+    /// process could replace it (or the result file) with a junction/symlink: the helper refuses a
+    /// reparse point anywhere in the pinned chain instead of writing through it.
+    /// </summary>
+    private static bool IsPinnedPathSafe(string fullPath)
+    {
+        var root = PinnedRootOverride ?? Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        var parent = Path.Combine(root, "PrivateNetRouting");
+        foreach (var dir in new[] { parent, PinnedDirectory })
+        {
+            if (File.Exists(dir) && !Directory.Exists(dir))
+            {
+                return false; // a file where the directory must be
+            }
+
+            if (Directory.Exists(dir) && IsReparse(dir))
+            {
+                return false;
+            }
+        }
+
+        return !File.Exists(fullPath) || !IsReparse(fullPath);
+    }
+
+    private static bool IsReparse(string path)
+    {
+        try
+        {
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true; // cannot prove it is a plain file/directory: refuse
+        }
+    }
+
+    /// <summary>
+    /// Ensures the pinned directory (and its PrivateNetRouting parent) is a real directory, not a
+    /// reparse point. Called by the helper before it writes its log or a result file.
+    /// </summary>
+    public static void EnsurePinnedDirectory()
+    {
+        var root = PinnedRootOverride ?? Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        foreach (var dir in new[] { Path.Combine(root, "PrivateNetRouting"), PinnedDirectory })
+        {
+            if (Directory.Exists(dir))
+            {
+                if (IsReparse(dir))
+                {
+                    throw new IOException($"pinned elevated directory '{dir}' is a reparse point; refusing to write through it");
+                }
+
+                continue;
+            }
+
+            if (File.Exists(dir))
+            {
+                throw new IOException($"pinned elevated path '{dir}' is a file, not a directory");
+            }
+
+            Directory.CreateDirectory(dir);
         }
     }
 
@@ -104,7 +169,14 @@ public static partial class ElevatedHelperTrust
     /// </summary>
     public static FileLog OpenPinnedLog(AppConfig config, string fileName)
     {
-        var log = new FileLog(Path.Combine(PinnedDirectory, fileName), config.Logging.EffectiveLevel);
+        EnsurePinnedDirectory();
+        var logPath = Path.Combine(PinnedDirectory, fileName);
+        if (File.Exists(logPath) && IsReparse(logPath))
+        {
+            throw new IOException($"pinned elevated log '{logPath}' is a reparse point; refusing to write through it");
+        }
+
+        var log = new FileLog(logPath, config.Logging.EffectiveLevel);
         var configured = config.Logging.Directory;
         string? configuredFull = null;
         try
@@ -132,10 +204,46 @@ public static partial class ElevatedHelperTrust
     /// </summary>
     public static void WriteResultFile(string path, string text)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, text);
-        File.Move(temp, path, overwrite: true);
+        var directory = Path.GetDirectoryName(path)!;
+        if (string.Equals(Path.GetFullPath(directory), PinnedDirectory, StringComparison.OrdinalIgnoreCase))
+        {
+            EnsurePinnedDirectory();
+        }
+        else
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        if (File.Exists(path) && IsReparse(path))
+        {
+            throw new IOException($"result file '{path}' is a reparse point; refusing to write through it");
+        }
+
+        // CreateNew with a random name: a pre-created symlink cannot be followed, and a leftover
+        // temp file from a crashed writer never collides with the next one
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false)))
+            {
+                writer.Write(text);
+            }
+
+            File.Move(temp, path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            try
+            {
+                File.Delete(temp);
+            }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+            {
+            }
+
+            throw;
+        }
     }
 
     /// <summary>Windows PowerShell of the system directory — the one the cmdlets of the ban layers belong to.</summary>

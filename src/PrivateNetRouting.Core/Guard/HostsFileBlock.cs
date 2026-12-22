@@ -21,10 +21,11 @@ public static class HostsFileBlock
         string[] lines;
         try
         {
-            lines = File.ReadAllLines(path);
+            lines = ReadLinesWithRetry(path);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
+            // no hosts file at all is an empty layer (a custom path that does not exist yet)
             return new HostsBlockState(false, 0, false);
         }
 
@@ -97,6 +98,36 @@ public static class HostsFileBlock
         }
 
         WriteAll(path, kept, encoding, bom);
+    }
+
+    /// <summary>
+    /// Reads hosts without blocking a writer and retries a short sharing violation (antivirus,
+    /// an editor or our own helper replacing the file): a read failure is not "the block is
+    /// absent" — it propagates so the layer is reported Unknown instead of Off/Partial.
+    /// </summary>
+    private static string[] ReadLinesWithRetry(string path)
+    {
+        const int attempts = 5;
+        const int delayMs = 100;
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream, detectEncodingFromByteOrderMarks: true);
+                var lines = new List<string>();
+                while (reader.ReadLine() is { } line)
+                {
+                    lines.Add(line);
+                }
+
+                return [.. lines];
+            }
+            catch (IOException ex) when (attempt < attempts - 1 && IsSharingViolation(ex))
+            {
+                Thread.Sleep(delayMs);
+            }
+        }
     }
 
     /// <summary>Whether a begin marker is followed by no end marker (a hand-edited or changed-marker file).</summary>

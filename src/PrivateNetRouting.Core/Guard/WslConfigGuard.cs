@@ -119,6 +119,13 @@ public sealed class WslConfigGuard(
 {
     private readonly Func<System.Net.IPAddress?> _gateway = gatewayProvider ?? WslGateway.FindIpv4;
 
+    /// <summary>The canonical settings.json encoding shared with the boot-time Python writer (same indentation and relaxed escaping — otherwise the two writers fight over bytes).</summary>
+    internal static readonly JsonSerializerOptions SettingsJsonOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
     public async Task<WslConfigStatus> ReadAsync(CancellationToken ct)
     {
         var (enabled, reason) = await EvaluateLayerAsync(ct);
@@ -327,6 +334,7 @@ public sealed class WslConfigGuard(
             var keysOk = !config.Wsl.SyncClaude
                 || (SettingsEnv(read, "NO_PROXY") == expected.NoProxy
                     && read.ScriptUser == expected.User
+                    && read.Python3Present
                     && BootWired(read, expected.RunnerPath)
                     && (read.SettingsRoot is not { } settingsRoot || ClaudeSettingsShape.DriftOf(settingsRoot).Count == 0));
             if (config.Wsl.SyncClaude && expectedProxy is null)
@@ -467,6 +475,12 @@ public sealed class WslConfigGuard(
                 $"~/.claude/settings.json of '{distro.User}' in '{distro.Name}': the top level or \"env\" is not a JSON object — fix it by hand, the distro is left untouched");
         }
 
+        if (config.Wsl.SyncClaude && !read.Python3Present)
+        {
+            throw new IOException(
+                $"python3 is not installed in '{distro.Name}' — the boot-time proxy refresh script needs it; install python3 and sync again");
+        }
+
         // The Claude layer (wsl.syncClaude): the boot layer (the [boot] command of /etc/wsl.conf →
         // the marked runner that executes the startup directory), the maintained shape of
         // ~/.claude/settings.json and the startup script refreshing the proxy address on every
@@ -512,7 +526,7 @@ public sealed class WslConfigGuard(
             // is made only when the content actually changes
             var root = read.SettingsRoot ?? [];
             ClaudeSettingsShape.Apply(root, proxy!, ClaudeEnvValues.BuildNoProxy(config.BypassDomains)); // checked above for the Claude pass
-            var json = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            var json = root.ToJsonString(SettingsJsonOptions);
 
             var settingsScript = NormalizeLf($$"""
                 {{PnrBakFn}}
@@ -736,7 +750,8 @@ public sealed class WslConfigGuard(
         bool SettingsNotObject = false,
         string? ProxyEnvNoProxy = null,
         bool CodexConfigPresent = false,
-        string? CodexConfigText = null);
+        string? CodexConfigText = null,
+        bool Python3Present = true);
 
     /// <summary>What a distro in sync carries, from the config.</summary>
     private sealed record WslExpected(
@@ -798,6 +813,7 @@ public sealed class WslConfigGuard(
         var probe = NormalizeLf($"""
             PNR_HOME=$(getent passwd {BashQuote(distro.User)} | cut -d: -f6)
             [ -n "$PNR_HOME" ] || PNR_HOME={BashQuote("/home/" + distro.User)}
+            if command -v python3 >/dev/null 2>&1; then echo PYTHON3=present; else echo PYTHON3=missing; fi
             {scriptProbe}
             {envProbe}
             if [ -f {BashQuote(runnerPath)} ]; then
@@ -850,6 +866,7 @@ public sealed class WslConfigGuard(
         var settingsNotObject = false;
         bool codexConfigPresent = false;
         string? codexConfig = null;
+        var python3Present = true;
 
         var lines = output.Split('\n');
         for (var i = 0; i < lines.Length; i++)
@@ -868,6 +885,12 @@ public sealed class WslConfigGuard(
                     break;
                 case "PROXYENV=missing":
                     proxyEnvPresent = false;
+                    break;
+                case "PYTHON3=present":
+                    python3Present = true;
+                    break;
+                case "PYTHON3=missing":
+                    python3Present = false;
                     break;
                 case "RUNNER=ours":
                     bootRunner = WslBootRunnerState.Ours;
@@ -899,10 +922,9 @@ public sealed class WslConfigGuard(
                         root = JsonNode.Parse(jsonText) as JsonObject;
                         // a root or an "env" that is not an object: the sync refuses, like the boot script
                         settingsNotObject = root is null || (root.ContainsKey("env") && root["env"] is not JsonObject);
-                        if ((root?["env"] as JsonObject)?["HTTPS_PROXY"] is JsonValue node)
-                        {
-                            proxy = node.GetValue<string>();
-                        }
+                        // a wrong JSON type (a number/bool/object) reads as absent, like any
+                        // other wrong value: the sync rewrites the key instead of failing the read
+                        proxy = ClaudeSettingsShape.Text((root?["env"] as JsonObject)?["HTTPS_PROXY"]);
                     }
 
                     i = end > 0 ? end : lines.Length;
@@ -962,7 +984,7 @@ public sealed class WslConfigGuard(
             }
         }
 
-        return new WslRead(scriptPresent, port, user, settingsFilePresent, proxy, root, proxyEnvPresent, proxyEnvPort, wslConf, bootRunner, scriptHost, proxyEnvHost, settingsNotObject, proxyEnvNoProxy, codexConfigPresent, codexConfig);
+        return new WslRead(scriptPresent, port, user, settingsFilePresent, proxy, root, proxyEnvPresent, proxyEnvPort, wslConf, bootRunner, scriptHost, proxyEnvHost, settingsNotObject, proxyEnvNoProxy, codexConfigPresent, codexConfig, python3Present);
     }
 
     /// <summary>One shell word back to its text: '…' (an embedded quote written as '\'') or "…".</summary>
@@ -1159,7 +1181,8 @@ public sealed class WslConfigGuard(
     /// </summary>
     internal static string SetBootCommand(string? original, string command)
     {
-        var line = $"command=\"{command}\"";
+        var escaped = command.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
+        var line = $"command=\"{escaped}\"";
         if (string.IsNullOrEmpty(original))
         {
             return $"[boot]\n{line}\n";
@@ -1204,16 +1227,139 @@ public sealed class WslConfigGuard(
     /// <summary>The boot-layer plan for one distro from the state read inside it.</summary>
     internal static WslBootPlan PlanBootLayer(string runnerPath, string? bootCommand, WslBootRunnerState runnerState)
     {
-        // A command that merely mentions the runner (`bash /etc/wsl.d/startup.sh`, `… &`,
-        // `… >/dev/null`, a quoted path) already runs it: adopting it would preserve it as
-        // 00-user-boot-command.sh, which the runner executes first — it would call the runner
-        // again at every boot, endlessly. Such a command is left exactly as the owner wrote it.
-        if (bootCommand is not null && bootCommand.Contains(runnerPath, StringComparison.Ordinal))
+        // A command that executes the runner (`runnerPath`, `bash runnerPath`, `sh runnerPath`,
+        // with trailing redirection/backgrounding or as one command of a compound line) already
+        // runs it: adopting it would preserve it as 00-user-boot-command.sh, which the runner
+        // executes first — it would call the runner again at every boot, endlessly. Such a
+        // command is left exactly as the owner wrote it. A mere mention (`echo runnerPath`,
+        // `rm -f runnerPath`, `runnerPath.disabled`) is not execution and is adopted as foreign.
+        if (bootCommand is not null && CommandRunsRunner(bootCommand, runnerPath))
         {
             return runnerState == WslBootRunnerState.Ours ? WslBootPlan.AlreadyOurs : WslBootPlan.TakeoverRunner;
         }
 
         return string.IsNullOrWhiteSpace(bootCommand) ? WslBootPlan.InstallRunner : WslBootPlan.AdoptForeignCommand;
+    }
+
+    private static bool CommandRunsRunner(string command, string runnerPath)
+    {
+        foreach (var segment in SplitShellSegments(command))
+        {
+            var words = ShellWords(segment);
+            if (words.Count == 0)
+            {
+                continue;
+            }
+
+            if (string.Equals(words[0], runnerPath, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (words.Count >= 2
+                && (words[0] is "bash" or "sh")
+                && string.Equals(words[1], runnerPath, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<string> SplitShellSegments(string command)
+    {
+        var quote = '\0';
+        var start = 0;
+        for (var i = 0; i < command.Length; i++)
+        {
+            var c = command[i];
+            if (quote != '\0')
+            {
+                if (c == quote)
+                {
+                    quote = '\0';
+                }
+
+                continue;
+            }
+
+            if (c is '\'' or '"')
+            {
+                quote = c;
+                continue;
+            }
+
+            if (c is ';' or '\n')
+            {
+                yield return command[start..i];
+                start = i + 1;
+                continue;
+            }
+
+            if ((c is '&' or '|') && i + 1 < command.Length && command[i + 1] == c)
+            {
+                yield return command[start..i];
+                i++;
+                start = i + 1;
+                continue;
+            }
+
+            if (c == '|')
+            {
+                yield return command[start..i];
+                start = i + 1;
+            }
+        }
+
+        if (start <= command.Length)
+        {
+            yield return command[start..];
+        }
+    }
+
+    private static List<string> ShellWords(string segment)
+    {
+        var words = new List<string>();
+        var current = new StringBuilder();
+        var quote = '\0';
+        foreach (var c in segment)
+        {
+            if (quote != '\0')
+            {
+                if (c == quote)
+                {
+                    quote = '\0';
+                }
+                else
+                {
+                    current.Append(c);
+                }
+            }
+            else if (c is '\'' or '"')
+            {
+                quote = c;
+            }
+            else if (char.IsWhiteSpace(c))
+            {
+                if (current.Length > 0)
+                {
+                    words.Add(current.ToString());
+                    current.Clear();
+                }
+            }
+            else
+            {
+                current.Append(c);
+            }
+        }
+
+        if (current.Length > 0)
+        {
+            words.Add(current.ToString());
+        }
+
+        return words;
     }
 
     /// <summary>
@@ -1571,6 +1717,11 @@ public sealed class WslConfigGuard(
             if (!BootWired(read, expected.RunnerPath))
             {
                 parts.Add("the [boot] command of /etc/wsl.conf does not run the startup runner");
+            }
+
+            if (!read.Python3Present)
+            {
+                parts.Add("python3 is not installed — the boot-time proxy refresh cannot run");
             }
         }
 
