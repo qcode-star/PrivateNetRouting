@@ -210,8 +210,10 @@ public partial class UpdaterTests
     {
         var updater = Create();
         Assert.False(updater.IsClaudeRunning());
-        _claude.Processes = [new FakeClaudeProcess()];
+        var process = new FakeClaudeProcess();
+        _claude.Processes = [process];
         Assert.True(updater.IsClaudeRunning());
+        Assert.Equal(1, process.DisposeCalls); // the handle does not outlive the question
     }
 
     [Fact]

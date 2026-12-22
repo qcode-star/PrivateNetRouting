@@ -155,7 +155,7 @@ public sealed class ClaudeUpdater(
 
     public FileLog Log => log;
 
-    public bool IsClaudeRunning() => claudeProcesses.Find(config.Claude.ProcessName).Count > 0;
+    public bool IsClaudeRunning() => ProcessCloser.IsRunning(claudeProcesses, config.Claude.ProcessName);
 
     /// <summary>Step "Version check": installed package, URL from the feed/journal (or manual), comparison.</summary>
     public async Task<UpdateCheckResult> CheckAsync(UpdateOptions options, CancellationToken ct)

@@ -56,7 +56,7 @@ public sealed class CodexUpdater(
     /// <summary>Codex updater log.</summary>
     public FileLog Log => log;
 
-    public bool IsCodexRunning() => processes.Find(config.Codex.ProcessName).Count > 0;
+    public bool IsCodexRunning() => ProcessCloser.IsRunning(processes, config.Codex.ProcessName);
 
     public async Task<CodexUpdateCheck> CheckAsync(CancellationToken ct)
     {

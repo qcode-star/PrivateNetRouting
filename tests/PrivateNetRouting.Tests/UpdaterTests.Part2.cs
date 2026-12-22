@@ -211,6 +211,22 @@ public partial class UpdaterTests
     }
 
     [Fact]
+    public async Task AKillThatFailsIsWarnedAboutTogetherWithTheSurvivor()
+    {
+        _claude.Processes = [new FakeClaudeProcess { KillError = new AggregateException("access is denied") }];
+        var updater = Create();
+        var package = await WritePackageAsync(MatchingPublisher);
+
+        await updater.InstallAsync(package, UpdateOptions.Default, null, CancellationToken.None);
+
+        _log.Dispose();
+        var text = await File.ReadAllTextAsync(Path.Combine(_root, "updater.log"));
+        Assert.Contains("failed to kill", text);
+        Assert.Contains("access is denied", text);
+        Assert.Contains("still running after the kill", text);
+    }
+
+    [Fact]
     public async Task APackageOfAnotherApplicationIsRejectedByVerification()
     {
         var package = await WritePackageAsync(MatchingPublisher, name: "SomethingElse");

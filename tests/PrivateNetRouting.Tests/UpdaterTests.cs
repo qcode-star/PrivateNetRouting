@@ -181,6 +181,9 @@ public partial class UpdaterTests : IDisposable
         /// <summary>The process exits between the find and the kill (the kill throws).</summary>
         public bool KillThrows { get; set; }
 
+        /// <summary>The kill fails and the process stays.</summary>
+        public Exception? KillError { get; set; }
+
         public int DisposeCalls { get; private set; }
 
         public bool CloseMainWindow()
@@ -195,6 +198,11 @@ public partial class UpdaterTests : IDisposable
             if (KillThrows)
             {
                 throw new InvalidOperationException("process has already exited");
+            }
+
+            if (KillError is not null)
+            {
+                throw KillError;
             }
 
             Kills++;
