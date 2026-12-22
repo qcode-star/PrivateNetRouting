@@ -40,7 +40,8 @@ RunAsync(loop):
       re-check activity   (only when the WSL step ran — minutes passed)
       still idle -> Chain.TryStopIdleAsync through the orchestrator:
                      one non-waiting attempt at both operation locks,
-                     activity re-checked under them
+                     activity re-checked under them (a chain raise touches the
+                     activity marker, so a chain raised meanwhile is in use)
         skipped (false: another operation in flight or activity resumed)
               -> tick ends without stopping, not counted as a failure
         stopped -> stopper exits

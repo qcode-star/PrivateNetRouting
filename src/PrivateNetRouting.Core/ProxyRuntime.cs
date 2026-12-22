@@ -227,7 +227,7 @@ public sealed class ProxyRuntime : IAsyncDisposable
 
             var watchdogLog = NewLog("watchdog.log");
             var watchdogControl = new WatchdogSupervisor(config.Watchdog, _processes, watchdogLog, profile: _profile);
-            var chain = BuildChain(NewLog("chain.log"), socks, proxyControl, watchdogControl);
+            var chain = BuildChain(NewLog("chain.log"), socks, proxyControl, watchdogControl, marker);
 
             var powershell = new PowerShellRunner(config.PowerShellPath);
             var (launcher, codexLauncher, appStopper) = BuildLaunchers(chain, powershell);
@@ -381,7 +381,8 @@ public sealed class ProxyRuntime : IAsyncDisposable
             FileLog chainLog,
             Socks5Client? socks,
             ForwardProxySupervisor proxyControl,
-            WatchdogSupervisor watchdogControl)
+            WatchdogSupervisor watchdogControl,
+            ActivityMarker marker)
         {
             var config = _config;
             var elevated = new ElevatedRunner(config.Chain.Tailscale, chainLog, configPath: _profile.ConfigPath);
@@ -397,7 +398,18 @@ public sealed class ProxyRuntime : IAsyncDisposable
                 // after every successful raise the idle stopper re-arms itself (watchdog.autoStart);
                 // fire and forget: the raise result must not wait for the worker spawn — the pending
                 // task is tracked on the supervisor so a CLI process can await it before exiting
-                watchdogControl.TrackAutoStart,
+                () =>
+                {
+                    // a raise is activity: a stopper that is already past its idle verdict re-checks
+                    // the usage under the operation lock and must not take the fresh chain down. The
+                    // skipped shapes do not read the marker (no local proxy touches it)
+                    if (!_skipProxy)
+                    {
+                        marker.Touch();
+                    }
+
+                    watchdogControl.TrackAutoStart();
+                },
                 // a completed stop takes the idle stopper down with the chain (awaited: "chain down"
                 // means no stoppers either — the GUI and `pnr chain down` return to a clean state)
                 ct => watchdogControl.StopAsync(ct),

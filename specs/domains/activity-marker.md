@@ -28,6 +28,8 @@ writers                                    readers
     (skips IsProbe)      of every CONNECT  DiagnosticsService age / absence line
   ClaudeUpdater         before + during
                         each download tick
+  ProxyRuntime          after a successful
+                        chain raise
 ```
 
 `Touch()` creates the parent directory and an empty file on first use, then only stamps the
@@ -47,7 +49,8 @@ simply no signal.
 
 ## Invariants
 
-- The file's mtime equals the time of the last proxied (non-probe) request or download tick.
+- The file's mtime equals the time of the last proxied (non-probe) request, download tick or
+  chain raise.
 - Probe traffic (`X-Pnr-Probe`) never touches the marker.
 - The marker signal is skipped entirely (null path) in skipped shapes where no local proxy runs.
 - Throttling uses the monotonic clock only.

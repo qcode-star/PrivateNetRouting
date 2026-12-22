@@ -403,6 +403,10 @@ public sealed class ChainSupervisor(
     /// <summary>The progress component of the wait for another process's operation (not a chain link).</summary>
     public const string LockComponent = "Lock";
 
+    private string OperationLockPath => Path.Combine(
+        Path.GetDirectoryName(log.FilePath) ?? AppContext.BaseDirectory,
+        "chain-operation.lock");
+
     /// <summary>
     /// The cross-process half of the operation exclusion (the GUI and `pnr chain up` have separate
     /// semaphores): a lock file next to the chain log — a directory both share — is held for the
@@ -414,10 +418,6 @@ public sealed class ChainSupervisor(
     /// read-only folder) is logged and the operation runs without it at once — the operations are
     /// idempotent, and a broken lock must never keep the chain card from acting.
     /// </summary>
-    private string OperationLockPath => Path.Combine(
-        Path.GetDirectoryName(log.FilePath) ?? AppContext.BaseDirectory,
-        "chain-operation.lock");
-
     private async Task<IDisposable> AcquireOperationLockAsync(IProgress<ChainStep>? progress, CancellationToken waitToken)
     {
         var path = OperationLockPath;
