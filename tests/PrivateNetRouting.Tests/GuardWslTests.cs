@@ -929,6 +929,54 @@ public partial class GuardTests
         Assert.Contains(runner.Scripts, s => s.Distro == "d2");
     }
 
+    [Fact]
+    public async Task WslDistroWithARepeatedJsonKeyDoesNotStopTheOthers()
+    {
+        var runner = new FakeWslRunner
+        {
+            Installed = ["d1", "d2"],
+            Running = ["d1", "d2"],
+            ProbeOutput = distro => distro == "d1"
+                ? "SCRIPT=present\nPORT=18082\nSETTINGS=present\n{\"model\":\"a\",\"model\":\"b\"}\nSETTINGS=END\n"
+                : "SCRIPT=missing\nSETTINGS=missing\n",
+        };
+        var guard = new WslConfigGuard(
+            WslConfig("on", ("d1", "u1"), ("d2", "u2")),
+            runner,
+            gatewayProvider: () => IPAddress.Parse("192.0.2.1"));
+
+        var status = await guard.ReadAsync(CancellationToken.None);
+        var result = await guard.SyncAsync(CancellationToken.None);
+
+        Assert.Equal(GuardState.Unknown, status.Distros[0].State);
+        Assert.Contains("failed to read", status.Distros[0].Reason);
+        Assert.Equal(GuardState.Off, status.Distros[1].State);
+        Assert.True(result.Distros[0].Failed);
+        Assert.DoesNotContain(runner.Scripts, s => s.Distro == "d1");
+        Assert.False(result.Distros[1].Failed);
+        Assert.Contains(runner.Scripts, s => s.Distro == "d2");
+    }
+
+    [Fact]
+    public async Task WslCallerCancellationIsNotReportedAsADistroFailure()
+    {
+        using var cts = new CancellationTokenSource();
+        var runner = new FakeWslRunner
+        {
+            Installed = ["d1"],
+            Running = ["d1"],
+            ProbeOutput = _ =>
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            },
+        };
+        var guard = new WslConfigGuard(WslConfig("on", ("d1", "u1")), runner, gatewayProvider: () => IPAddress.Parse("192.0.2.1"));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => guard.ReadAsync(cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => guard.SyncAsync(cts.Token));
+    }
+
     // ----- WSL boot layer (wsl.conf [boot] command → the marked runner) -----
 
 

@@ -232,8 +232,7 @@ public sealed class WslConfigGuard(
             {
                 results.Add(await SyncDistroAsync(distro, gateway, ct));
             }
-            catch (Exception ex) when (ex is IOException or InvalidOperationException or JsonException
-                or System.ComponentModel.Win32Exception)
+            catch (Exception ex) when (!IsCallerCancellation(ex, ct))
             {
                 results.Add(new WslDistroSyncResult(distro.Name, true, $"sync failed: {ex.Message}", null, false, null, false, null, Failed: true));
             }
@@ -241,6 +240,10 @@ public sealed class WslConfigGuard(
 
         return new WslSyncResult(false, null, results);
     }
+
+    // a distro's content can throw almost anything (a repeated JSON key is an ArgumentException)
+    private static bool IsCallerCancellation(Exception ex, CancellationToken ct) =>
+        ex is OperationCanceledException && ct.IsCancellationRequested;
 
     /// <summary>Distros with the required fields; the config order is preserved.</summary>
     internal IReadOnlyList<WslDistroConfig> ConfiguredDistros() =>
@@ -361,7 +364,7 @@ public sealed class WslConfigGuard(
                 read.ProxyEnvPresent,
                 read.ProxyEnvPort);
         }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or JsonException or System.ComponentModel.Win32Exception)
+        catch (Exception ex) when (!IsCallerCancellation(ex, ct))
         {
             return new WslDistroStatus(distro.Name, anySync, GuardState.Unknown, null, null, $"failed to read: {ex.Message}");
         }
