@@ -19,8 +19,8 @@ the keeper that keeps the engine alive, and the CLI wrapper the node is driven t
 checks first): `tailscaled --tun=userspace-networking [--windows-mode=dev] --statedir=…
 --socket=… --port=0 --socks5-server=<socksListen> --outbound-http-proxy-listen=<httpListen>`
 (a trailing directory separator is trimmed from the statedir before quoting so it cannot
-escape the closing quote), launched through `cmd` with `daemon.out.log`/`daemon.err.log` in
-the statedir.
+escape the closing quote; every process search uses the same trimmed value), launched through
+`cmd` with `daemon.out.log`/`daemon.err.log` in the statedir.
 
 **Elevation decision** (`chain.tailscale.elevation`): `never`/`always` force a mode; `auto`
 (the default) probes the binary version and caches a success keyed by path and file
@@ -37,8 +37,9 @@ downs the node with the standard CLI when present, then kills by image name + st
 **Stale handling / liveness**: alive-without-listener -> kill + restart (counts as raised);
 before the start our hung processes that lost the pipe are terminated via the shared
 `KillOurProcesses` (tailscaled carrying our statedir, tailscale carrying our socket), then the
-port waits up to 3 s to release; a listener still held with no pipe after that is refused
-("port already held by a foreign process"). `IsProcessAlive` is a named-pipe connect on the
+port waits up to 3 s to release; the elevated start runs the same cleanup itself, because an
+elevated daemon hides its command line from the asking side. A listener still held with no
+pipe after that is refused ("port already held by a foreign process"). `IsProcessAlive` is a named-pipe connect on the
 configured `--socket` path (an elevated daemon hides its CommandLine from non-elevated WMI on
 Windows 11 24H2+, but only our daemon holds our pipe). Direct kill: match `tailscaled.exe`
 processes by the statedir whole-argument value, re-check under a pinned handle before killing

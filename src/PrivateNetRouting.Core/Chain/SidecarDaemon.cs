@@ -92,8 +92,9 @@ public sealed class SidecarDaemon(
             await KillAsync(ct);
         }
 
-        // a daemon that is alive but lost its pipe answers neither pipe nor command line: kill our
-        // processes for this state/socket before judging the port or starting a second one
+        // a daemon that is alive but lost its pipe is recognized by its command line only: kill our
+        // processes for this state/socket before judging the port or starting a second one (an
+        // elevated one hides its command line from here - the elevated start clears it itself)
         var killed = KillOurProcesses(config, processes, log);
         if (killed > 0)
         {
@@ -178,8 +179,7 @@ public sealed class SidecarDaemon(
             arguments.Add("--windows-mode=dev");
         }
 
-        // a trailing backslash would escape the closing quote of the Windows command line
-        arguments.Add(ProcessOps.Quote($"--statedir={Path.TrimEndingDirectorySeparator(config.StateDir)}"));
+        arguments.Add(ProcessOps.Quote($"--statedir={StateDirArgument(config)}"));
         arguments.Add(ProcessOps.Quote($"--socket={socket}"));
         arguments.Add("--port=0");
         arguments.Add($"--socks5-server={config.SocksListen}");
@@ -221,7 +221,7 @@ public sealed class SidecarDaemon(
             return;
         }
 
-        KillProcesses();
+        KillDaemonProcesses(config, processes, log);
         // liveness by the daemon's own pipe only: a foreign process holding our port is a bare
         // probe result, not a sign of a surviving daemon, and must not fail the stop
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(3);
@@ -261,60 +261,47 @@ public sealed class SidecarDaemon(
         version is null || version < MinNonElevatedVersion;
 
     /// <summary>
-    /// Kills every process of this sidecar: tailscaled carrying our statedir and tailscale
-    /// carrying our socket (the keeper). Shared by the daemon kill, the elevated stop and the
-    /// stale-process cleanup of a start. Returns how many processes were killed.
+    /// The statedir as the daemon's command line carries it. A trailing backslash would escape the
+    /// closing quote, so it is trimmed - and every search for our daemon by its command line must
+    /// use the same spelling, or it would never find the daemon it started.
     /// </summary>
-    internal static int KillOurProcesses(ChainTailscaleConfig config, IProcessFinder finder, FileLog log)
+    internal static string StateDirArgument(ChainTailscaleConfig config) =>
+        Path.TrimEndingDirectorySeparator(config.StateDir);
+
+    /// <summary>
+    /// Kills every process of this sidecar: tailscaled carrying our statedir and tailscale
+    /// carrying our socket (the keeper). Shared by the elevated stop and the stale-process cleanup
+    /// of a start. Returns how many processes were killed.
+    /// </summary>
+    internal static int KillOurProcesses(ChainTailscaleConfig config, IProcessFinder finder, FileLog log) =>
+        KillDaemonProcesses(config, finder, log) + KillCarrying(finder, "tailscale.exe", config.Socket, log);
+
+    /// <summary>The daemon alone (the keeper is a link of its own with its own stop).</summary>
+    private static int KillDaemonProcesses(ChainTailscaleConfig config, IProcessFinder finder, FileLog log) =>
+        KillCarrying(finder, "tailscaled.exe", StateDirArgument(config), log);
+
+    private static int KillCarrying(IProcessFinder finder, string name, string value, FileLog log)
     {
         var killed = 0;
-        foreach (var (name, pattern) in new[]
-                 {
-                     ("tailscaled.exe", config.StateDir),
-                     ("tailscale.exe", config.Socket),
-                 })
+        foreach (var found in finder.FindByArgument(name, value))
         {
-            foreach (var found in finder.FindByArgument(name, pattern))
+            try
             {
-                try
+                if (!finder.KillIfStillCarries(found, value))
                 {
-                    if (!finder.KillIfStillCarries(found, pattern))
-                    {
-                        log.Debug($"sidecar: {name} pid={found.Id} is gone or no longer ours, not killed");
-                        continue;
-                    }
+                    log.Debug($"sidecar: {name} pid={found.Id} is gone or no longer ours, not killed");
+                    continue;
+                }
 
-                    log.Info($"sidecar: killed {name} pid={found.Id}");
-                    killed++;
-                }
-                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
-                {
-                    log.Warn($"sidecar: failed to kill {name} pid={found.Id}: {ex.Message}");
-                }
+                log.Info($"sidecar: killed {name} pid={found.Id}");
+                killed++;
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                log.Warn($"sidecar: failed to kill {name} pid={found.Id}: {ex.Message}");
             }
         }
 
         return killed;
-    }
-
-    private void KillProcesses()
-    {
-        foreach (var found in processes.FindByArgument("tailscaled.exe", config.StateDir))
-        {
-            try
-            {
-                if (!processes.KillIfStillCarries(found, config.StateDir))
-                {
-                    log.Debug($"daemon: pid={found.Id} is gone or no longer ours, not killed");
-                    continue;
-                }
-
-                log.Info($"daemon: killed pid={found.Id}");
-            }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-                log.Warn($"daemon: failed to kill pid={found.Id}: {ex.Message}");
-            }
-        }
     }
 }

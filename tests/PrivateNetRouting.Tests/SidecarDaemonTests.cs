@@ -351,6 +351,43 @@ public class DaemonStopTests : IDisposable
         Assert.Contains("still alive", error.Message);
     }
 
+    /// <summary>
+    /// The start line carries the statedir without its trailing separator: the search for our own
+    /// daemon must use that same spelling, or a started daemon could never be stopped.
+    /// </summary>
+    [Fact]
+    public async Task ADaemonOfAStateDirWithATrailingSeparatorIsFoundByTheStop()
+    {
+        var config = Config();
+        config.StateDir += @"\";
+        config.Socket = $@"\\.\pipe\pnr-test-{Guid.NewGuid():N}";
+        using var child = StartIdleChild();
+        try
+        {
+            var finder = new FakeFinderByName();
+            finder.ByName["tailscaled.exe"] = [new FoundProcess(child.Id, SidecarDaemon.BuildStartCommandLine(config, devMode: true))];
+            using var log = new FileLog(Path.Combine(_dir, "daemon.log"));
+            var daemon = new SidecarDaemon(
+                config,
+                new FakePortProbe(),
+                finder,
+                log,
+                new ElevatedRunner(config, log, elevatedBypass: true, executor: (_, _) => 0),
+                new FakeVersionProbe());
+
+            await daemon.KillAsync(CancellationToken.None);
+
+            Assert.True(child.WaitForExit(5000));
+        }
+        finally
+        {
+            if (!child.HasExited)
+            {
+                child.Kill();
+            }
+        }
+    }
+
     /// <summary>A harmless process of our own that a test may kill in place of a daemon.</summary>
     private static System.Diagnostics.Process StartIdleChild() =>
         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(

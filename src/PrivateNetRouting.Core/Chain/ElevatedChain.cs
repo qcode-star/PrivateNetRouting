@@ -134,6 +134,10 @@ public static class ElevatedChainCommands
             return "daemon is already listening";
         }
 
+        // an elevated daemon that lost its pipe is invisible to the asking side: only from here is
+        // its command line readable, and a second daemon over the same statedir must not start
+        SidecarDaemon.KillOurProcesses(chain.Tailscale, new WmiProcessFinder(), log);
+
         var version = new TailscaleVersionProbe(chain.Tailscale.TailscaledPath, log: log).GetVersion();
         var devMode = ElevatedDevMode(version);
         log.Info($"elevated: starting the standard tailscaled {version?.ToString() ?? "(unknown version)"}{(devMode ? " with --windows-mode=dev" : "")}");
@@ -272,7 +276,7 @@ public static class ElevatedChainCommands
             return true;
         }
 
-        return new WmiProcessFinder().FindByArgument("tailscaled.exe", chain.Tailscale.StateDir).Count > 0;
+        return new WmiProcessFinder().FindByArgument("tailscaled.exe", SidecarDaemon.StateDirArgument(chain.Tailscale)).Count > 0;
     }
 
     private static string ReadTail(string path, int lines)
