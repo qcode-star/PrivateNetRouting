@@ -374,6 +374,116 @@ public class AppConfigTests : IDisposable
         Assert.Contains("forwardProxy.cacheTtlMinSeconds", timings);
     }
 
+    public static IEnumerable<object[]> TimingKeys()
+    {
+        yield return ["forwardProxy.dohTimeoutSeconds"];
+        yield return ["forwardProxy.workerStartWaitSeconds"];
+        yield return ["forwardProxy.workerStopWaitSeconds"];
+        yield return ["forwardProxy.handoverLockWaitSeconds"];
+        yield return ["forwardProxy.activityTouchIntervalSeconds"];
+        yield return ["watchdog.workerStartWaitSeconds"];
+        yield return ["watchdog.workerStopWaitSeconds"];
+        yield return ["claude.update.retryDelaySeconds"];
+        yield return ["claude.update.journalMaxEvents"];
+        yield return ["chain.tailscale.daemonWaitSeconds"];
+        yield return ["chain.tailscale.keeperCheckSeconds"];
+        yield return ["chain.tailscale.upTimeoutSeconds"];
+        yield return ["chain.tailscale.loginWaitSeconds"];
+        yield return ["chain.tailscale.cliTimeoutSeconds"];
+        yield return ["chain.tailscale.uacWaitSeconds"];
+    }
+
+    [Theory]
+    [MemberData(nameof(TimingKeys))]
+    public void ValidationRejectsNonPositiveAndOverlongTimings(string key)
+    {
+        var upper = key == "claude.update.journalMaxEvents" ? 100_001 : 86_401;
+        foreach (var value in new[] { 0, -1, upper })
+        {
+            var config = new AppConfig();
+            SetTiming(config, key, value);
+            var errors = AppConfigValidator.Validate(config);
+
+            Assert.Contains(errors, e => e.StartsWith(key + ":", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void ValidationSkipsTailscaleWaitsInAnExternalMode()
+    {
+        var config = new AppConfig { Chain = { Mode = "socks5" } };
+        config.Chain.Socks5.Upstream = "192.0.2.10:1080";
+        config.Chain.Tailscale.DaemonWaitSeconds = 0;
+        config.Chain.Tailscale.UacWaitSeconds = 0;
+
+        Assert.Empty(AppConfigValidator.Validate(config));
+    }
+
+    [Fact]
+    public void ValidationStillAllowsZeroWhereZeroHasMeaning()
+    {
+        var config = new AppConfig();
+        config.CloseWaitSeconds = 0;
+        config.KillSettleSeconds = 0;
+        config.Claude.Update.ChunkRetries = 0;
+
+        Assert.Empty(AppConfigValidator.Validate(config));
+    }
+
+    private static void SetTiming(AppConfig config, string key, int value)
+    {
+        switch (key)
+        {
+            case "forwardProxy.dohTimeoutSeconds":
+                config.ForwardProxy.DohTimeoutSeconds = value;
+                break;
+            case "forwardProxy.workerStartWaitSeconds":
+                config.ForwardProxy.WorkerStartWaitSeconds = value;
+                break;
+            case "forwardProxy.workerStopWaitSeconds":
+                config.ForwardProxy.WorkerStopWaitSeconds = value;
+                break;
+            case "forwardProxy.handoverLockWaitSeconds":
+                config.ForwardProxy.HandoverLockWaitSeconds = value;
+                break;
+            case "forwardProxy.activityTouchIntervalSeconds":
+                config.ForwardProxy.ActivityTouchIntervalSeconds = value;
+                break;
+            case "watchdog.workerStartWaitSeconds":
+                config.Watchdog.WorkerStartWaitSeconds = value;
+                break;
+            case "watchdog.workerStopWaitSeconds":
+                config.Watchdog.WorkerStopWaitSeconds = value;
+                break;
+            case "claude.update.retryDelaySeconds":
+                config.Claude.Update.RetryDelaySeconds = value;
+                break;
+            case "claude.update.journalMaxEvents":
+                config.Claude.Update.JournalMaxEvents = value;
+                break;
+            case "chain.tailscale.daemonWaitSeconds":
+                config.Chain.Tailscale.DaemonWaitSeconds = value;
+                break;
+            case "chain.tailscale.keeperCheckSeconds":
+                config.Chain.Tailscale.KeeperCheckSeconds = value;
+                break;
+            case "chain.tailscale.upTimeoutSeconds":
+                config.Chain.Tailscale.UpTimeoutSeconds = value;
+                break;
+            case "chain.tailscale.loginWaitSeconds":
+                config.Chain.Tailscale.LoginWaitSeconds = value;
+                break;
+            case "chain.tailscale.cliTimeoutSeconds":
+                config.Chain.Tailscale.CliTimeoutSeconds = value;
+                break;
+            case "chain.tailscale.uacWaitSeconds":
+                config.Chain.Tailscale.UacWaitSeconds = value;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(key), key, null);
+        }
+    }
+
     [Fact]
     public void ValidationRejectsInvertedCacheTtlBounds()
     {

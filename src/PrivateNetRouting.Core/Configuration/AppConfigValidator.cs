@@ -235,6 +235,11 @@ public static class AppConfigValidator
         }
     }
 
+    /// <summary>Upper bound of the wait/interval timings (a day; larger values overflow timers).</summary>
+    private const int MaxWaitSeconds = 86_400;
+
+    private const int MaxJournalEvents = 100_000;
+
     private static void CheckTimings(AppConfig config, List<string> errors)
     {
         Positive("restartGraceSeconds", config.RestartGraceSeconds, errors);
@@ -249,6 +254,7 @@ public static class AppConfigValidator
         Positive("chain.healthWaitSeconds", config.Chain.HealthWaitSeconds, errors);
         Positive("forwardProxy.socksTimeoutSeconds", config.ForwardProxy.SocksTimeoutSeconds, errors);
         Positive("forwardProxy.headerTimeoutSeconds", config.ForwardProxy.HeaderTimeoutSeconds, errors);
+        BoundedPositive("forwardProxy.dohTimeoutSeconds", config.ForwardProxy.DohTimeoutSeconds, MaxWaitSeconds, errors);
         Positive("forwardProxy.dohRefreshSeconds", config.ForwardProxy.DohRefreshSeconds, errors);
         Positive("forwardProxy.dohProbeTimeoutSeconds", config.ForwardProxy.DohProbeTimeoutSeconds, errors);
         Positive("forwardProxy.dohDeadCooldownSeconds", config.ForwardProxy.DohDeadCooldownSeconds, errors);
@@ -258,8 +264,40 @@ public static class AppConfigValidator
             errors.Add(
                 $"forwardProxy.cacheTtlMaxSeconds: {config.ForwardProxy.CacheTtlMaxSeconds} is below forwardProxy.cacheTtlMinSeconds ({config.ForwardProxy.CacheTtlMinSeconds})");
         }
+        BoundedPositive("forwardProxy.workerStartWaitSeconds", config.ForwardProxy.WorkerStartWaitSeconds, MaxWaitSeconds, errors);
+        BoundedPositive("forwardProxy.workerStopWaitSeconds", config.ForwardProxy.WorkerStopWaitSeconds, MaxWaitSeconds, errors);
+        BoundedPositive("forwardProxy.handoverLockWaitSeconds", config.ForwardProxy.HandoverLockWaitSeconds, MaxWaitSeconds, errors);
+        BoundedPositive("forwardProxy.activityTouchIntervalSeconds", config.ForwardProxy.ActivityTouchIntervalSeconds, MaxWaitSeconds, errors);
+        BoundedPositive("watchdog.workerStartWaitSeconds", config.Watchdog.WorkerStartWaitSeconds, MaxWaitSeconds, errors);
+        BoundedPositive("watchdog.workerStopWaitSeconds", config.Watchdog.WorkerStopWaitSeconds, MaxWaitSeconds, errors);
+        BoundedPositive("claude.update.retryDelaySeconds", config.Claude.Update.RetryDelaySeconds, MaxWaitSeconds, errors);
+        BoundedPositive("claude.update.journalMaxEvents", config.Claude.Update.JournalMaxEvents, MaxJournalEvents, errors);
+        if (config.Chain.EffectiveMode == ChainMode.Tailscale)
+        {
+            // the tailscale section is read only in its mode: an external-mode config may leave it blank
+            var tailscale = config.Chain.Tailscale;
+            BoundedPositive("chain.tailscale.daemonWaitSeconds", tailscale.DaemonWaitSeconds, MaxWaitSeconds, errors);
+            BoundedPositive("chain.tailscale.keeperCheckSeconds", tailscale.KeeperCheckSeconds, MaxWaitSeconds, errors);
+            BoundedPositive("chain.tailscale.upTimeoutSeconds", tailscale.UpTimeoutSeconds, MaxWaitSeconds, errors);
+            BoundedPositive("chain.tailscale.loginWaitSeconds", tailscale.LoginWaitSeconds, MaxWaitSeconds, errors);
+            BoundedPositive("chain.tailscale.cliTimeoutSeconds", tailscale.CliTimeoutSeconds, MaxWaitSeconds, errors);
+            BoundedPositive("chain.tailscale.uacWaitSeconds", tailscale.UacWaitSeconds, MaxWaitSeconds, errors);
+        }
+
         Positive("logging.maxBytes", config.Logging.MaxBytes, errors);
         Positive("logging.keep", config.Logging.Keep, errors);
+    }
+
+    private static void BoundedPositive(string key, long value, long max, List<string> errors)
+    {
+        if (value < 1)
+        {
+            errors.Add($"{key}: {value} must be at least 1");
+        }
+        else if (value > max)
+        {
+            errors.Add($"{key}: {value} must not exceed {max}");
+        }
     }
 
     private static void Endpoint(string key, string value, List<string> errors)

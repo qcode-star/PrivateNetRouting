@@ -78,9 +78,13 @@ external upstream itself in the skipped shapes (`chain.socks5.upstream` for sock
 - An unknown enum string falls back to the documented default (`ChainMode` -> tailscale,
   elevation -> auto, log level -> info, egress -> forward-proxy).
 - The validator names the offending key in its message and refuses null sections, bad
-  endpoints (of the active mode only), non-inert tailscale paths, and non-positive timings. The
-  tailscale path checks expand with the same environment map the loader uses (an unknown `%VAR%`
-  is a validation error).
+  endpoints (of the active mode only), non-inert tailscale paths, non-positive timings, and
+  overlong waits: the waits and intervals listed in the template's timing keys
+  (`forwardProxy.dohTimeoutSeconds`, worker start/stop waits, `handoverLockWaitSeconds`,
+  `activityTouchIntervalSeconds`, `retryDelaySeconds`, the tailscale waits in the tailscale mode
+  only) must be 1..86400 s, `journalMaxEvents` 1..100000; values the consumer clamps and zeros
+  with meaning (close/settle waits, chunk retries) stay allowed. The tailscale path checks expand
+  with the same environment map the loader uses (an unknown `%VAR%` is a validation error).
 - A named profile is a config file that must exist: only the default profile is created on
   first launch. `profile.name` is display only — the identity comes from `--profile`.
 
