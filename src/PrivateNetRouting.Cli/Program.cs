@@ -38,7 +38,7 @@ internal static class Program
         catch (ArgumentException ex)
         {
             Console.Error.WriteLine($"error: {ex.Message}");
-            return 2;
+            return 1;
         }
 
         _profile = AppProfile.Resolve(profileName);
@@ -359,7 +359,7 @@ internal static class Program
         var endpoint = AppProxyEndpoint.EndPoint(config);
         Console.WriteLine($"CONNECT-roundtrip {endpoint} -> {fp.HealthCheckHost}:{fp.HealthCheckPort}...");
         await using var runtime = ProxyRuntime.FromConfig(config, profile: _profile);
-        var alive = await runtime.CheckHealthAsync(TimeSpan.FromSeconds(20));
+        var alive = await runtime.CheckHealthAsync(TimeSpan.FromSeconds(20), Interrupt.Token);
         Console.WriteLine(alive ? "chain is alive" : "chain is not responding");
         return alive ? 0 : 2;
     }
@@ -561,6 +561,28 @@ internal static class Program
     }
 
     /// <summary>
+    /// The answer to a [y/N] question, lower-cased. The end of the input is not a "no": Ctrl+C
+    /// at the prompt ends the read this way and is a cancel, anything else (Ctrl+Z) leaves the
+    /// question unanswered — an error, so nothing is started.
+    /// </summary>
+    private static string ReadAnswer()
+    {
+        if (Console.ReadLine() is { } line)
+        {
+            return line.Trim().ToLowerInvariant();
+        }
+
+        Console.WriteLine();
+        // the read can return before the Ctrl+C handler has run on its own thread
+        if (Interrupt.Token.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(500)))
+        {
+            throw new OperationCanceledException(Interrupt.Token);
+        }
+
+        throw new InvalidOperationException("the question was not answered (end of input); nothing was started");
+    }
+
+    /// <summary>
     /// The restart offer of the CLI: an application started outside the launcher keeps its own
     /// flags (it is single-instance — a second start only activates its window). true — close it
     /// and start again through the proxy, false — launch without a restart, null — the owner
@@ -591,7 +613,7 @@ internal static class Program
         }
 
         Console.Write($"close {appName} and start it again through the proxy? [y/N]: ");
-        return Console.ReadLine()?.Trim().ToLowerInvariant() is "y" or "yes" ? true : null;
+        return ReadAnswer() is "y" or "yes" ? true : null;
     }
 
     private static async Task<int> RunLaunchAsync(List<string> rest)
@@ -746,7 +768,7 @@ internal static class Program
             Console.Write(runtime.Browser.ChainOwnsEgress
                 ? $"the browser egress {egress} is not responding. Raise the chain and start the browser? [y/N]: "
                 : $"the upstream {egress} is not responding. Start the browser anyway? [y/N]: ");
-            return Task.FromResult(Console.ReadLine()?.Trim().ToLowerInvariant() is "y" or "yes");
+            return Task.FromResult(ReadAnswer() is "y" or "yes");
         }
 
         var progress = ChainStepProgress();
@@ -1053,6 +1075,10 @@ internal static class Program
                 runtime,
                 () => runtime.CodexWsl.UpdateAsync(progress, chainProgress, Interrupt.Token, onlyDistro));
         }
+        catch (OperationCanceledException) when (Interrupt.IsCancellationRequested)
+        {
+            throw; // Main reports the cancel (exit 130)
+        }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"codex WSL runtime: {ex.Message}");
@@ -1345,7 +1371,7 @@ internal static class Program
         {
             case "status":
                 var live = rest.Contains("--live");
-                var snapshot = await runtime.Guard.GetStatusAsync(CancellationToken.None);
+                var snapshot = await runtime.Guard.GetStatusAsync(Interrupt.Token);
                 foreach (var item in snapshot.Items.Where(item => item.Kind != GuardKind.SystemProxy))
                 {
                     Console.WriteLine($"{Name(item.Kind),-15} {State(item.State)}  {item.Detail}");

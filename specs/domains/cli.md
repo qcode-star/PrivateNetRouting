@@ -56,7 +56,9 @@ path` prints its path ([Profiles](configuration/profiles.md)).
 
 **Exit-code conventions**: 0 = success or a normal no-op (declined restart, browser already
 running); 1 = failure, refusal (including watchdog beside a running stopper) or `NoChange`;
-2 = `check` unhealthy and helper-without-result-file; 130 = cancelled by Ctrl+C.
+2 = `check` unhealthy and helper-without-result-file; 130 = cancelled by Ctrl+C (at a `[y/N]`
+prompt too). An invalid `--profile` is a failure (1). A `[y/N]` prompt whose input ends without
+an answer is not a "no": nothing is started and the exit code is 1.
 
 **Host-side exit orchestration** (commands that leave a client behind: `chain up`, `launch`,
 `codex launch`, `browser`, `update`, and their failure paths): await the watchdog auto-start
