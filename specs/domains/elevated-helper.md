@@ -46,7 +46,8 @@ absolute local `.json`, a state directory it would create at an unsafe path, and
 place of anything it writes: a junction planted there would redirect an administrator's write.
 
 **Late answers**: when the parent stops waiting it leaves a cancel marker, so a UAC prompt confirmed
-later starts nothing. A daemon caught in the middle of its start is taken down again.
+later changes nothing, whatever the command. A daemon caught in the middle of its start is taken down
+again; a guard action that already began runs to its end — a half-applied ban is worse than a whole one.
 
 **Already elevated**: the command runs in-process, without a second prompt.
 
@@ -57,6 +58,7 @@ later starts nothing. A daemon caught in the middle of its start is taken down a
 - An unfinished or held result file is "not yet", not an error — `AnUnfinishedResultIsNotAnAnswerYet`,
   `AResultThatTheWriterStillHoldsIsNotAnError`; the file is read once more at the deadline —
   `AResultWrittenInTheLastDelayIntervalIsStillReturned`.
+- A cancelled helper runs nothing — `AHelperWithACancelMarkerDoesNotRunItsCommand`.
 - A cancelled helper reports a failure, never success —
   `AMidStartCancellationAfterTheListenerAppearsStopsItInsteadOfReportingSuccess`.
 

@@ -1,3 +1,4 @@
+using PrivateNetRouting.Core.Chain;
 using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.Logging;
 
@@ -6,7 +7,8 @@ namespace PrivateNetRouting.Core.SystemOps;
 /// <summary>
 /// The shared outer shell of every elevated helper command: result-file shape check, config path
 /// validation, asking-user environment expansion, pinned log, optional pinning of system
-/// locations, the command body, and the ok/fail result file (a write failure never escapes).
+/// locations, the cancel marker check, the command body, and the ok/fail result file (a write
+/// failure never escapes).
 /// </summary>
 internal static class ElevatedHelperHost
 {
@@ -17,7 +19,8 @@ internal static class ElevatedHelperHost
         IReadOnlyList<string>? profileEnvironment,
         string logFileName,
         Action<AppConfig, FileLog>? pin,
-        Func<AppConfig, FileLog, string> body)
+        Func<AppConfig, FileLog, string> body,
+        string cancelledDetail = "cancelled before the change")
     {
         // an administrator must not write wherever the caller points: only our own result file shape
         if (!ElevatedHelperTrust.IsValidResultFile(resultFile))
@@ -42,6 +45,15 @@ internal static class ElevatedHelperHost
             var config = AppConfigStore.Load(configPath, environment);
             log = ElevatedHelperTrust.OpenPinnedLog(config, logFileName);
             pin?.Invoke(config, log);
+            // the asking side gave up while this helper was on its way (a UAC prompt confirmed
+            // late): it has already reported that nothing was done. Checked only before the body —
+            // a started command is not cut in the middle
+            if (File.Exists(resultFile + ElevatedRunner.CancelSuffix))
+            {
+                log.Info($"elevated {command}: cancelled by the asking side — nothing is done");
+                throw new IOException(cancelledDetail);
+            }
+
             var detail = body(config, log);
             log.Info($"elevated {command}: {detail}");
             ElevatedHelperTrust.WriteResultFile(resultFile, $"ok {detail}");

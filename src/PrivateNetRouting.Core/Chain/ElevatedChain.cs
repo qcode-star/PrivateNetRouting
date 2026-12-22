@@ -42,10 +42,11 @@ public static class ElevatedChainCommands
                 return command switch
                 {
                     StartDaemon => StartDaemonCore(config, log, resultFile, configPath),
-                    StopChain => StopChainCore(config, log, resultFile),
+                    StopChain => StopChainCore(config, log),
                     _ => $"unknown command: {command}",
                 };
-            });
+            },
+            command == StopChain ? "cancelled before the stop" : "cancelled before the start");
 
     /// <summary>
     /// The daemon start executes the chain binaries as administrator, so the user-writable config
@@ -111,15 +112,6 @@ public static class ElevatedChainCommands
 
     private static string StartDaemonCore(AppConfig config, FileLog log, string resultFile, string? configPath)
     {
-        // the asking side may have cancelled the bring-up while this helper was on its way (the
-        // UAC prompt was confirmed before the cancel): starting the daemon now would undo the
-        // stop that already ran during the cancellation — abort instead
-        if (File.Exists(resultFile + ElevatedRunner.CancelSuffix))
-        {
-            log.Info("elevated: the bring-up was cancelled by the asking side — the daemon is not started");
-            throw new IOException("cancelled before the start");
-        }
-
         PinChainLocations(config, log);
         var chain = config.Chain;
         var daemon = new SidecarDaemon(
@@ -219,14 +211,8 @@ public static class ElevatedChainCommands
         log.Info("elevated: stopped the daemon started by the cancelled bring-up");
     }
 
-    private static string StopChainCore(AppConfig config, FileLog log, string resultFile)
+    private static string StopChainCore(AppConfig config, FileLog log)
     {
-        if (File.Exists(resultFile + ElevatedRunner.CancelSuffix))
-        {
-            log.Info("elevated: the stop was cancelled by the asking side — nothing is stopped");
-            throw new IOException("cancelled before the stop");
-        }
-
         var chain = config.Chain;
         if (TryPinCli(config, log))
         {
@@ -441,7 +427,7 @@ public sealed class ElevatedRunner(
         return new ElevatedResult(false, $"UAC/start not confirmed within {config.UacWaitSeconds}s");
     }
 
-    /// <summary>Suffix of a launch's cancellation marker: the helper aborts before starting the daemon once it appears.</summary>
+    /// <summary>Suffix of a launch's cancellation marker: once it appears the helper does not run its command.</summary>
     internal const string CancelSuffix = ".cancel";
 
     /// <summary>
@@ -476,7 +462,7 @@ public sealed class ElevatedRunner(
         }
     }
 
-    /// <summary>Marks a launch cancelled; the helper aborts its start when it sees the marker.</summary>
+    /// <summary>Marks a launch cancelled; a helper that sees the marker does nothing (or aborts its daemon start).</summary>
     internal static void MarkCancelled(string resultPath)
     {
         try

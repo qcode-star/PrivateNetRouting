@@ -703,6 +703,34 @@ public class ElevatedHelperTests : IDisposable
         Assert.StartsWith("fail cancelled before the start", File.ReadAllText(resultFile));
     }
 
+    /// <summary>A UAC prompt confirmed after the asking side gave up changes nothing, whatever the command.</summary>
+    [Fact]
+    public async Task AHelperWithACancelMarkerDoesNotRunItsCommand()
+    {
+        var resultFile = Path.Combine(PinnedDir, "elevated-guard-ban-on=0a1b2c3d.result");
+        Directory.CreateDirectory(PinnedDir);
+        File.WriteAllText(resultFile + ElevatedRunner.CancelSuffix, string.Empty);
+        var configPath = WriteTailscaleConfig($@"\\.\pipe\pnr-test-{Guid.NewGuid():N}");
+        var ran = false;
+
+        var code = await Task.Run(() => ElevatedHelperHost.Execute(
+            "--elevated-guard-ban-on",
+            resultFile,
+            configPath,
+            profileEnvironment: null,
+            "cancel-shell.log",
+            pin: null,
+            (_, _) =>
+            {
+                ran = true;
+                return "applied";
+            }));
+
+        Assert.False(ran);
+        Assert.Equal(1, code);
+        Assert.StartsWith("fail cancelled", File.ReadAllText(resultFile));
+    }
+
     [Fact]
     public async Task AMidStartCancellationBeforeTheListenerKillsTheStartedDaemon()
     {
