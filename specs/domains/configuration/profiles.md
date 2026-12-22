@@ -64,8 +64,8 @@ override still wins).
   section only matters in the tailscale mode — two tailscale profiles would also need distinct
   `stateDir`, `socket`, `socksListen` and `httpListen`.
 - A named profile never adopts a listener belonging to another profile: a busy
-  `forwardProxy.listen` whose owner is not this profile's worker fails the chain bring-up
-  explicitly rather than silently routing through the wrong chain, the chain state does not
+  `forwardProxy.listen` whose owner is not this profile's worker or in-process owner fails the
+  chain bring-up explicitly rather than silently routing through the wrong chain, the chain state does not
   report that foreign listener as this profile's running proxy, and a stop only signals the
   profile's own stop-request event. The default profile keeps the long-standing handover
   behaviour (a worker of a previous run).

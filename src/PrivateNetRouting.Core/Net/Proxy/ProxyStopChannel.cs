@@ -15,6 +15,12 @@ public interface IProxyStopChannel
 
     /// <summary>The asking side: true when an owner of this profile is listening on the port and was signalled.</summary>
     bool Request(ProfileContext profile, int port);
+
+    /// <summary>
+    /// Whether an in-process owner of this profile is listening on the port; signals nothing. This
+    /// is how another process of the same profile recognizes the listener its GUI hosts.
+    /// </summary>
+    bool HasOwner(ProfileContext profile, int port);
 }
 
 /// <summary>
@@ -42,6 +48,26 @@ public sealed class NamedEventProxyStopChannel : IProxyStopChannel
         using (handle)
         {
             return handle.Set();
+        }
+    }
+
+    public bool HasOwner(ProfileContext profile, int port)
+    {
+        try
+        {
+            if (!EventWaitHandle.TryOpenExisting(EventName(profile, port), out var handle))
+            {
+                return false;
+            }
+
+            handle.Dispose();
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // an elevated owner: its event cannot be opened from here, but it exists under this
+            // profile's name - the listener is this profile's
+            return true;
         }
     }
 

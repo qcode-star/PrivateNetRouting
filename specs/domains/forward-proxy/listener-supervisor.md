@@ -21,14 +21,15 @@ Liveness answers: `IsRunning` is port liveness (the in-process service, a detach
 another of our processes all count), `IsRunningInThisProcess` is true only for the in-process
 service (the diagnostics use it to decide whether the pid they print is their own; a listener
 owned elsewhere is reported with the owner's pid from the TCP table), and `IsOwned` is
-profile-scoped: a named profile counts only its own in-process listener or its own worker (a
-foreign listener on the same port is not this profile's chain), while the default profile keeps
-the port-liveness rule.
+profile-scoped: a named profile counts only its own worker or its own in-process listener — of
+this process or of another one (the profile's GUI seen from `pnr` or the idle stopper), which
+answers on the profile's stop channel (`HasOwner`, signals nothing). A foreign listener on the
+same port is not this profile's chain; the default profile keeps the port-liveness rule.
 
 **Start** (`EnsureOwnedOrFree` + `StartLockedAsync`):
-1. Port ownership: a named profile's busy `forwardProxy.listen` whose owner is not its own worker
-   fails with an explicit `IOException` naming the profile (the chain calls `EnsureOwnedOrFree`
-   before its already-running skip, so the Proxy step fails with `ChainException` instead of
+1. Port ownership: a named profile's busy `forwardProxy.listen` whose owner is not this profile
+   (neither its worker nor an in-process owner of its own) fails with an explicit `IOException`
+   naming the profile (the chain calls `EnsureOwnedOrFree` before its already-running skip, so the Proxy step fails with `ChainException` instead of
    silently using the wrong chain); the default profile keeps reusing any busy listener. Never
    bind a busy port.
 2. Already running -> return (idempotent).
@@ -57,7 +58,9 @@ the error log; timeout/cancellation kills the spawned tree and throws.
 profile and port — `Local\PrivateNetRouting.ProxyStop.{port}` for the default profile and
 `Local\PrivateNetRouting.ProxyStop.{name}.{port}` for a named one. The owner registers
 `Listen(profile, port, callback)`; the asker calls `Request(profile, port)` (true only if an
-owner of that profile was listening), so a named profile never signals another profile's owner.
+owner of that profile was listening) or `HasOwner(profile, port)` (a probe; an event that exists
+but cannot be opened is an elevated owner of the same profile), so a named profile never signals
+another profile's owner.
 The supervisor serializes a remote stop request with its own lifecycle under one semaphore and
 drops stale ones: a request aimed at a listener that already went away must not stop its
 successor. Signalling failures (`UnauthorizedAccess`, `IOException` — an elevated owner) are

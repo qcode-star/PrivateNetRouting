@@ -291,6 +291,43 @@ public sealed class ForwardProxySupervisorTests : IDisposable
         Assert.True(supervisor.IsRunning);
     }
 
+    /// <summary>
+    /// The listener hosted by the profile's own GUI is this profile's, seen from another process of
+    /// it (`pnr`, the idle stopper): the state counts it and a bring-up reuses it. The GUI of
+    /// another profile on the port stays foreign.
+    /// </summary>
+    [Theory]
+    [InlineData("codex", true)]
+    [InlineData("other", false)]
+    public async Task NamedProfileRecognizesTheInProcessListenerOfItsOwnGui(string ownerProfile, bool owned)
+    {
+        var tcp = new FakeTcpTable();
+        tcp.Listeners[18081] = [new TcpListenerEntry(IPAddress.Loopback, 18081, 93, "PrivateNetRouting.App")];
+        var processes = new FakeFinderById();
+        processes.CommandLineById[93] = $@"""C:\app\PrivateNetRouting.App.exe"" --profile {ownerProfile}";
+        var inner = new FakeProxyInstance();
+        var supervisor = Make(
+            new ForwardProxyConfig(),
+            inner,
+            new FakePortProbe { Listening = true },
+            tcp,
+            processes,
+            channel: new FakeStopChannel { OwnerProfile = ownerProfile },
+            profile: AppProfile.Resolve("codex"));
+
+        Assert.Equal(owned, supervisor.IsOwned);
+        if (owned)
+        {
+            supervisor.EnsureOwnedOrFree();
+            await supervisor.StartAsync(CancellationToken.None);
+            Assert.Equal(0, inner.StartCount);
+        }
+        else
+        {
+            Assert.Throws<IOException>(supervisor.EnsureOwnedOrFree);
+        }
+    }
+
     [Fact]
     public async Task Start_Detached_DoesNotSpawn_WhenPortAlreadyHeld()
     {
@@ -696,9 +733,10 @@ public sealed class ForwardProxySupervisorTests : IDisposable
     [Fact]
     public async Task NamedEventChannelDeliversARequestToTheListeningOwner()
     {
-        const int port = 59871; // not a real listener: the channel is keyed by number only
+        var port = StopChannelPort.Next(); // not a real listener: the channel is keyed by number only
         var channel = new NamedEventProxyStopChannel();
         Assert.False(channel.Request(ProfileContext.Default, port)); // nobody listens yet
+        Assert.False(channel.HasOwner(ProfileContext.Default, port));
         var requested = new TaskCompletionSource();
         using (channel.Listen(ProfileContext.Default, port, () =>
         {
@@ -706,6 +744,9 @@ public sealed class ForwardProxySupervisorTests : IDisposable
             return Task.CompletedTask;
         }))
         {
+            Assert.True(channel.HasOwner(ProfileContext.Default, port));
+            Assert.False(channel.HasOwner(AppProfile.Resolve("codex"), port)); // another profile's name
+            Assert.False(requested.Task.IsCompleted); // the probe signals nothing
             Assert.True(channel.Request(ProfileContext.Default, port));
             await requested.Task.WaitAsync(TimeSpan.FromSeconds(10));
         }
@@ -716,7 +757,7 @@ public sealed class ForwardProxySupervisorTests : IDisposable
     [Fact]
     public async Task Stop_NamedProfileDoesNotSignalAnotherProfilesInProcessOwner()
     {
-        const int port = 59872;
+        var port = StopChannelPort.Next();
         var ports = new FakePortProbe { Listening = true };
         var tcp = new FakeTcpTable();
         tcp.Listeners[port] = [new TcpListenerEntry(IPAddress.Loopback, port, 7, "PrivateNetRouting.App")];
@@ -766,6 +807,11 @@ public sealed class ForwardProxySupervisorTests : IDisposable
         }
 
         public Exception? Throws { get; init; }
+
+        /// <summary>The profile whose in-process owner listens on the port; null - nobody.</summary>
+        public string? OwnerProfile { get; init; }
+
+        public bool HasOwner(ProfileContext profile, int port) => profile.Name == OwnerProfile;
 
         public bool Request(ProfileContext profile, int port)
         {

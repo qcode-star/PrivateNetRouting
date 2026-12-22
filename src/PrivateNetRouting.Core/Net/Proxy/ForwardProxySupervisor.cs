@@ -72,8 +72,9 @@ public sealed class ForwardProxySupervisor(
     public bool IsRunning => !skipped && (inner!.IsRunning || ports.IsListening(Port));
 
     /// <summary>
-    /// Liveness restricted to this profile: a named profile counts only its own in-process
-    /// listener or its own detached worker, while the default profile keeps the port-liveness rule.
+    /// Liveness restricted to this profile: a named profile counts only its own detached worker or
+    /// an in-process listener of its own (of this process or of another one, e.g. its GUI seen from
+    /// `pnr`), while the default profile keeps the port-liveness rule.
     /// </summary>
     public bool IsOwned =>
         !skipped
@@ -479,12 +480,26 @@ public sealed class ForwardProxySupervisor(
     }
 
     /// <summary>
-    /// A listener on our port held by a worker of THIS profile (its command line carries the
-    /// matching <c>--profile</c>; the default profile's worker carries none). Used only to decide
-    /// whether a named profile may adopt a busy port.
+    /// A listener on our port held by THIS profile: an in-process owner in another process (the
+    /// profile's GUI, a foreground `pnr proxy`) answers on the profile's stop channel, a detached
+    /// worker carries the matching <c>--profile</c> in its command line (the default profile's
+    /// worker carries none). Used only to decide whether a named profile may adopt a busy port.
     /// </summary>
     private bool OwnedByThisProfile() =>
-        tcpTable.GetListeners(Port).Any(entry => IsOurWorker(entry.ProcessId));
+        HasInProcessOwner() || tcpTable.GetListeners(Port).Any(entry => IsOurWorker(entry.ProcessId));
+
+    private bool HasInProcessOwner()
+    {
+        try
+        {
+            return stopChannel?.HasOwner(_profile, Port) == true;
+        }
+        catch (IOException ex)
+        {
+            log.Debug($"forward-proxy: the stop channel of port {Port} cannot be probed: {ex.Message}");
+            return false;
+        }
+    }
 
     /// <summary>
     /// Our worker: the port owner's command line contains the marker and names this profile. The

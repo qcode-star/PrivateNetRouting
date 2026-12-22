@@ -429,14 +429,15 @@ public partial class ChainSupervisorTests
     [Fact]
     public async Task NamedProfileForeignListenerFailsBringUpAndRollbackLeavesItAlone()
     {
+        var port = StopChannelPort.Next();
         var ports = new FakePortProbe { Listening = true };
         var tcp = new FakeTcpTable();
-        tcp.Listeners[18081] = [new TcpListenerEntry(IPAddress.Loopback, 18081, 91, "pnr.exe")];
+        tcp.Listeners[port] = [new TcpListenerEntry(IPAddress.Loopback, port, 91, "pnr.exe")];
         var processes = new FakeFinderById();
-        processes.CommandLineById[91] = @"""C:\app\pnr.exe"" --proxy-worker --listen 127.0.0.1:18081 --profile other";
+        processes.CommandLineById[91] = $@"""C:\app\pnr.exe"" --proxy-worker --listen 127.0.0.1:{port} --profile other";
         var channel = new NamedEventProxyStopChannel();
         var foreignSignalled = false;
-        using var foreign = channel.Listen(ProfileContext.Default, 18081, () =>
+        using var foreign = channel.Listen(ProfileContext.Default, port, () =>
         {
             foreignSignalled = true;
             return Task.CompletedTask;
@@ -444,7 +445,7 @@ public partial class ChainSupervisorTests
         var log = new FileLog(_logPath);
         _logs.Add(log);
         var proxy = new ForwardProxySupervisor(
-            new ForwardProxyConfig(),
+            new ForwardProxyConfig { Listen = $"127.0.0.1:{port}" },
             new FakeProxyInstance(),
             ports,
             tcp,
