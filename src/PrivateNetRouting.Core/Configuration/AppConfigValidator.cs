@@ -139,7 +139,7 @@ public static class AppConfigValidator
         // point at the upstream and the value is never read
         if (!AppProxyEndpoint.IsSkipped(config))
         {
-            Endpoint("forwardProxy.listen", config.ForwardProxy.Listen, errors);
+            Listener("forwardProxy.listen", config.ForwardProxy.Listen, errors);
         }
 
         switch (config.Chain.EffectiveMode)
@@ -152,8 +152,8 @@ public static class AppConfigValidator
                 Endpoint("chain.http.upstream", config.Chain.Http.Upstream, errors);
                 break;
             default:
-                Endpoint("chain.tailscale.socksListen", config.Chain.Tailscale.SocksListen, errors);
-                Endpoint("chain.tailscale.httpListen", config.Chain.Tailscale.HttpListen, errors);
+                Listener("chain.tailscale.socksListen", config.Chain.Tailscale.SocksListen, errors);
+                Listener("chain.tailscale.httpListen", config.Chain.Tailscale.HttpListen, errors);
                 break;
         }
 
@@ -303,6 +303,31 @@ public static class AppConfigValidator
         else if (value > max)
         {
             errors.Add($"{key}: {value} must not exceed {max}");
+        }
+    }
+
+    /// <summary>
+    /// An endpoint this application listens on. The proxies take no credentials, so the
+    /// unspecified address (every interface) would hand them to the whole network.
+    /// </summary>
+    private static void Listener(string key, string value, List<string> errors)
+    {
+        var before = errors.Count;
+        Endpoint(key, value, errors);
+        if (errors.Count > before)
+        {
+            return;
+        }
+
+        var address = Socks5Client.ParseEndPoint(value).Address;
+        if (address.IsIPv4MappedToIPv6)
+        {
+            address = address.MapToIPv4();
+        }
+
+        if (address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any))
+        {
+            errors.Add($"{key}: '{value}' listens on every interface and would open the proxy to the network; use 127.0.0.1 or [::1]");
         }
     }
 

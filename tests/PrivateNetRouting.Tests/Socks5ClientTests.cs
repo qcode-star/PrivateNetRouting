@@ -281,6 +281,7 @@ public class Socks5ClientTests
     [InlineData("127.0.0.1:+80")]
     [InlineData("127.0.0.1: 80")]
     [InlineData("127.0.0.1:99999999999")] // used to surface as OverflowException
+    [InlineData("::1:18081")] // an IPv6 literal needs brackets
     public void ParseEndPointRejects(string value)
     {
         Assert.Throws<FormatException>(() => Socks5Client.ParseEndPoint(value));

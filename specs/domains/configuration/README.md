@@ -74,7 +74,10 @@ external upstream itself in the skipped shapes (`chain.socks5.upstream` for sock
   allowed by the [security model](../../architecture/security-model.md).
 - The first-run config file keeps `%VAR%` unexpanded (no user name leaks into the file); the
   in-memory copy is expanded.
-- Endpoints are `IP:port` literals — a host name is rejected by the validator.
+- Endpoints are `IP:port` literals (IPv6 in brackets, `[address]:port`) — a host name is
+  rejected by the validator. A listen address (`forwardProxy.listen`,
+  `chain.tailscale.socksListen`/`httpListen`) may not be the unspecified one (`0.0.0.0`,
+  `[::]`): the proxies take no credentials.
 - An unknown enum string falls back to the documented default (`ChainMode` -> tailscale,
   elevation -> auto, log level -> info, egress -> forward-proxy).
 - The validator names the offending key in its message and refuses null sections, bad

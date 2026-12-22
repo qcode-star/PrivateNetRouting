@@ -743,6 +743,34 @@ public class AppConfigTests : IDisposable
     public void TheDefaultConfigIsValid()
         => Assert.Empty(AppConfigValidator.Validate(new AppConfig()));
 
+    [Theory]
+    [InlineData("0.0.0.0:18081")]
+    [InlineData("[::]:18081")]
+    [InlineData("[::ffff:0.0.0.0]:18081")]
+    [InlineData("::1:18081")] // without brackets the port is ambiguous and the client URL invalid
+    public void ListenAddressesThatOpenTheNetworkOrLackBracketsAreRejected(string listen)
+    {
+        var config = new AppConfig();
+        config.ForwardProxy.Listen = listen;
+        config.Chain.Tailscale.SocksListen = listen;
+        config.Chain.Tailscale.HttpListen = listen;
+
+        var errors = AppConfigValidator.Validate(config);
+
+        Assert.Contains(errors, error => error.StartsWith("forwardProxy.listen", StringComparison.Ordinal));
+        Assert.Contains(errors, error => error.StartsWith("chain.tailscale.socksListen", StringComparison.Ordinal));
+        Assert.Contains(errors, error => error.StartsWith("chain.tailscale.httpListen", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ABracketedIpv6LoopbackListenIsAccepted()
+    {
+        var config = new AppConfig();
+        config.ForwardProxy.Listen = "[::1]:18081";
+
+        Assert.Empty(AppConfigValidator.Validate(config));
+    }
+
     [Fact]
     public void ForwardProxyListenIsValidatedOnlyWhereTheLocalProxyRuns()
     {

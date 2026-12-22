@@ -265,6 +265,12 @@ public sealed class Socks5Client
             throw new FormatException($"socks5: upstream must be an IP address, got '{host}'");
         }
 
+        // "::1:18081" parses as address plus port, but no client URL can be built from it
+        if (ip.AddressFamily == AddressFamily.InterNetworkV6 && !host.StartsWith('['))
+        {
+            throw new FormatException($"an IPv6 address needs brackets ('[address]:port'), got '{hostPort}'");
+        }
+
         return new IPEndPoint(ip, port);
     }
 }
