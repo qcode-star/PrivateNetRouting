@@ -1184,9 +1184,7 @@ public sealed class WslConfigGuard(
     /// </summary>
     internal static string BootRunnerPath(string startupScriptPath)
     {
-        var script = startupScriptPath.TrimEnd('/');
-        var dirEnd = script.LastIndexOf('/');
-        var startupDir = dirEnd > 0 ? script[..dirEnd] : "/etc/wsl.d/startup";
+        var startupDir = StartupDir(startupScriptPath);
         var rootEnd = startupDir.LastIndexOf('/');
         return (rootEnd > 0 ? startupDir[..rootEnd] : "/etc") + "/startup.sh";
     }
@@ -1208,12 +1206,8 @@ public sealed class WslConfigGuard(
     private const string UserCommandName = "00-user-boot-command.sh";
 
     /// <summary>The preserved foreign [boot] command, as the first script of the startup directory.</summary>
-    internal static string UserCommandPath(string startupScriptPath)
-    {
-        var script = startupScriptPath.TrimEnd('/');
-        var dirEnd = script.LastIndexOf('/');
-        return (dirEnd > 0 ? script[..dirEnd] : "/etc/wsl.d/startup") + "/" + UserCommandName;
-    }
+    internal static string UserCommandPath(string startupScriptPath) =>
+        StartupDir(startupScriptPath) + "/" + UserCommandName;
 
     private static string StartupDir(string startupScriptPath)
     {
@@ -1914,8 +1908,6 @@ public sealed class WslConfigGuard(
                     var stale = ClaudeSettingsShape.ProxyEnvKeys
                         .Where(key => key is not ("HTTPS_PROXY" or "HTTP_PROXY")
                             && ClaudeSettingsShape.Text(settingsEnv[key]) != expectedProxy)
-                        .Concat(ClaudeSettingsShape.NoProxyEnvKeys
-                            .Where(key => ClaudeSettingsShape.Text(settingsEnv[key]) != expected.NoProxy))
                         .Concat(ClaudeSettingsShape.ProxyFixedEnv.Keys
                             .Where(key => ClaudeSettingsShape.Text(settingsEnv[key]) != ClaudeSettingsShape.ProxyFixedEnv[key]))
                         .ToList();
@@ -1938,7 +1930,8 @@ public sealed class WslConfigGuard(
                 }
             }
 
-            if (read.SettingsPresent && SettingsEnv(read, "NO_PROXY") != expected.NoProxy)
+            if (read.SettingsPresent
+                && ClaudeSettingsShape.NoProxyEnvKeys.Any(key => SettingsEnv(read, key) != expected.NoProxy))
             {
                 mismatches.Add("settings NO_PROXY differs from the config");
             }

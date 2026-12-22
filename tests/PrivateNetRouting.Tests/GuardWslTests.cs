@@ -536,6 +536,7 @@ public partial class GuardTests
         var stale = await ReadWith(WslProbeInSync("u1"));
         Assert.Equal(GuardState.Partial, stale.State);
         Assert.Contains("settings NO_PROXY differs", stale.Reason);
+        Assert.DoesNotContain("proxy env not in sync", stale.Reason); // NO_PROXY is reported once
         config.BypassDomains = [];
 
         // the Codex snippet's NO_PROXY alone
