@@ -82,5 +82,6 @@ pip-wheel-metadata/
 wheels/
 # ----- ↑ the rules above are ZCode defaults (write custom rules below this line; they are not touched by sync/restore) -----
 # Write custom rules below (this hint line can be deleted)
+.opencode/
 .agents/
 .claude/skills
