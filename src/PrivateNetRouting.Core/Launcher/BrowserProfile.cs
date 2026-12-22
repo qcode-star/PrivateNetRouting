@@ -274,12 +274,13 @@ public static partial class BrowserProfileFiles
     /// </summary>
     public static string RenderFirefoxUserJs(string scheme, string proxyHost, int proxyPort, string noProxies)
     {
+        var escapedHost = JsString(proxyHost);
         var proxyBlock = scheme == BrowserEgress.Socks5Scheme
             ? $"""
               // All protocols go through the egress SOCKS5; names are resolved on the egress side,
               // and no_proxies_on keeps the configured zones (and the local names) on the direct route.
               user_pref("network.proxy.type", 1);
-              user_pref("network.proxy.socks", "{proxyHost}");
+              user_pref("network.proxy.socks", "{escapedHost}");
               user_pref("network.proxy.socks_port", {proxyPort});
               user_pref("network.proxy.socks_version", 5);
               user_pref("network.proxy.socks_remote_dns", true);
@@ -294,9 +295,9 @@ public static partial class BrowserProfileFiles
               // the CONNECT and are resolved on the proxy side, and no_proxies_on keeps the configured
               // zones (and the local names) on the direct route.
               user_pref("network.proxy.type", 1);
-              user_pref("network.proxy.http", "{proxyHost}");
+              user_pref("network.proxy.http", "{escapedHost}");
               user_pref("network.proxy.http_port", {proxyPort});
-              user_pref("network.proxy.ssl", "{proxyHost}");
+              user_pref("network.proxy.ssl", "{escapedHost}");
               user_pref("network.proxy.ssl_port", {proxyPort});
               user_pref("network.proxy.socks", "");
               user_pref("network.proxy.socks_port", 0);
@@ -309,7 +310,7 @@ public static partial class BrowserProfileFiles
 
             {proxyBlock}
             user_pref("network.proxy.failover_direct", false);
-            user_pref("network.proxy.no_proxies_on", "{noProxies}");
+            user_pref("network.proxy.no_proxies_on", "{JsString(noProxies)}");
             user_pref("network.trr.mode", 5);
 
             // The tabs of the last session come back on start
@@ -334,6 +335,32 @@ public static partial class BrowserProfileFiles
             """;
     }
 
+    /// <summary>A value as the body of a double-quoted JavaScript string literal.</summary>
+    internal static string JsString(string value)
+    {
+        var escaped = new System.Text.StringBuilder(value.Length);
+        foreach (var c in value)
+        {
+            switch (c)
+            {
+                case '\\':
+                    escaped.Append(@"\\");
+                    break;
+                case '"':
+                    escaped.Append("\\\"");
+                    break;
+                case < ' ' or '\u2028' or '\u2029':
+                    escaped.Append($"\\u{(int)c:x4}");
+                    break;
+                default:
+                    escaped.Append(c);
+                    break;
+            }
+        }
+
+        return escaped.ToString();
+    }
+
     /// <summary>
     /// The WebRTC policy of a Chromium profile, merged into its Preferences: the policy is the
     /// lever this family has for WebRTC (the command-line switch is dropped by newer builds).
@@ -348,19 +375,24 @@ public static partial class BrowserProfileFiles
         {
             try
             {
-                root = JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? new JsonObject();
+                if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject parsed)
+                {
+                    return; // a foreign or broken shape: the merge is skipped, the keys stay untouched
+                }
+
+                root = parsed;
             }
-            catch (System.Text.Json.JsonException)
+            catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException)
             {
-                // the browser rewrites the file itself; an unreadable one is replaced by the seed
-                root = new JsonObject();
+                // an unreadable file is never replaced: the browser's keys stay untouched
+                return;
             }
         }
 
         var webrtc = root["webrtc"] as JsonObject ?? new JsonObject();
         webrtc["ip_handling_policy"] = ChromiumWebRtcPolicy;
         root["webrtc"] = webrtc;
-        File.WriteAllText(path, root.ToJsonString());
+        AtomicFile.Write(path, root.ToJsonString());
     }
 }
 

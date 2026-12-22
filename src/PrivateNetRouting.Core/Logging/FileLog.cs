@@ -230,6 +230,7 @@ internal static class LogRotation
             {
                 lock (Gate)
                 {
+                    using var crossProcess = AcquireRotationLock(full);
                     FoldOrphans(full, inFlight: null);
                 }
             }

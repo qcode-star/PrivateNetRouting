@@ -114,6 +114,24 @@ public class RuntimePiecesTests : IDisposable
     }
 
     [Fact]
+    public void AFailedActivityMarkerWriteDoesNotConsumeTheInterval()
+    {
+        var time = new ManualTimeProvider();
+        var blocker = Path.Combine(_tempDir, "marker-blocker");
+        File.WriteAllText(blocker, "not a directory");
+        var markerPath = Path.Combine(blocker, "marker");
+        var marker = new ActivityMarker(markerPath, TimeSpan.FromHours(1), time);
+
+        marker.Touch(); // the parent path is a file: the write fails silently
+        Assert.False(File.Exists(markerPath));
+
+        File.Delete(blocker);
+        Directory.CreateDirectory(blocker);
+        marker.Touch(); // not throttled by the failed attempt
+        Assert.True(File.Exists(markerPath));
+    }
+
+    [Fact]
     public void FileLogRotatesAtStartup()
     {
         var logPath = Path.Combine(_tempDir, "app.log");

@@ -32,15 +32,22 @@ internal sealed class FakeFinderByName : IProcessFinder
 {
     public Dictionary<string, List<FoundProcess>> ByName { get; } = [];
 
-    public IReadOnlyList<FoundProcess> Find(string processName, string commandLineContains) =>
-        ByName.TryGetValue(processName, out var found)
-            ? found.Where(p => p.CommandLine.Contains(commandLineContains, StringComparison.OrdinalIgnoreCase)).ToList()
-            : [];
+    public Exception? Error { get; set; }
 
-    public IReadOnlyList<FoundProcess> FindByNameContains(string namePart) => [];
+    public IReadOnlyList<FoundProcess> Find(string processName, string commandLineContains) =>
+        Error is not null
+            ? throw Error
+            : ByName.TryGetValue(processName, out var found)
+                ? found.Where(p => p.CommandLine.Contains(commandLineContains, StringComparison.OrdinalIgnoreCase)).ToList()
+                : [];
+
+    public IReadOnlyList<FoundProcess> FindByNameContains(string namePart) =>
+        Error is not null ? throw Error : [];
 
     public FoundProcess? FindById(int processId) =>
-        ByName.Values.SelectMany(list => list).FirstOrDefault(p => p.Id == processId);
+        Error is not null
+            ? throw Error
+            : ByName.Values.SelectMany(list => list).FirstOrDefault(p => p.Id == processId);
 }
 
 /// <summary>Resolver with a canned answer; counts calls.</summary>

@@ -1,3 +1,4 @@
+using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.Net.Proxy;
 
 namespace PrivateNetRouting.Tests;
@@ -62,6 +63,20 @@ public class DirectRoutePolicyTests
         Assert.True(DirectRoutePolicy.GoesDirect("corp.example", [" corp.example "], []));
         Assert.True(DirectRoutePolicy.GoesDirect("corp.example", ["corp.example."], []));
         Assert.Equal(1, DirectRoutePolicy.ZoneCount(["", "*.corp.example", "."]));
+    }
+
+    [Theory]
+    [InlineData("corp.example\"")]
+    [InlineData("corp\\example")]
+    [InlineData("corp.example\nuser_pref(\"x\", true)")]
+    [InlineData("corp example")]
+    [InlineData("corp..example")]
+    [InlineData("corp|example")]
+    [InlineData("corp.example;other")]
+    public void ZoneEntriesThatCouldBreakAConsumerAreDropped(string zone)
+    {
+        Assert.Null(BypassZone.Normalize(zone));
+        Assert.False(DirectRoutePolicy.GoesDirect("wiki.corp.example", [zone], []));
     }
 
     [Fact]

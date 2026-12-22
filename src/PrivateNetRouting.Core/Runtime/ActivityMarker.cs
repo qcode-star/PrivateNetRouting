@@ -19,16 +19,14 @@ public sealed class ActivityMarker(string path, TimeSpan minInterval, TimeProvid
 
     public void Touch()
     {
+        long now;
         lock (_gate)
         {
-            var now = _time.GetTimestamp();
+            now = _time.GetTimestamp();
             if (_touched && _time.GetElapsedTime(_lastTouchTimestamp, now) < minInterval)
             {
                 return;
             }
-
-            _lastTouchTimestamp = now;
-            _touched = true;
         }
 
         try
@@ -39,17 +37,25 @@ public sealed class ActivityMarker(string path, TimeSpan minInterval, TimeProvid
             }
             else
             {
-                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
+                var directory = System.IO.Path.GetDirectoryName(Path);
+                if (!string.IsNullOrEmpty(directory))
+                {
+                    Directory.CreateDirectory(directory);
+                }
+
                 File.WriteAllText(Path, string.Empty);
                 File.SetLastWriteTimeUtc(Path, _time.GetUtcNow().UtcDateTime);
             }
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
         {
-            // the marker is auxiliary: silently normal
+            return; // the marker is auxiliary: a failed attempt never throws and does not consume the interval
         }
-        catch (UnauthorizedAccessException)
+
+        lock (_gate)
         {
+            _lastTouchTimestamp = now;
+            _touched = true;
         }
     }
 }

@@ -23,7 +23,39 @@ public static class BypassZone
         }
 
         trimmed = trimmed.Trim('.');
-        return trimmed.Length == 0 || trimmed.Contains('*', StringComparison.Ordinal) ? null : trimmed;
+        return IsDomain(trimmed) ? trimmed : null;
+    }
+
+    /// <summary>
+    /// A domain of non-empty DNS labels: no whitespace or control characters and none that could
+    /// break a hosts file, a shell, a script or a JavaScript/pref string.
+    /// </summary>
+    private static bool IsDomain(string value)
+    {
+        if (value.Length is 0 or > 253)
+        {
+            return false;
+        }
+
+        foreach (var label in value.Split('.'))
+        {
+            if (label.Length is 0 or > 63)
+            {
+                return false;
+            }
+        }
+
+        foreach (var c in value)
+        {
+            if (char.IsWhiteSpace(c) || char.IsControl(c)
+                || c is '"' or '\\' or '/' or '?' or '#' or ';' or ',' or '$' or '`' or '|' or '&'
+                    or '<' or '>' or '(' or ')' or '{' or '}' or '[' or ']' or '=' or '@' or ':' or '%')
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>The normalized zones in their input order, blank and wildcard-only entries dropped.</summary>

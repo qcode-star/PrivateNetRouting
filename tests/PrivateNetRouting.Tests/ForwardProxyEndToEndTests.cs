@@ -838,11 +838,11 @@ public class ForwardProxyEndToEndTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// A failure after the 200 (here: the activity marker throws right behind it) must not write a
-    /// 502 into the tunnel — the client already speaks TLS there — nor count as a failed CONNECT.
+    /// A failure of the activity marker right behind the 200 must not break the tunnel — the
+    /// client already speaks TLS there — nor write a 502 or count as a failed CONNECT.
     /// </summary>
     [Fact]
-    public async Task AFailureAfterTheEstablishedAnswerWritesNo502()
+    public async Task AnActivityMarkerFailureDoesNotBreakAnEstablishedTunnel()
     {
         var origin = await StartEchoServerAsync();
         var originPort = ((IPEndPoint)origin.LocalEndpoint).Port;
@@ -858,17 +858,14 @@ public class ForwardProxyEndToEndTests : IAsyncDisposable
         await stream.WriteAsync(Encoding.ASCII.GetBytes($"CONNECT target.example:{originPort} HTTP/1.1\r\n\r\n"));
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var received = new List<byte>();
-        var buffer = new byte[256];
-        int read;
-        while ((read = await stream.ReadAsync(buffer, timeout.Token)) > 0)
-        {
-            received.AddRange(buffer.AsSpan(0, read).ToArray());
-        }
+        var status = await ReadLineAsync(stream, timeout.Token);
+        Assert.StartsWith("HTTP/1.1 200", status);
+        Assert.DoesNotContain("502", status);
 
-        var text = Encoding.ASCII.GetString(received.ToArray());
-        Assert.StartsWith("HTTP/1.1 200", text);
-        Assert.DoesNotContain("502", text);
+        await stream.WriteAsync("ping"u8.ToArray(), timeout.Token);
+        var echo = new byte[16];
+        var read = await stream.ReadAsync(echo, timeout.Token);
+        Assert.Equal("pong"u8.ToArray(), echo[..read]);
         Assert.Equal(0, proxy.FailedConnections);
     }
 

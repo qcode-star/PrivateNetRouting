@@ -105,10 +105,20 @@ public sealed class WinInetSystemProxyStore : ISystemProxyStore
         // crash before the record was written) leaves exactly that, and saving it would make a
         // later off "restore" our own proxy as the owner's
         var currentServer = key.GetValue("ProxyServer") as string;
+        var currentOverride = key.GetValue("ProxyOverride") as string;
+        var savedServer = key.GetValue(SavedServerName) as string;
+        var savedOverride = key.GetValue(SavedOverrideName) as string;
+        var savedEnable = key.GetValue(SavedEnableName) as int?;
         var saveHoldsCurrent = HasSave(key)
-            && string.Equals(currentServer, key.GetValue(SavedServerName) as string, StringComparison.OrdinalIgnoreCase);
+            && string.Equals(currentServer, savedServer, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(currentOverride ?? "", savedOverride ?? "", StringComparison.Ordinal)
+            && savedEnable is not null
+            && (savedEnable == 1) == CurrentEnable(key);
+        // the bare-address match is the compatibility path for builds that predate the ownership
+        // record; once a record exists, only the recorded address counts as ours
+        var hasRecord = key.GetValue(OursServerName) is not null;
         var currentIsOurs = IsOurs(key, currentServer)
-            || string.Equals(currentServer, server, StringComparison.OrdinalIgnoreCase);
+            || (!hasRecord && string.Equals(currentServer, server, StringComparison.OrdinalIgnoreCase));
         if (!currentIsOurs && !saveHoldsCurrent)
         {
             SaveCurrent(key, "ProxyServer", SavedServerName);
@@ -134,8 +144,9 @@ public sealed class WinInetSystemProxyStore : ISystemProxyStore
         }
 
         var currentServer = key.GetValue("ProxyServer") as string;
+        var hasRecord = key.GetValue(OursServerName) is not null;
         var ours = IsOurs(key, currentServer)
-            || (ourServer is not null && string.Equals(currentServer, ourServer, StringComparison.OrdinalIgnoreCase));
+            || (!hasRecord && ourServer is not null && string.Equals(currentServer, ourServer, StringComparison.OrdinalIgnoreCase));
 
         if (!HasSave(key))
         {

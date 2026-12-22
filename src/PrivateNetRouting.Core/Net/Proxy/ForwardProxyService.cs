@@ -532,7 +532,14 @@ public sealed class ForwardProxyService : IForwardProxyInstance, IAsyncDisposabl
             await stream.WriteAsync(EstablishResponse, stopToken);
             if (!target.IsProbe)
             {
-                _marker.Touch();
+                try
+                {
+                    _marker.Touch();
+                }
+                catch (Exception)
+                {
+                    // the marker is auxiliary: it never breaks an established tunnel
+                }
             }
 
             _log.Debug($"forward-proxy: {target} -> {route}");

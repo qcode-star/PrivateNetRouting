@@ -138,16 +138,29 @@ public class BrowserProfileTests : IDisposable
     }
 
     [Fact]
-    public void ChromiumSeedSurvivesAnUnreadablePreferencesFile()
+    public void ChromiumSeedLeavesAnUnreadablePreferencesFileUntouched()
     {
         var dir = ProfileDir("chrome-broken");
         var path = Path.Combine(dir, BrowserProfileFiles.ChromiumPreferencesRelativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, "{ this is not json");
+        const string broken = "{ this is not json";
+        File.WriteAllText(path, broken);
 
         BrowserProfileFiles.Create(BrowserKind.Chrome, dir, BrowserEgress.Socks5Scheme, "127.0.0.1", 18083, "localhost");
 
-        Assert.Contains("disable_non_proxied_udp", File.ReadAllText(path));
+        Assert.Equal(broken, File.ReadAllText(path)); // the merge is skipped, the keys stay untouched
+    }
+
+    [Fact]
+    public void FirefoxUserJsEscapesTheInjectedValues()
+    {
+        var js = BrowserProfileFiles.RenderFirefoxUserJs(
+            BrowserEgress.HttpScheme, "127.0.0.1", 18081, "localhost\", \"media.peerconnection.enabled\", true, \"x\n");
+
+        Assert.Contains(
+            @"user_pref(""network.proxy.no_proxies_on"", ""localhost\"", \""media.peerconnection.enabled\"", true, \""x\u000a"");",
+            js);
+        Assert.DoesNotContain("\n\"media.peerconnection.enabled\"", js);
     }
 
     [Fact]

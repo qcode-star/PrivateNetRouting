@@ -87,41 +87,195 @@ public sealed class DiagnosticsService(
         // parsed only in the tailscale mode (a blank value would throw here otherwise)
         var external = chainConfig.EffectiveMode is ChainMode.Socks5 or ChainMode.Http;
         var skipProxy = AppProxyEndpoint.IsSkipped(config);
-        var daemonHttpPort = external ? 0 : Socks5Client.ParseEndPoint(chainConfig.Tailscale.HttpListen).Port;
-        var daemonSocksPort = external ? 0 : Socks5Client.ParseEndPoint(chainConfig.Tailscale.SocksListen).Port;
-        var proxyPort = AppProxyEndpoint.Port(config);
+        var (daemonHttpPort, daemonHttpError) = external
+            ? (0, (string?)null)
+            : ParsePort(chainConfig.Tailscale.HttpListen, "daemon http");
+        var (daemonSocksPort, daemonSocksError) = external
+            ? (0, (string?)null)
+            : ParsePort(chainConfig.Tailscale.SocksListen, "daemon socks");
+        var (proxyPort, proxyPortError) = ParsePort(config.ForwardProxy.Listen, "forward proxy");
 
-        var state = await chain.GetStateAsync(ct);
+        ChainState? state = null;
+        string? stateError = null;
+        try
+        {
+            state = await chain.GetStateAsync(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            stateError = ex.Message;
+        }
+
         // in the skipped shape the forward-proxy port belongs to nobody of ours — it is not consulted;
         // the chain is "stopped" when the egress does not answer (there is nothing else to look at)
-        IReadOnlyList<TcpListenerEntry> proxyListeners = skipProxy
-            ? []
-            : tcpTable.GetListeners(Socks5Client.ParseEndPoint(config.ForwardProxy.Listen).Port);
+        IReadOnlyList<TcpListenerEntry> QueryListeners(int? port, out string? error)
+        {
+            error = null;
+            if (port is null)
+            {
+                return [];
+            }
+
+            try
+            {
+                return tcpTable.GetListeners(port.Value);
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return [];
+            }
+        }
+
+        var proxyListeners = QueryListeners(
+            skipProxy || proxyPortError is not null ? null : proxyPort, out var proxyListenersError);
         // in the external-upstream modes the daemon ports are foreign — they say nothing about our chain
-        IReadOnlyList<TcpListenerEntry> daemonListeners = external ? [] : tcpTable.GetListeners(daemonHttpPort);
-        var chainStopped = skipProxy
-            ? state.UpstreamReachable != true
-            : daemonListeners.Count == 0 && proxyListeners.Count == 0 && !proxy.IsRunning;
+        var daemonListeners = QueryListeners(
+            external || daemonHttpError is not null ? null : daemonHttpPort, out var daemonListenersError);
+
+        var chainStopped = stateError is null
+            && (skipProxy
+                ? state!.UpstreamReachable != true
+                : proxyPortError is null
+                    && daemonHttpError is null
+                    && proxyListenersError is null
+                    && daemonListenersError is null
+                    && daemonListeners.Count == 0
+                    && proxyListeners.Count == 0
+                    && !proxy.IsRunning);
         if (chainStopped)
         {
             return new DiagnosticsSummary(ChainStopped: true, Sections: []);
         }
 
-        IReadOnlyList<TcpListenerEntry> daemonSocksListeners = external ? [] : tcpTable.GetListeners(daemonSocksPort);
-        var guard = await guardCore(ct);
+        var daemonSocksListeners = QueryListeners(
+            external || daemonSocksError is not null ? null : daemonSocksPort, out var daemonSocksListenersError);
+
+        (LocalBanStatus Ban, EgressPolicyStatus Policy)? guard = null;
+        string? guardError = null;
+        try
+        {
+            guard = await guardCore(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            guardError = ex.Message;
+        }
+
         var healthProbeWanted = skipProxy
-            ? state.UpstreamReachable == true
+            ? state?.UpstreamReachable == true
             : proxy.IsRunning || proxyListeners.Count > 0;
         var sections = new List<DiagSection>
         {
-            external ? EgressSection(state) : ChainSection(state, daemonListeners, daemonSocksListeners),
-            ProxySection(proxy, proxyListeners, proxyPort, skipProxy),
-            await HealthSectionAsync(healthProbeWanted, ct),
-            GuardsSection(guard.Ban, guard.Policy),
-            WatchdogSection(),
-            LogsSection(),
+            Isolate("chain", () =>
+            {
+                if (stateError is not null)
+                {
+                    throw new InvalidOperationException(stateError);
+                }
+
+                if (daemonHttpError is not null)
+                {
+                    throw new InvalidOperationException(daemonHttpError);
+                }
+
+                if (daemonListenersError is not null)
+                {
+                    throw new InvalidOperationException(daemonListenersError);
+                }
+
+                if (daemonSocksListenersError is not null)
+                {
+                    throw new InvalidOperationException(daemonSocksListenersError);
+                }
+
+                return external ? EgressSection(state!) : ChainSection(state!, daemonListeners, daemonSocksListeners);
+            }, ct),
+            Isolate("proxy", () =>
+            {
+                if (proxyListenersError is not null)
+                {
+                    throw new InvalidOperationException(proxyListenersError);
+                }
+
+                if (!skipProxy && proxyPortError is not null)
+                {
+                    throw new InvalidOperationException(proxyPortError);
+                }
+
+                return ProxySection(proxy, proxyListeners, proxyPort, skipProxy);
+            }, ct),
+            await IsolateAsync("health", () => HealthSectionAsync(healthProbeWanted, ct), ct),
+            Isolate("guards", () =>
+            {
+                if (guardError is not null)
+                {
+                    throw new InvalidOperationException(guardError);
+                }
+
+                var status = guard!.Value;
+                return GuardsSection(status.Ban, status.Policy);
+            }, ct),
+            Isolate("watchdog", WatchdogSection, ct),
+            Isolate("logs", LogsSection, ct),
         };
         return new DiagnosticsSummary(ChainStopped: false, Sections: sections);
+    }
+
+    /// <summary>A section never fails the snapshot: any non-cancellation error becomes a line with the reason.</summary>
+    private static DiagSection Isolate(string key, Func<DiagSection> build, CancellationToken ct)
+    {
+        try
+        {
+            return build();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return ErrorSection(key, ex.Message);
+        }
+    }
+
+    private static async Task<DiagSection> IsolateAsync(string key, Func<Task<DiagSection>> build, CancellationToken ct)
+    {
+        try
+        {
+            return await build();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return ErrorSection(key, ex.Message);
+        }
+    }
+
+    private static DiagSection ErrorSection(string key, string message) =>
+        new(key, [new DiagLine("error", message, DiagMark.Warn)]);
+
+    private static (int Port, string? Error) ParsePort(string listen, string label)
+    {
+        try
+        {
+            return (Socks5Client.ParseEndPoint(listen).Port, null);
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException or NotSupportedException)
+        {
+            return (0, $"{label} endpoint is invalid: {ex.Message}");
+        }
     }
 
     /// <summary>The WSL bind of the proxy; a bind that is not the current gateway address is stale

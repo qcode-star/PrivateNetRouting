@@ -3765,6 +3765,39 @@ public class GuardTests : IDisposable
     }
 
     [Fact]
+    public void SysProxyReEnableRefreshesTheSaveWhenTheOwnerChangesBypassOrState()
+    {
+        var keyPath = NewSysProxyKey();
+        try
+        {
+            SeedUserProxy(keyPath, "http://192.0.2.1:8080", "*.example.com", proxyEnable: 0);
+            var store = new WinInetSystemProxyStore(keyPath);
+
+            store.Enable("http://127.0.0.1:18081", "localhost"); // saves the owner's original state
+            using (var crashed = Registry.CurrentUser.OpenSubKey(keyPath, writable: true))
+            {
+                // a crashed cycle left the record and our save behind, while the owner switched
+                // back to their own server and changed the bypass and the switch state
+                crashed!.SetValue("ProxyServer", "http://192.0.2.1:8080", RegistryValueKind.String);
+                crashed.SetValue("ProxyOverride", "*.new.example", RegistryValueKind.String);
+                crashed.SetValue("ProxyEnable", 1, RegistryValueKind.DWord);
+            }
+
+            store.Enable("http://127.0.0.1:18081", "localhost");
+            store.Disable("http://127.0.0.1:18081");
+
+            var off = store.Read();
+            Assert.Equal("http://192.0.2.1:8080", off.Server);
+            Assert.Equal("*.new.example", off.Override);
+            Assert.True(off.Enabled);
+        }
+        finally
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(keyPath, false);
+        }
+    }
+
+    [Fact]
     public void SysProxyReEnableKeepsTheOriginalSave()
     {
         var keyPath = NewSysProxyKey();

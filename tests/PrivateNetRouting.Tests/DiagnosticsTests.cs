@@ -18,8 +18,12 @@ internal sealed class FakeTcpTable : ITcpConnectionTable
 {
     public Dictionary<int, List<TcpListenerEntry>> Listeners { get; } = [];
 
+    public Exception? Error { get; set; }
+
     public IReadOnlyList<TcpListenerEntry> GetListeners(int port) =>
-        Listeners.TryGetValue(port, out var entries) ? entries : [];
+        Error is not null
+            ? throw Error
+            : Listeners.TryGetValue(port, out var entries) ? entries : [];
 }
 
 internal sealed class FakeProxyStats : IProxyStatistics
@@ -282,6 +286,44 @@ public class DiagnosticsTests : IDisposable
         Assert.Equal("skipped: proxy is not listening", Section(summary, "health").Single().Value);
     }
 
+    [Fact]
+    public async Task ASectionFailureDegradesToAWarningLineInsteadOfFailingTheSummary()
+    {
+        var service = MakeService(
+            out var config, out var proxy, out var table, out var finder, out var probe, out var guardCore,
+            stateError: new InvalidOperationException("chain state failed"));
+        var proxyPort = ParsePort(config.ForwardProxy.Listen);
+        table.Listeners[proxyPort] = [new TcpListenerEntry(IPAddress.Loopback, proxyPort, Environment.ProcessId, "testhost")];
+        proxy.IsRunning = true;
+        finder.Error = new InvalidOperationException("WMI is unavailable");
+        probe.Error = new IOException("probe failed");
+        guardCore.Error = new InvalidOperationException("guard read failed");
+
+        var summary = await service.GetSummaryAsync(CancellationToken.None);
+
+        Assert.False(summary.ChainStopped);
+        Assert.Equal(["chain", "proxy", "health", "guards", "watchdog", "logs"], summary.Sections.Select(s => s.Key));
+        Assert.Contains(Section(summary, "chain"), l => l.Name == "error" && l.Value.Contains("chain state failed") && l.Mark == DiagMark.Warn);
+        Assert.Contains(Section(summary, "health"), l => l.Name == "error" && l.Value.Contains("probe failed") && l.Mark == DiagMark.Warn);
+        Assert.Contains(Section(summary, "guards"), l => l.Name == "error" && l.Value.Contains("guard read failed") && l.Mark == DiagMark.Warn);
+        Assert.Contains(Section(summary, "watchdog"), l => l.Name == "error" && l.Value.Contains("WMI is unavailable") && l.Mark == DiagMark.Warn);
+    }
+
+    [Fact]
+    public async Task AListenerTableFailureOnlyDegradesItsSections()
+    {
+        var service = MakeService(out var config, out var proxy, out var table, out _, out _, out _);
+        proxy.IsRunning = true;
+        table.Error = new IOException("TCP table failed");
+
+        var summary = await service.GetSummaryAsync(CancellationToken.None);
+
+        Assert.False(summary.ChainStopped); // an unreadable table is never a stopped chain
+        Assert.Contains(Section(summary, "chain"), l => l.Name == "error" && l.Value.Contains("TCP table failed"));
+        Assert.Contains(Section(summary, "proxy"), l => l.Name == "error" && l.Value.Contains("TCP table failed"));
+        Assert.NotEmpty(Section(summary, "logs"));
+    }
+
     // ----- socks5 mode: the chain section is one egress line -----
 
     [Fact]
@@ -531,7 +573,8 @@ public class DiagnosticsTests : IDisposable
         out FakeGuardCore guardCore,
         string? mode = null,
         bool? upstreamReachable = null,
-        bool skipProxy = false)
+        bool skipProxy = false,
+        Exception? stateError = null)
     {
         config = new AppConfig();
         if (mode is not null)
@@ -559,7 +602,7 @@ public class DiagnosticsTests : IDisposable
             : new ChainState(true, true, true, "Running", proxy.IsRunning, true);
         return new DiagnosticsService(
             config,
-            new FakeDiagChain(state),
+            new FakeDiagChain(state) { Error = stateError },
             proxy,
             table,
             finder,
@@ -576,7 +619,10 @@ public class DiagnosticsTests : IDisposable
 
     private sealed class FakeDiagChain(ChainState state) : IChainSupervisor
     {
-        public Task<ChainState> GetStateAsync(CancellationToken ct) => Task.FromResult(state);
+        public Exception? Error { get; init; }
+
+        public Task<ChainState> GetStateAsync(CancellationToken ct) =>
+            Error is not null ? Task.FromException<ChainState>(Error) : Task.FromResult(state);
 
         public Task EnsureRunningAsync(IProgress<ChainStep>? progress, CancellationToken ct) => Task.CompletedTask;
 
@@ -587,7 +633,10 @@ public class DiagnosticsTests : IDisposable
     {
         public HealthProbeResult Result { get; set; } = HealthProbeResult.OkIn(1, "HTTP/1.1 200 ok");
 
-        public Task<HealthProbeResult> Next(CancellationToken ct) => Task.FromResult(Result);
+        public Exception? Error { get; set; }
+
+        public Task<HealthProbeResult> Next(CancellationToken ct) =>
+            Error is not null ? Task.FromException<HealthProbeResult>(Error) : Task.FromResult(Result);
     }
 
     private sealed class FakeGuardCore
@@ -595,8 +644,10 @@ public class DiagnosticsTests : IDisposable
         public (LocalBanStatus, EgressPolicyStatus) Status { get; set; } =
             (LocalBanStatus.Off, new EgressPolicyStatus(GuardState.Off, null, "http://127.0.0.1:18082", null, null));
 
+        public Exception? Error { get; set; }
+
         public Task<(LocalBanStatus Ban, EgressPolicyStatus Policy)> Next(CancellationToken ct) =>
-            Task.FromResult(Status);
+            Error is not null ? Task.FromException<(LocalBanStatus, EgressPolicyStatus)>(Error) : Task.FromResult(Status);
     }
 
     public void Dispose()
