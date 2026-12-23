@@ -37,7 +37,7 @@ public partial class ChainSupervisorTests : IDisposable
         Func<CancellationToken, Task<string?>>? systemControlUrl = null,
         string? loginServer = null,
         bool proxyDisabled = false,
-        int upTimeoutSeconds = 60)
+        int nodeWaitSeconds = 180)
     {
         var log = new FileLog(_logPath);
         _logs.Add(log);
@@ -46,7 +46,7 @@ public partial class ChainSupervisorTests : IDisposable
             {
                 HealthWaitSeconds = healthWaitSeconds,
                 Mode = mode ?? "tailscale",
-                Tailscale = new ChainTailscaleConfig { LoginServer = loginServer ?? "", UpTimeoutSeconds = upTimeoutSeconds },
+                Tailscale = new ChainTailscaleConfig { LoginServer = loginServer ?? "", NodeWaitSeconds = nodeWaitSeconds },
             },
             proxy ?? new FakeProxy(_calls),
             daemon ?? new FakeDaemon(_calls),

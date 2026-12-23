@@ -917,7 +917,7 @@ public sealed class ChainSupervisor(
     private async Task<string> WaitForNodeStateAsync(IProgress<ChainStep>? progress, CancellationToken ct)
     {
         Report(progress, "Node", ChainStepStatus.Active, "connecting — waiting for the tailnet control server");
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(config.Tailscale.UpTimeoutSeconds);
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(config.Tailscale.NodeWaitSeconds);
         while (DateTime.UtcNow < deadline)
         {
             await Task.Delay(NodeStatePoll, ct);
@@ -928,7 +928,7 @@ public sealed class ChainSupervisor(
         }
 
         throw new IOException(
-            $"the tailnet control server did not answer within {config.Tailscale.UpTimeoutSeconds} s — try again later");
+            $"the tailnet control server did not answer within {config.Tailscale.NodeWaitSeconds} s — try again later");
     }
 
     private static readonly TimeSpan NodeStatePoll = TimeSpan.FromMilliseconds(500);

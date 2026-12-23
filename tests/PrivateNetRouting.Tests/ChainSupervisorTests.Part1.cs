@@ -290,7 +290,7 @@ public partial class ChainSupervisorTests
     public async Task ASilentControlServerFailsTheNodeWithoutALogin()
     {
         var cli = new FakeCli(_calls) { BackendState = "NoState" };
-        var supervisor = Create(cli: cli, upTimeoutSeconds: 1);
+        var supervisor = Create(cli: cli, nodeWaitSeconds: 1);
 
         var error = await Assert.ThrowsAsync<ChainException>(() =>
             supervisor.EnsureRunningAsync(null, CancellationToken.None));

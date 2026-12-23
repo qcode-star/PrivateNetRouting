@@ -406,7 +406,7 @@ public class AppConfigTests : IDisposable
         yield return ["claude.update.journalMaxEvents"];
         yield return ["chain.tailscale.daemonWaitSeconds"];
         yield return ["chain.tailscale.keeperCheckSeconds"];
-        yield return ["chain.tailscale.upTimeoutSeconds"];
+        yield return ["chain.tailscale.nodeWaitSeconds"];
         yield return ["chain.tailscale.loginWaitSeconds"];
         yield return ["chain.tailscale.cliTimeoutSeconds"];
         yield return ["chain.tailscale.uacWaitSeconds"];
@@ -486,8 +486,8 @@ public class AppConfigTests : IDisposable
             case "chain.tailscale.keeperCheckSeconds":
                 config.Chain.Tailscale.KeeperCheckSeconds = value;
                 break;
-            case "chain.tailscale.upTimeoutSeconds":
-                config.Chain.Tailscale.UpTimeoutSeconds = value;
+            case "chain.tailscale.nodeWaitSeconds":
+                config.Chain.Tailscale.NodeWaitSeconds = value;
                 break;
             case "chain.tailscale.loginWaitSeconds":
                 config.Chain.Tailscale.LoginWaitSeconds = value;

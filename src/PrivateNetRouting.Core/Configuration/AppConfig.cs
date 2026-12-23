@@ -505,10 +505,11 @@ public sealed class ChainTailscaleConfig
     public int KeeperCheckSeconds { get; set; } = 2;
 
     /// <summary>
-    /// tailscale up timeout (login by key from statedir is silent), and the wait for a node that is
-    /// still connecting on its own before it, sec.
+    /// Wait for the control server's answer: the `tailscale up` timeout (login by key from statedir
+    /// is silent) and the wait for a node that is still connecting on its own before it, sec. A
+    /// loaded server sends the network map in a minute or more.
     /// </summary>
-    public int UpTimeoutSeconds { get; set; } = 60;
+    public int NodeWaitSeconds { get; set; } = 180;
 
     /// <summary>
     /// Hard limit of the interactive node login — the phase that waits for the user to finish
@@ -518,7 +519,7 @@ public sealed class ChainTailscaleConfig
 
     /// <summary>
     /// Hard limit of one tailscale CLI call (status, down): a daemon that stopped answering its
-    /// pipe must not hang the whole operation. "up" is bounded by upTimeoutSeconds plus a margin.
+    /// pipe must not hang the whole operation. "up" is bounded by nodeWaitSeconds plus a margin.
     /// </summary>
     public int CliTimeoutSeconds { get; set; } = 20;
 

@@ -49,7 +49,7 @@ public sealed partial class SidecarCli(ChainTailscaleConfig config) : ISidecarCl
     [GeneratedRegex(@"""BackendState"":\s*""([^""]+)""")]
     private static partial Regex BackendStateRegex();
 
-    /// <summary>On top of upTimeoutSeconds: the CLI's own --timeout must fire first, the wrapper limit is a safety net.</summary>
+    /// <summary>On top of nodeWaitSeconds: the CLI's own --timeout must fire first, the wrapper limit is a safety net.</summary>
     private const int UpTimeoutMarginSeconds = 10;
 
     public async Task<CliResult> RunAsync(IReadOnlyList<string> arguments, CancellationToken ct)
@@ -58,7 +58,7 @@ public sealed partial class SidecarCli(ChainTailscaleConfig config) : ISidecarCl
         // a daemon that stopped answering its pipe leaves the CLI hanging forever — a hard limit
         // turns that into an error (and kills the process) instead of a hung raise/stop/poll
         var timeout = TimeSpan.FromSeconds(
-            command == "up" ? config.UpTimeoutSeconds + UpTimeoutMarginSeconds : config.CliTimeoutSeconds);
+            command == "up" ? config.NodeWaitSeconds + UpTimeoutMarginSeconds : config.CliTimeoutSeconds);
         var info = new ProcessStartInfo(config.CliPath)
         {
             UseShellExecute = false,
@@ -122,7 +122,7 @@ public sealed partial class SidecarCli(ChainTailscaleConfig config) : ISidecarCl
             "up",
             "--accept-dns=false",
             "--accept-routes",
-            $"--timeout={config.UpTimeoutSeconds}s",
+            $"--timeout={config.NodeWaitSeconds}s",
         };
         if (!string.IsNullOrWhiteSpace(loginServer))
         {

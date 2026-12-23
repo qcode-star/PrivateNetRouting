@@ -289,7 +289,7 @@ public static class AppConfigValidator
             var tailscale = config.Chain.Tailscale;
             BoundedPositive("chain.tailscale.daemonWaitSeconds", tailscale.DaemonWaitSeconds, MaxWaitSeconds, errors);
             BoundedPositive("chain.tailscale.keeperCheckSeconds", tailscale.KeeperCheckSeconds, MaxWaitSeconds, errors);
-            BoundedPositive("chain.tailscale.upTimeoutSeconds", tailscale.UpTimeoutSeconds, MaxWaitSeconds, errors);
+            BoundedPositive("chain.tailscale.nodeWaitSeconds", tailscale.NodeWaitSeconds, MaxWaitSeconds, errors);
             BoundedPositive("chain.tailscale.loginWaitSeconds", tailscale.LoginWaitSeconds, MaxWaitSeconds, errors);
             BoundedPositive("chain.tailscale.cliTimeoutSeconds", tailscale.CliTimeoutSeconds, MaxWaitSeconds, errors);
             BoundedPositive("chain.tailscale.uacWaitSeconds", tailscale.UacWaitSeconds, MaxWaitSeconds, errors);
