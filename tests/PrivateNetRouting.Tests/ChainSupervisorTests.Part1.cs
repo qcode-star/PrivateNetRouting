@@ -228,7 +228,7 @@ public partial class ChainSupervisorTests
         Assert.True(state.IsStopped);
 
         var reachable = state with { UpstreamReachable = true };
-        Assert.False(reachable.IsStopped); // a reachable upstream alone is "partial", the stop button keys off it
+        Assert.True(reachable.IsStopped); // the upstream is not ours: over a stopped proxy there is nothing to stop
     }
 
     [Fact]

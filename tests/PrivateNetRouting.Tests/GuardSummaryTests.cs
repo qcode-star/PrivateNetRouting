@@ -87,6 +87,18 @@ public partial class GuardTests
     }
 
     [Fact]
+    public void ThePolicyAnotherProfileOwnsHasNoState()
+    {
+        var on = Snapshot(GuardState.On, GuardState.Off, GuardState.On, GuardState.On, WslConfigStatus.LayerOff("off"));
+        var foreign = on with { Policy = on.Policy with { Managed = false } };
+
+        Assert.Equal(GuardState.Off, GuardAggregate.PolicyLayer(on));
+        Assert.Null(GuardAggregate.PolicyLayer(foreign)); // the card shows "managed elsewhere", not "off"
+        Assert.Null(GuardAggregate.PolicyLayer(on with { ClaudeEnabled = false, CodexEnabled = false }));
+        Assert.True(GuardAggregate.AllOn(foreign));
+    }
+
+    [Fact]
     public void SummaryFoldsLayersUnknownDominatesAndMixesArePartial()
     {
         var off = WslConfigStatus.LayerOff("off");

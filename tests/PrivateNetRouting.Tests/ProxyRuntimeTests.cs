@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using PrivateNetRouting.Core;
 using PrivateNetRouting.Core.Configuration;
 
@@ -98,6 +100,62 @@ public class ProxyRuntimeTests
         }
         finally
         {
+            try
+            {
+                Directory.Delete(dir, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    /// <summary>
+    /// A SOCKS5 upstream may report success before it dials: the egress is reachable only when the
+    /// target itself answers through it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EgressIsReachableOnlyWhenTheTargetAnswers(bool targetAnswers)
+    {
+        var dir = Directory.CreateTempSubdirectory("pnr-runtime-").FullName;
+        var upstream = new TcpListener(IPAddress.Loopback, 0);
+        upstream.Start();
+        _ = Task.Run(async () =>
+        {
+            using var session = await upstream.AcceptTcpClientAsync();
+            var stream = session.GetStream();
+            await stream.ReadExactlyAsync(new byte[3]); // greeting without authentication
+            await stream.WriteAsync(new byte[] { 5, 0 });
+            await stream.ReadExactlyAsync(new byte[7 + "health.example".Length]);
+            await stream.WriteAsync(new byte[] { 5, 0, 0, 1, 0, 0, 0, 0, 0, 0 });
+            if (targetAnswers)
+            {
+                await TlsAnswer.ServeAsync(stream);
+            }
+        });
+        try
+        {
+            var config = new AppConfig
+            {
+                Logging = new LoggingConfig { Directory = dir },
+                ForwardProxy = new ForwardProxyConfig { Enabled = false, HealthCheckHost = "health.example" },
+                Chain = new ChainConfig
+                {
+                    Mode = "socks5",
+                    Socks5 = new ChainSocks5Config { Upstream = upstream.LocalEndpoint.ToString()! },
+                },
+            };
+            await using var runtime = ProxyRuntime.FromConfig(config);
+
+            var state = await runtime.Chain.GetStateAsync(CancellationToken.None);
+
+            Assert.Equal(targetAnswers, state.UpstreamReachable);
+        }
+        finally
+        {
+            upstream.Stop();
             try
             {
                 Directory.Delete(dir, recursive: true);

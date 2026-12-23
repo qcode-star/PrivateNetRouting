@@ -112,7 +112,7 @@ public partial class ChainSupervisorTests
         var ex = await Assert.ThrowsAsync<ChainException>(() =>
             supervisor.EnsureRunningAsync(null, CancellationToken.None));
 
-        Assert.Contains("egress", ex.Message);
+        Assert.Equal("egress", ex.Component); // the UI names the cause by it
         Assert.Empty(_calls);
     }
 

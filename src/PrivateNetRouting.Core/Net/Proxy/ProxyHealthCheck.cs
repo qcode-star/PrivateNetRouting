@@ -1,5 +1,8 @@
 using System.Diagnostics;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
 namespace PrivateNetRouting.Core.Net.Proxy;
@@ -15,7 +18,8 @@ public sealed record HealthProbeResult(bool Ok, long Milliseconds, string Detail
 /// <summary>
 /// Liveness of the whole chain with a single CONNECT roundtrip through the proxy under test:
 /// catches the death of any link (daemon, keeper, DoH, connector). Success — a 2xx response to
-/// CONNECT.
+/// CONNECT and then a TLS handshake with the target through the tunnel: an upstream proxy may
+/// answer "connected" before it dials, so the 2xx alone does not prove that the exit works.
 /// </summary>
 public static class ProxyHealthCheck
 {
@@ -60,38 +64,83 @@ public static class ProxyHealthCheck
             await stream.WriteAsync(Encoding.ASCII.GetBytes(request), cts.Token);
 
             var statusLine = await ReadStatusLineAsync(stream, cts.Token);
-            stopwatch.Stop();
             if (statusLine is null)
             {
                 return HealthProbeResult.FailIn(stopwatch.ElapsedMilliseconds, "connection closed without response");
             }
 
-            return statusLine.StartsWith("HTTP/1.1 2", StringComparison.Ordinal)
-                || statusLine.StartsWith("HTTP/1.0 2", StringComparison.Ordinal)
+            if (!IsSuccess(statusLine))
+            {
+                return HealthProbeResult.FailIn(stopwatch.ElapsedMilliseconds, statusLine);
+            }
+
+            var failure = await TargetFailureAsync(stream, targetHost, cts.Token);
+            ct.ThrowIfCancellationRequested();
+            return failure is null
                 ? HealthProbeResult.OkIn(stopwatch.ElapsedMilliseconds, statusLine)
-                : HealthProbeResult.FailIn(stopwatch.ElapsedMilliseconds, statusLine);
+                : HealthProbeResult.FailIn(
+                    stopwatch.ElapsedMilliseconds, $"{statusLine}, but the target does not answer: {failure}");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            stopwatch.Stop();
             throw;
         }
         catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException)
         {
             // the probe's own timeout (linked cts.CancelAfter above) is a failed probe; only the
             // caller's cancellation propagates
-            stopwatch.Stop();
             return HealthProbeResult.FailIn(stopwatch.ElapsedMilliseconds, ex.Message);
         }
     }
 
+    private static bool IsSuccess(string statusLine) =>
+        statusLine.StartsWith("HTTP/1.1 2", StringComparison.Ordinal)
+        || statusLine.StartsWith("HTTP/1.0 2", StringComparison.Ordinal);
+
     /// <summary>
-    /// The first response line, however the segments split it: reads until the line terminator
-    /// (or a sane limit); null — the peer closed before sending anything.
+    /// Whether the far end of an established tunnel is really there: a TLS handshake with the
+    /// target. Null — it completed; otherwise why it did not. The certificate is not judged: the
+    /// question is whether the exit carries traffic, nothing is sent over the session, and the
+    /// clients verify the certificate themselves. The chain policy keeps Windows from fetching
+    /// certificates or revocation lists, which would go past the tunnel.
+    /// </summary>
+    internal static async Task<string?> TargetFailureAsync(Stream tunnel, string targetHost, CancellationToken ct)
+    {
+        try
+        {
+            await using var tls = new SslStream(tunnel, leaveInnerStreamOpen: true);
+            await tls.AuthenticateAsClientAsync(
+                new SslClientAuthenticationOptions
+                {
+                    TargetHost = targetHost,
+                    RemoteCertificateValidationCallback = (_, _, _, _) => true,
+                    CertificateChainPolicy = new X509ChainPolicy
+                    {
+                        DisableCertificateDownloads = true,
+                        RevocationMode = X509RevocationMode.NoCheck,
+                    },
+                },
+                ct);
+            return null;
+        }
+        catch (OperationCanceledException)
+        {
+            return "no TLS answer in time";
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or AuthenticationException)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// The first response line, however the segments split it; null — the peer closed before
+    /// sending anything. A success response is read to its blank line, so the tunnel starts clean;
+    /// a refusal returns as soon as its line is complete.
     /// </summary>
     private static async Task<string?> ReadStatusLineAsync(NetworkStream stream, CancellationToken ct)
     {
-        var buffer = new byte[1024];
+        var buffer = new byte[8192];
         var total = 0;
         while (total < buffer.Length)
         {
@@ -102,7 +151,10 @@ public static class ProxyHealthCheck
             }
 
             total += read;
-            if (buffer.AsSpan(0, total).IndexOfAny((byte)'\r', (byte)'\n') >= 0)
+            var received = buffer.AsSpan(0, total);
+            if (received.IndexOf("\r\n\r\n"u8) >= 0
+                || (received.IndexOfAny((byte)'\r', (byte)'\n') is var end and >= 0
+                    && !IsSuccess(Encoding.ASCII.GetString(received[..end]))))
             {
                 break;
             }
@@ -114,7 +166,7 @@ public static class ProxyHealthCheck
         }
 
         var text = Encoding.ASCII.GetString(buffer, 0, total);
-        var end = text.IndexOfAny(['\r', '\n']);
-        return end < 0 ? text : text[..end];
+        var lineEnd = text.IndexOfAny(['\r', '\n']);
+        return lineEnd < 0 ? text : text[..lineEnd];
     }
 }

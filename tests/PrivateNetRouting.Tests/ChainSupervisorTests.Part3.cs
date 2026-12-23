@@ -294,7 +294,7 @@ public partial class ChainSupervisorTests
         var ex = await Assert.ThrowsAsync<ChainException>(() =>
             supervisor.EnsureRunningAsync(null, CancellationToken.None));
 
-        Assert.Contains("egress", ex.Message);
+        Assert.Equal("egress", ex.Component); // the UI names the cause by it
         Assert.DoesNotContain("proxy.start", _calls);
     }
 
@@ -380,7 +380,7 @@ public partial class ChainSupervisorTests
         var error = await Assert.ThrowsAsync<ChainException>(() =>
             supervisor.EnsureRunningAsync(null, caller.Token));
 
-        Assert.Contains("egress", error.Message);
+        Assert.Equal("egress", error.Component); // the UI names the cause by it
         Assert.DoesNotContain("proxy.start", _calls); // nothing came up past a dead egress
     }
 

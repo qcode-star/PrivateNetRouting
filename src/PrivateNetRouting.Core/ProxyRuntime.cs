@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using PrivateNetRouting.Core.AppUpdate;
 using PrivateNetRouting.Core.Chain;
 using PrivateNetRouting.Core.Configuration;
@@ -626,7 +627,9 @@ public sealed class ProxyRuntime : IAsyncDisposable
     /// The external-upstream egress check (socks5/http): a CONNECT-dial by name straight through
     /// the upstream — the same per-connection shape as the clients' own path (the name rides the
     /// tunnel, the upstream resolves on its side). socks5 speaks the SOCKS5 handshake; the http
-    /// upstream answers HTTP CONNECT itself, so the roundtrip goes straight against it.
+    /// upstream answers HTTP CONNECT itself, so the roundtrip goes straight against it. Either way
+    /// the target itself must answer (<see cref="ProxyHealthCheck.TargetFailureAsync"/>): an
+    /// upstream may report success before it dials.
     /// </summary>
     private static async Task<bool> EgressCheckAsync(
         AppConfig config,
@@ -649,12 +652,23 @@ public sealed class ProxyRuntime : IAsyncDisposable
                     ct);
             }
 
+            var timeout = TimeSpan.FromSeconds(fp.SocksTimeoutSeconds);
             using var connection = await (socks ?? throw new InvalidOperationException("forward-proxy: no SOCKS5 dialer in the http mode")).ConnectAsync(
                 fp.HealthCheckHost,
                 fp.HealthCheckPort,
-                TimeSpan.FromSeconds(fp.SocksTimeoutSeconds),
+                timeout,
                 ct);
-            return true;
+            using var answerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            answerCts.CancelAfter(timeout);
+            await using var tunnel = new NetworkStream(connection);
+            var failure = await ProxyHealthCheck.TargetFailureAsync(tunnel, fp.HealthCheckHost, answerCts.Token);
+            ct.ThrowIfCancellationRequested();
+            if (failure is not null)
+            {
+                log.Debug($"chain: egress check failed: the target does not answer through the upstream: {failure}");
+            }
+
+            return failure is null;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {

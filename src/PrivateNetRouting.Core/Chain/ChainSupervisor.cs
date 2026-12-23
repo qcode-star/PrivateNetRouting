@@ -50,14 +50,18 @@ public sealed record ChainState(
             ? UpstreamReachable.Value
             : DaemonHttpListening && DaemonProcessAlive && KeeperRunning && BackendState == "Running");
 
-    /// <summary>Nothing is up at all — the chain's normal resting state, not a partial one.</summary>
+    /// <summary>
+    /// No link of ours is up — the chain's normal resting state, not a partial one. The external
+    /// upstream is somebody else's: it stays reachable over a stopped chain. Only in the shapes
+    /// without a local proxy, where the upstream is all there is, does it decide.
+    /// </summary>
     public bool IsStopped =>
         ProxyRunning != true
         && !DaemonProcessAlive
         && !DaemonHttpListening
         && !KeeperRunning
         && BackendState != "Running"
-        && UpstreamReachable != true;
+        && (ProxyRunning.HasValue || UpstreamReachable != true);
 }
 
 /// <summary>
@@ -255,16 +259,20 @@ public sealed class ChainSupervisor(
                     UpstreamReachable: reachable);
             }
 
+            // both probes wait for the target's own answer: side by side, a dead exit costs one
+            // timeout and not two
             var socksProxyRunning = proxy.IsOwned;
-            var socksProxyHealthy = socksProxyRunning && await healthCheck(ct);
+            var upstreamProbe = _upstreamCheck(ct);
+            var healthProbe = socksProxyRunning ? healthCheck(ct) : Task.FromResult(false);
+            await Task.WhenAll(upstreamProbe, healthProbe);
             return new ChainState(
                 DaemonHttpListening: false,
                 DaemonProcessAlive: false,
                 KeeperRunning: false,
                 BackendState: null,
                 ProxyRunning: socksProxyRunning,
-                ProxyHealthy: socksProxyHealthy,
-                UpstreamReachable: await _upstreamCheck(ct));
+                ProxyHealthy: await healthProbe,
+                UpstreamReachable: await upstreamProbe);
         }
 
         var backendState = await cli.GetBackendStateAsync(ct);
@@ -951,4 +959,8 @@ public sealed class ChainSupervisor(
 }
 
 /// <summary>Error of a specific chain link (for clear UI/CLI messages).</summary>
-public sealed class ChainException(string component, Exception inner) : Exception($"chain: {component}: {inner.Message}", inner);
+public sealed class ChainException(string component, Exception inner) : Exception($"chain: {component}: {inner.Message}", inner)
+{
+    /// <summary>The link that failed ("egress", "daemon", "proxy", "health", ...): the UI names the frequent causes by it.</summary>
+    public string Component => component;
+}

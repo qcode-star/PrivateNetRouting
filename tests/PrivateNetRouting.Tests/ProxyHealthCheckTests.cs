@@ -35,6 +35,7 @@ public class ProxyHealthCheckTests
             await stream.WriteAsync(Encoding.ASCII.GetBytes(strictOk ? "HTTP/1.1 20" : "HTTP/1.1 40"));
             await Task.Delay(150); // the rest of the line comes in a later segment
             await stream.WriteAsync(Encoding.ASCII.GetBytes(strictOk ? "0 Connection Established\r\n\r\n" : "0 Bad Request\r\n\r\n"));
+            await TlsAnswer.ServeAsync(stream);
         });
 
         var result = await ProxyHealthCheck.ProbeAsync(
@@ -67,6 +68,7 @@ public class ProxyHealthCheckTests
 
             seenRequest.TrySetResult(Encoding.ASCII.GetString(data.ToArray()));
             await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 Connection Established\r\n\r\n"));
+            await TlsAnswer.ServeAsync(stream);
         });
 
         var result = await ProxyHealthCheck.ProbeAsync(
@@ -75,6 +77,29 @@ public class ProxyHealthCheckTests
 
         Assert.True(result.Ok, result.Detail);
         Assert.Contains("CONNECT [2001:db8::1]:443 HTTP/1.1", await seenRequest.Task);
+    }
+
+    /// <summary>An upstream may answer 200 before it dials: a target that then stays silent is a dead exit.</summary>
+    [Fact]
+    public async Task ASuccessStatusWithASilentTargetIsAFailedProbe()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        _ = Task.Run(async () =>
+        {
+            using var session = await listener.AcceptTcpClientAsync();
+            var stream = session.GetStream();
+            _ = await stream.ReadAsync(new byte[1024]);
+            await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 Connection Established\r\n\r\n"));
+            await Task.Delay(TimeSpan.FromSeconds(10));
+        });
+
+        var result = await ProxyHealthCheck.ProbeAsync(
+            "127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port, "health.example", 443, TimeSpan.FromSeconds(1));
+        listener.Stop();
+
+        Assert.False(result.Ok);
+        Assert.Contains("no TLS answer in time", result.Detail);
     }
 
     [Fact]

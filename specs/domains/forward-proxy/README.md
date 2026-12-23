@@ -18,7 +18,7 @@ directly: a client that cannot keep a bypass list of its own still reaches the i
 - `src/PrivateNetRouting.Core/Net/Proxy/ConnectTargetPolicy.cs` — target refusal rules
 - `src/PrivateNetRouting.Core/Net/Proxy/DirectRoutePolicy.cs` — which targets take the direct route (pure predicates)
 - `src/PrivateNetRouting.Core/Net/Proxy/DirectRoute.cs` — `DirectRoute`, the system resolver and the direct dialer behind interfaces
-- `src/PrivateNetRouting.Core/Net/Proxy/ProxyHealthCheck.cs` — CONNECT-roundtrip liveness check
+- `src/PrivateNetRouting.Core/Net/Proxy/ProxyHealthCheck.cs` — liveness check: CONNECT through the proxy, then a TLS answer of the target
 - `src/PrivateNetRouting.Core/Net/Proxy/ProxyStopChannel.cs` — session-local stop requests to an in-process owner
 - `src/PrivateNetRouting.Core/Net/Proxy/ProxyWorker.cs` — body of the `--proxy-worker` detached process
 

@@ -32,6 +32,10 @@ public static class GuardAggregate
         _ => null,
     };
 
+    /// <summary>The policy's state; null — another profile owns it, or both applications are off (no vote).</summary>
+    public static GuardState? PolicyLayer(GuardSnapshot snapshot) =>
+        snapshot.Policy.Managed && (snapshot.ClaudeEnabled || snapshot.CodexEnabled) ? snapshot.Policy.State : null;
+
     /// <summary>The WSL layer's state over the distros that can be judged; null — nothing to judge (no vote).</summary>
     public static GuardState? WslLayer(WslConfigStatus wsl)
     {
@@ -43,9 +47,9 @@ public static class GuardAggregate
     private static IEnumerable<GuardState> Votes(GuardSnapshot snapshot)
     {
         yield return snapshot.Ban.State;
-        if (snapshot.Policy.Managed && (snapshot.ClaudeEnabled || snapshot.CodexEnabled))
+        if (PolicyLayer(snapshot) is { } policy)
         {
-            yield return snapshot.Policy.State;
+            yield return policy;
         }
 
         if (SettingsLayer(snapshot) is { } settings)

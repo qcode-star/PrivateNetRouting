@@ -882,7 +882,10 @@ public sealed class ForwardProxyConfig
 
     public DohDiscoveryConfig DohDiscovery { get; set; } = new();
 
-    /// <summary>Health-check target (CONNECT-roundtrip through our own proxy); a public Anthropic API host.</summary>
+    /// <summary>
+    /// Health-check target (a CONNECT roundtrip and a TLS handshake through our own proxy, so the
+    /// port must speak TLS); a public Anthropic API host.
+    /// </summary>
     public string HealthCheckHost { get; set; } = "api.anthropic.com";
 
     public int HealthCheckPort { get; set; } = 443;

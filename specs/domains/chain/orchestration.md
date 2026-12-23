@@ -18,7 +18,13 @@ cancellation contract, the raise/stop hooks, and the proxy handover.
 - The login runs only for a node that has no key; a node that is merely down goes straight to `up`.
 - The shapes without a sidecar check the upstream itself first, so a dead upstream is named as such
   and not as a health failure of our proxy.
-- Health is a real CONNECT roundtrip, not an open port.
+- Health is an answer of the target itself, not an open port and not a CONNECT status: an upstream may
+  report success before it has reached anything, so the check ends with the target's TLS handshake —
+  `ASuccessStatusWithASilentTargetIsAFailedProbe`, `EgressIsReachableOnlyWhenTheTargetAnswers`. The
+  target's certificate is not judged: that is the client's business.
+- "Stopped" is decided by our own links. An external upstream stays reachable over a stopped chain and
+  counts only in the shapes without a local proxy, where it is all there is —
+  `Socks5StoppedChainIsStoppedEvenWithUntestedUpstream`.
 
 **Rollback attribution**: a link is marked in `ChainRaisedLinks` *before* its start, under the lock, so
 a start cut in the middle is rolled back too, and a caller cancelled while waiting for the lock rolls

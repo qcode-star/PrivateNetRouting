@@ -263,7 +263,7 @@ public sealed class ForwardProxySupervisorTests : IDisposable
             processes,
             profile: AppProfile.Resolve("codex"));
 
-        var error = await Assert.ThrowsAsync<IOException>(() => supervisor.StartAsync(CancellationToken.None));
+        var error = await Assert.ThrowsAsync<PortTakenException>(() => supervisor.StartAsync(CancellationToken.None));
 
         Assert.Contains("another process", error.Message);
         Assert.Contains("codex", error.Message);
@@ -326,7 +326,7 @@ public sealed class ForwardProxySupervisorTests : IDisposable
         }
         else
         {
-            Assert.Throws<IOException>(supervisor.EnsureOwnedOrFree);
+            Assert.Throws<PortTakenException>(supervisor.EnsureOwnedOrFree);
         }
     }
 
@@ -355,12 +355,13 @@ public sealed class ForwardProxySupervisorTests : IDisposable
     {
         var supervisor = HeldByPid94(new FakeProxyInstance(), commandLine, new FakeStopChannel());
 
-        var error = await Assert.ThrowsAsync<IOException>(() => supervisor.StartAsync(CancellationToken.None));
+        var error = await Assert.ThrowsAsync<PortTakenException>(() => supervisor.StartAsync(CancellationToken.None));
 
+        Assert.Equal(18081, error.Port);
         Assert.Contains("another process", error.Message);
         Assert.Contains("holder.exe(94)", error.Message);
         Assert.Contains("forwardProxy.listen", error.Message);
-        Assert.Throws<IOException>(supervisor.EnsureOwnedOrFree);
+        Assert.Throws<PortTakenException>(supervisor.EnsureOwnedOrFree);
         Assert.False(supervisor.IsOwned);
     }
 

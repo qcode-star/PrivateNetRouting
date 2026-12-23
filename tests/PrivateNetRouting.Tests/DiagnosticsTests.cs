@@ -593,6 +593,20 @@ public class DiagnosticsTests : IDisposable
             using var client = await listener.AcceptTcpClientAsync();
             using var stream = client.GetStream();
             await stream.WriteAsync(Encoding.ASCII.GetBytes(response));
+            if (response.StartsWith("HTTP/1.1 200", StringComparison.Ordinal))
+            {
+                // the request is still unread: skip it to its blank line, then answer as the target
+                var tail = "";
+                var one = new byte[1];
+                while (!tail.EndsWith("\r\n\r\n", StringComparison.Ordinal) && await stream.ReadAsync(one) > 0)
+                {
+                    tail += (char)one[0];
+                }
+
+                await TlsAnswer.ServeAsync(stream);
+                return;
+            }
+
             await Task.Delay(100); // give the client time to read the response before closing
         });
         return (port, server);

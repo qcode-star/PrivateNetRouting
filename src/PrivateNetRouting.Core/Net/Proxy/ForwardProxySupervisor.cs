@@ -97,7 +97,8 @@ public sealed class ForwardProxySupervisor(
             var advice = _profile.IsDefault
                 ? "stop that process or set another forwardProxy.listen"
                 : $"give profile '{_profile.Name}' its own forwardProxy.listen";
-            throw new IOException(
+            throw new PortTakenException(
+                Port,
                 $"port {Port} is already listening and belongs to another process ({DescribeOwners()}); {advice}");
         }
 

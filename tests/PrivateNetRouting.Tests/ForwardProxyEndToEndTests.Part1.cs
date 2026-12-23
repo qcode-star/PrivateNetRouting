@@ -107,9 +107,32 @@ public partial class ForwardProxyEndToEndTests
     }
 
     [Fact]
+    public async Task HealthCheckFailsWhenTheUpstreamReportsSuccessWithoutReachingTheTarget()
+    {
+        // nobody listens on the port: the relay has already answered "connected", like an upstream
+        // that replies before it dials
+        var free = new TcpListener(IPAddress.Loopback, 0);
+        free.Start();
+        var deadPort = ((IPEndPoint)free.LocalEndpoint).Port;
+        free.Stop();
+        var socksUpstream = await StartRelaySocksAsync();
+        var (_, proxyEndpoint) = await StartProxyAsync(
+            socksUpstream,
+            host => new ResolveResult(FixtureIp, "fake", 300));
+
+        var result = await ProxyHealthCheck.ProbeAsync(
+            "127.0.0.1", proxyEndpoint.Port, "health.example", deadPort, TimeSpan.FromSeconds(5));
+
+        Assert.False(result.Ok);
+        Assert.StartsWith("HTTP/1.1 200", result.Detail);
+        Assert.Contains("the target does not answer", result.Detail);
+    }
+
+    [Fact]
     public async Task HealthCheckPassesThroughRunningProxy()
     {
-        var origin = await StartEchoServerAsync();
+        var origin = TlsAnswer.StartOrigin();
+        _listeners.Add(origin);
         var originPort = ((IPEndPoint)origin.LocalEndpoint).Port;
         var socksUpstream = await StartRelaySocksAsync();
         var (proxy, proxyEndpoint) = await StartProxyAsync(
@@ -125,7 +148,8 @@ public partial class ForwardProxyEndToEndTests
     [Fact]
     public async Task HealthProbeDoesNotTouchActivityMarker()
     {
-        var origin = await StartEchoServerAsync();
+        var origin = TlsAnswer.StartOrigin();
+        _listeners.Add(origin);
         var originPort = ((IPEndPoint)origin.LocalEndpoint).Port;
         var socksUpstream = await StartRelaySocksAsync();
         var (_, proxyEndpoint) = await StartProxyAsync(
