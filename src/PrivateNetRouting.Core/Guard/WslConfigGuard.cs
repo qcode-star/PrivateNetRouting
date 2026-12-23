@@ -1004,7 +1004,7 @@ public sealed partial class WslConfigGuard(
                     var jsonText = rawJson.Trim().TrimStart('\uFEFF').Trim();
                     if (jsonText.Length > 0)
                     {
-                        root = JsonNode.Parse(jsonText) as JsonObject;
+                        root = JsonNode.Parse(jsonText, documentOptions: ClaudeSettingsGuard.JsonDocOptions) as JsonObject;
                         // a root or an "env" that is not an object: the sync refuses, like the boot script
                         settingsNotObject = root is null || (root.ContainsKey("env") && root["env"] is not JsonObject);
                         // a wrong JSON type (a number/bool/object) reads as absent, like any

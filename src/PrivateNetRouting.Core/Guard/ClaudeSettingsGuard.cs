@@ -307,5 +307,5 @@ public sealed class ClaudeSettingsGuard(AppConfig config)
         AtomicFile.Write(path, root.ToJsonString(options) + (existing.EndsWith('\n') ? newline : ""));
     }
 
-    private static readonly JsonDocumentOptions JsonDocOptions = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
+    internal static readonly JsonDocumentOptions JsonDocOptions = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
 }

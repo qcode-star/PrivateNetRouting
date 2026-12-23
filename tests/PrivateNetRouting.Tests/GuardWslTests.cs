@@ -681,6 +681,16 @@ public partial class GuardTests
         Assert.False(Assert.Single((await guard.SyncAsync(CancellationToken.None)).Distros).Failed);
     }
 
+    /// <summary>The same leniency as on the Windows side: Claude accepts comments and trailing commas.</summary>
+    [Fact]
+    public void ADistroSettingsFileWithCommentsAndTrailingCommasIsRead()
+    {
+        var read = WslConfigGuard.ParseRead(
+            "SETTINGS=present\n{\n// mine\n\"env\":{\"HTTPS_PROXY\":\"http://192.0.2.1:18082\",},\n}\nSETTINGS=END\n");
+
+        Assert.Equal("http://192.0.2.1:18082", read.SettingsProxy);
+    }
+
     [Fact]
     public async Task WslStatusReportsSettingsKeysNotSet()
     {
