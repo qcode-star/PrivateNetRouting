@@ -525,7 +525,7 @@ public class CodexWslTests : IDisposable
         var http = new HttpClient(new ReleaseHandler(BuildPackage("0.176.0", Target), "0.177.1", Target));
         var updater = CreateUpdater(http, new FakeWsl { DistroVersion = "0.171.0" }, windowsVersion: "0.177.1");
 
-        await Assert.ThrowsAsync<IOException>(
+        await Assert.ThrowsAnyAsync<IOException>(
             () => updater.UpdateAsync(null, chainProgress: null, CancellationToken.None));
 
         Assert.Empty(Directory.GetDirectories(Path.Combine(_cacheDir, "0.177.1")));
@@ -578,6 +578,45 @@ public class CodexWslTests : IDisposable
 
         Assert.False(File.Exists(stale));
         Assert.True(File.Exists(other));
+    }
+
+    /// <summary>A cached package that cannot be unpacked is dropped, or every run would fail on it again.</summary>
+    [Fact]
+    public async Task ABrokenPackageLeavesTheCache()
+    {
+        var http = new HttpClient(new ReleaseHandler(Encoding.UTF8.GetBytes("not an archive"), "0.177.1", Target));
+        var updater = CreateUpdater(http, new FakeWsl { DistroVersion = "0.171.0" }, windowsVersion: "0.177.1");
+
+        await Assert.ThrowsAnyAsync<Exception>(
+            () => updater.UpdateAsync(null, chainProgress: null, CancellationToken.None));
+
+        Assert.Empty(Directory.GetFiles(_cacheDir, "*.tar.gz*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task APackageFailingItsVerificationLeavesTheCache()
+    {
+        var http = new HttpClient(new ReleaseHandler(BuildPackage("0.176.0", Target), "0.177.1", Target));
+        var updater = CreateUpdater(http, new FakeWsl { DistroVersion = "0.171.0" }, windowsVersion: "0.177.1");
+
+        await Assert.ThrowsAnyAsync<IOException>(
+            () => updater.UpdateAsync(null, chainProgress: null, CancellationToken.None));
+
+        Assert.Empty(Directory.GetFiles(_cacheDir, "*.tar.gz*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public async Task ACancelledUnpackKeepsTheCachedPackage()
+    {
+        var http = new HttpClient(new ReleaseHandler(Encoding.UTF8.GetBytes("not an archive"), "0.177.1", Target));
+        var updater = CreateUpdater(http, new FakeWsl { DistroVersion = "0.171.0" }, windowsVersion: "0.177.1");
+        using var cts = new CancellationTokenSource();
+        var cancelOnDownloaded = new CancelOn("downloaded ", cts);
+
+        await Assert.ThrowsAnyAsync<Exception>(
+            () => updater.UpdateAsync(cancelOnDownloaded, chainProgress: null, cts.Token));
+
+        Assert.Equal(2, Directory.GetFiles(_cacheDir, "*.tar.gz*", SearchOption.AllDirectories).Length);
     }
 
     // --- helpers ---
@@ -657,6 +696,18 @@ public class CodexWslTests : IDisposable
     }
 
     private static string Sha256(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
+
+    /// <summary>Cancels as the run reports a detail starting with the given text.</summary>
+    private sealed class CancelOn(string detail, CancellationTokenSource source) : IProgress<UpdateProgress>
+    {
+        public void Report(UpdateProgress value)
+        {
+            if (value.Message.StartsWith(detail, StringComparison.Ordinal))
+            {
+                source.Cancel();
+            }
+        }
+    }
 
     private sealed class SyncProgress<T> : IProgress<T>
     {

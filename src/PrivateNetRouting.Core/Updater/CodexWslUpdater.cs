@@ -654,6 +654,14 @@ public sealed partial class CodexWslUpdater(
         {
             await UnpackAsync(package, root, version, target, ct).ConfigureAwait(false);
         }
+        catch (Exception ex) when (!ct.IsCancellationRequested
+            && ex is InvalidDataException or EndOfStreamException or FormatException or BrokenPackageException)
+        {
+            // the package itself is at fault (not the disk or the staging folder): the next run downloads it anew
+            DeleteQuietly(root);
+            await DiscardPackageAsync(package, ct).ConfigureAwait(false);
+            throw;
+        }
         catch
         {
             DeleteQuietly(root);
@@ -662,6 +670,33 @@ public sealed partial class CodexWslUpdater(
 
         return root;
     }
+
+    private async Task DiscardPackageAsync(string package, CancellationToken ct)
+    {
+        try
+        {
+            var cacheLock = await FileLock.AcquireAsync(package, TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
+            try
+            {
+                log.Warn($"codex-wsl: discarding the broken package {package}");
+                TryDeleteFileQuietly(package);
+                TryDeleteFileQuietly(package + ".sha256");
+            }
+            finally
+            {
+                await cacheLock.DisposeAsync().ConfigureAwait(false);
+                FileLock.DeleteQuietly(package);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // the unpack error is the one to report
+            log.Warn($"codex-wsl: cannot discard {package}: {ex.Message}");
+        }
+    }
+
+    /// <summary>The package does not hold what a runtime of this release must.</summary>
+    private sealed class BrokenPackageException(string message, Exception? inner = null) : IOException(message, inner);
 
     /// <summary>
     /// The cache of the other releases, after a successful update. Only directories named like a
@@ -755,7 +790,7 @@ public sealed partial class CodexWslUpdater(
         {
             if (!File.Exists(Path.Combine(root, name.Replace('/', Path.DirectorySeparatorChar))))
             {
-                throw new IOException($"the package {package} has no {name}");
+                throw new BrokenPackageException($"the package {package} has no {name}");
             }
         }
 
@@ -765,7 +800,17 @@ public sealed partial class CodexWslUpdater(
     private static async Task VerifyPackageJsonAsync(string path, string version, string target, CancellationToken ct)
     {
         var text = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
-        using var document = JsonDocument.Parse(text);
+        JsonDocument parsed;
+        try
+        {
+            parsed = JsonDocument.Parse(text);
+        }
+        catch (JsonException ex)
+        {
+            throw new BrokenPackageException($"the package describes itself with invalid JSON: {ex.Message}", ex);
+        }
+
+        using var document = parsed;
         var root = document.RootElement;
         var foundVersion = root.TryGetProperty("version", out var v) && v.ValueKind == JsonValueKind.String
             ? v.GetString()
@@ -776,7 +821,7 @@ public sealed partial class CodexWslUpdater(
         if (!string.Equals(foundVersion, version, StringComparison.Ordinal)
             || !string.Equals(foundTarget, target, StringComparison.Ordinal))
         {
-            throw new IOException(
+            throw new BrokenPackageException(
                 $"the package describes {foundVersion ?? "?"} / {foundTarget ?? "?"} instead of {version} / {target}");
         }
     }
