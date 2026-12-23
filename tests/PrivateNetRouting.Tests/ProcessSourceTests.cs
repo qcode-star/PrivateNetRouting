@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using PrivateNetRouting.Core.Chain;
+using PrivateNetRouting.Core.Configuration;
+using PrivateNetRouting.Core.SystemOps;
 using PrivateNetRouting.Core.Updater;
 
 namespace PrivateNetRouting.Tests;
@@ -6,6 +9,22 @@ namespace PrivateNetRouting.Tests;
 /// <summary>The updaters' process source: the image path narrows a shared executable name to one application.</summary>
 public class ProcessSourceTests
 {
+    /// <summary>A cancelled operation starts nothing: the answer is the cancellation, not a launch failure.</summary>
+    [Fact]
+    public async Task ACancelledTokenStartsNoProcess()
+    {
+        const string missing = @"C:\absent\pnr-no-such-tool.exe";
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => new PowerShellRunner(missing).RunScriptAsync("exit 0", cancelled.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => ProcessRunner.CaptureAsync(new ProcessStartInfo(missing), TimeSpan.FromSeconds(5), cancelled.Token, "tool"));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => new SidecarCli(new ChainTailscaleConfig { CliPath = missing }).LoginAsync(null, null, cancelled.Token));
+    }
+
     [Fact]
     public void WithoutAMarkerEveryProcessOfTheNameIsReturned()
     {

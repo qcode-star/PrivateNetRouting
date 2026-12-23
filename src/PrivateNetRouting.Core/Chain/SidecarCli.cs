@@ -157,6 +157,7 @@ public sealed partial class SidecarCli(ChainTailscaleConfig config) : ISidecarCl
             info.ArgumentList.Add($"--login-server={loginServer}");
         }
 
+        ct.ThrowIfCancellationRequested();
         using var process = ProcessRunner.Start(info);
         var output = new StringBuilder();
         var extractor = new AuthUrlExtractor();

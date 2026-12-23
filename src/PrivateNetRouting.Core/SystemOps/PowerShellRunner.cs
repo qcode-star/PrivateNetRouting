@@ -30,6 +30,7 @@ public sealed class PowerShellRunner(string powerShellPath) : IPowerShellExecuto
         info.ArgumentList.Add("Bypass");
         info.ArgumentList.Add("-Command");
         info.ArgumentList.Add(script);
+        ct.ThrowIfCancellationRequested();
         using var process = Process.Start(info)
             ?? throw new IOException($"failed to start {powerShellPath}");
         var stdoutTask = process.StandardOutput.ReadToEndAsync();
@@ -37,16 +38,23 @@ public sealed class PowerShellRunner(string powerShellPath) : IPowerShellExecuto
         try
         {
             await process.WaitForExitAsync(ct).ConfigureAwait(false);
+            // an application the script started may hold the pipes open long after PowerShell is gone
+            var output = (await stdoutTask.WaitAsync(ct).ConfigureAwait(false)
+                + await stderrTask.WaitAsync(ct).ConfigureAwait(false)).Trim();
+            return (process.ExitCode, output);
         }
         catch (OperationCanceledException)
         {
-            ProcessOps.KillTree(process);
+            // only a PowerShell that is still running is killed, with its tree: one that has
+            // exited leaves what it started alone
+            if (!process.HasExited)
+            {
+                ProcessOps.KillTree(process);
+            }
+
             await ObserveQuietlyAsync(stdoutTask, stderrTask).ConfigureAwait(false);
             throw;
         }
-
-        var output = (await stdoutTask.ConfigureAwait(false) + await stderrTask.ConfigureAwait(false)).Trim();
-        return (process.ExitCode, output);
     }
 
     /// <summary>Drains the reader tasks for a short while after a kill so no fault is left unobserved.</summary>

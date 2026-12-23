@@ -27,6 +27,7 @@ internal static class ProcessRunner
         CancellationToken ct,
         string timeoutLabel)
     {
+        ct.ThrowIfCancellationRequested();
         using var process = Start(info);
         using var timeoutCts = LinkedTimeout(ct, timeout);
         Task<string>? stdoutTask = null;
