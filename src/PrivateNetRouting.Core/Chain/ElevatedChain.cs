@@ -535,17 +535,19 @@ public sealed class ElevatedRunner(
         // the directory must exist even if the helper never runs — otherwise nothing can report
         var path = Path.Combine(ElevatedHelperTrust.PinnedDirectory, $"{command.TrimStart('-')}={nonce}.result");
         Directory.CreateDirectory(ElevatedHelperTrust.PinnedDirectory);
-        SweepStaleResults();
+        SweepStaleResults(ElevatedHelperTrust.PinnedDirectory);
         return path;
     }
 
     /// <summary>Result files and cancellation markers of earlier runs that nobody collected (a timed-out wait, a failed delete).</summary>
-    private void SweepStaleResults()
+    internal static void SweepStaleResults(string directory)
     {
         try
         {
-            var leftovers = Directory.EnumerateFiles(ElevatedHelperTrust.PinnedDirectory, "*.result")
-                .Concat(Directory.EnumerateFiles(ElevatedHelperTrust.PinnedDirectory, "*" + CancelSuffix));
+            // the last pattern is the temp file of a helper that died inside WriteResultFile
+            var leftovers = Directory.EnumerateFiles(directory, "*.result")
+                .Concat(Directory.EnumerateFiles(directory, "*" + CancelSuffix))
+                .Concat(Directory.EnumerateFiles(directory, "*.result.*.tmp"));
             foreach (var file in leftovers)
             {
                 if (DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > StaleResultAge)

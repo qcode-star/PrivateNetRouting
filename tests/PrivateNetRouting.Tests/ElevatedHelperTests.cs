@@ -329,6 +329,32 @@ public class ElevatedHelperTests : IDisposable
     public void AStateDirTheHelperCreatesMustBeAnInertAbsoluteLocalPath(string path, bool expected) =>
         Assert.Equal(expected, ElevatedHelperTrust.IsValidStateDir(path));
 
+    [Fact]
+    public void TheSweepRemovesAHalfWrittenResultOfACrashedHelper()
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(_dir, "sweep")).FullName;
+        string Old(string name)
+        {
+            var path = Path.Combine(directory, name);
+            File.WriteAllText(path, "x");
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow - TimeSpan.FromDays(2));
+            return path;
+        }
+
+        var temp = Old($"elevated-stop-chain=1.result.{Guid.NewGuid():N}.tmp");
+        var result = Old("elevated-stop-chain=1.result");
+        var foreign = Old("notes.tmp");
+        var fresh = Path.Combine(directory, $"elevated-stop-chain=2.result.{Guid.NewGuid():N}.tmp");
+        File.WriteAllText(fresh, "x");
+
+        ElevatedRunner.SweepStaleResults(directory);
+
+        Assert.False(File.Exists(temp));
+        Assert.False(File.Exists(result));
+        Assert.True(File.Exists(foreign));
+        Assert.True(File.Exists(fresh));
+    }
+
     /// <summary>Only the start creates the directory: a stop must work whatever the config names.</summary>
     [Fact]
     public void OnlyTheDaemonStartDemandsAStateDirectory()
