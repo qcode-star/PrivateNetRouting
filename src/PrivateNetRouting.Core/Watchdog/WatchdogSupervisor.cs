@@ -124,8 +124,8 @@ public sealed class WatchdogSupervisor(
 
     /// <summary>
     /// The stopper's executable lives in this installation (the same directory as this process's
-    /// exe). A command line without a directory (started through PATH) cannot be told apart — it
-    /// is accepted.
+    /// exe). A command line without a directory (started through PATH) or with a relative one
+    /// cannot be told apart — it is accepted.
     /// </summary>
     internal static bool IsOurInstallation(string commandLine, string? ourDirectory)
     {
@@ -136,6 +136,7 @@ public sealed class WatchdogSupervisor(
 
         var directory = Path.GetDirectoryName(SplitArguments(commandLine)[0]);
         return string.IsNullOrEmpty(directory)
+            || !Path.IsPathFullyQualified(directory)
             || directory.Equals(ourDirectory, StringComparison.OrdinalIgnoreCase);
     }
 

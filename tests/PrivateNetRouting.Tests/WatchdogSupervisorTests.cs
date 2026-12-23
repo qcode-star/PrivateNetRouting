@@ -74,6 +74,16 @@ public class WatchdogSupervisorTests : IDisposable
         Assert.Equal([52], WatchdogSupervisor.FindStopperPids(finder, @"C:\app"));
     }
 
+    /// <summary>A relative path says nothing about the installation, like a bare name: it is accepted.</summary>
+    [Theory]
+    [InlineData(@".\pnr.exe watchdog", true)]
+    [InlineData(@"..\x\pnr.exe watchdog", true)]
+    [InlineData(@"C:\other\pnr.exe watchdog", false)]
+    public void AStopperStartedByARelativePathIsOurs(string commandLine, bool ours)
+    {
+        Assert.Equal(ours, WatchdogSupervisor.IsOurInstallation(commandLine, @"C:\app"));
+    }
+
     /// <summary>
     /// One installation, several profiles: the stopper search returns only this profile's stoppers
     /// (a named worker carries --profile, the default one carries nothing), so a Stop, the
