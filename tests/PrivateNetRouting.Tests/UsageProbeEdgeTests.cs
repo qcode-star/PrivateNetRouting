@@ -129,6 +129,27 @@ public class UsageProbeEdgeTests
         }
     }
 
+    [Fact]
+    public void AnUnreadableActivityMarkerCountsAsInUse()
+    {
+        var probe = new ClaudeUsageProbe(new NamedFinder(), new Counter(0, 0), 18081, "marker")
+        {
+            MarkerWriteTime = _ => throw new UnauthorizedAccessException("denied"),
+        };
+
+        Assert.Equal("probe failed (activity marker), assuming in use", probe.GetInUseReason(TimeSpan.FromMinutes(10)));
+    }
+
+    [Fact]
+    public void AMissingActivityMarkerIsNoSignal()
+    {
+        var missing = Path.Combine(Path.GetTempPath(), $"pnr-none-{Guid.NewGuid():N}", "marker");
+
+        var probe = new ClaudeUsageProbe(new NamedFinder(), new Counter(0, 0), 18081, missing);
+
+        Assert.Null(probe.GetInUseReason(TimeSpan.FromMinutes(10)));
+    }
+
     /// <summary>
     /// With the system proxy on and pointing at the local proxy, other Windows programs depend on
     /// the chain: stopping it on idle would leave them without a network.

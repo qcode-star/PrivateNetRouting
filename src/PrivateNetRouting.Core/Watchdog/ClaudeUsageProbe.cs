@@ -77,6 +77,9 @@ public sealed class ClaudeUsageProbe(
 {
     internal static readonly TimeSpan FutureMarkerTolerance = TimeSpan.FromMinutes(5);
 
+    /// <summary>Test seam. A missing file reads as 1601 and is no signal; a denied one throws.</summary>
+    internal Func<string, DateTime> MarkerWriteTime { get; init; } = File.GetLastWriteTimeUtc;
+
     public string? GetInUseReason(TimeSpan idleWindow)
     {
         // a source that fails proves nothing: an idle verdict needs every source to have answered,
@@ -130,20 +133,18 @@ public sealed class ClaudeUsageProbe(
         {
             try
             {
-                if (File.Exists(activityMarkerPath))
+                // no existence check first: File.Exists answers "no" for a file it may not look at
+                var age = DateTime.UtcNow - MarkerWriteTime(activityMarkerPath);
+                // a marker stamped in the future (the wall clock was stepped back) is no proof of
+                // activity: the next Touch rewrites it; a small skew still counts
+                if (age < idleWindow && age > -FutureMarkerTolerance)
                 {
-                    var age = DateTime.UtcNow - File.GetLastWriteTimeUtc(activityMarkerPath);
-                    // a marker stamped in the future (the wall clock was stepped back) is no proof of
-                    // activity: the next Touch rewrites it; a small skew still counts
-                    if (age < idleWindow && age > -FutureMarkerTolerance)
-                    {
-                        return $"proxy activity {(int)age.TotalSeconds}s ago";
-                    }
+                    return $"proxy activity {(int)age.TotalSeconds}s ago";
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // marker unavailable — simply no signal
+                failures.Add("activity marker");
             }
         }
 
