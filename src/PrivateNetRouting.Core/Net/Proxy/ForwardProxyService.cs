@@ -750,6 +750,11 @@ public sealed class ForwardProxyService : IForwardProxyInstance, IAsyncDisposabl
         {
             failed = true;
         }
+        catch (InvalidOperationException)
+        {
+            // a stream closed or disposed under the pump (ObjectDisposedException included)
+            failed = true;
+        }
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer);
