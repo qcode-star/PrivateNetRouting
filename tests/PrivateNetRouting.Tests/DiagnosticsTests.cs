@@ -23,9 +23,12 @@ internal sealed class FakeTcpTable : ITcpConnectionTable
     /// <summary>The address family of the last query.</summary>
     public AddressFamily? LastFamily { get; private set; }
 
+    public List<(int Port, AddressFamily Family)> Queries { get; } = [];
+
     public IReadOnlyList<TcpListenerEntry> GetListeners(int port, AddressFamily family = AddressFamily.InterNetwork)
     {
         LastFamily = family;
+        Queries.Add((port, family));
         return Error is not null
             ? throw Error
             : Listeners.TryGetValue(port, out var entries) ? entries : [];
@@ -113,6 +116,17 @@ public class DiagnosticsTests : IDisposable
         var line = Section(summary, "proxy").Single(l => l.Name == "forward proxy");
         Assert.Contains("pid 4242 (PrivateNetRouting.App)", line.Value);
         Assert.Contains("another process", line.Value);
+    }
+
+    [Fact]
+    public async Task AProxyOnIpv6LoopbackIsLookedUpInItsOwnFamily()
+    {
+        var service = MakeService(out var config, out _, out var table, out _, out _, out _);
+        config.ForwardProxy.Listen = "[::1]:18081";
+
+        await service.GetSummaryAsync(CancellationToken.None);
+
+        Assert.Contains((18081, AddressFamily.InterNetworkV6), table.Queries);
     }
 
     // ----- summary: full chain -----

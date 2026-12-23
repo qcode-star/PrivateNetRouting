@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using PrivateNetRouting.Core.Net;
 using PrivateNetRouting.Core.Chain;
 using PrivateNetRouting.Core.Configuration;
@@ -112,7 +113,8 @@ public sealed class DiagnosticsService(
 
         // in the skipped shape the forward-proxy port belongs to nobody of ours — it is not consulted;
         // the chain is "stopped" when the egress does not answer (there is nothing else to look at)
-        IReadOnlyList<TcpListenerEntry> QueryListeners(int? port, out string? error)
+        IReadOnlyList<TcpListenerEntry> QueryListeners(
+            int? port, out string? error, AddressFamily family = AddressFamily.InterNetwork)
         {
             error = null;
             if (port is null)
@@ -122,7 +124,7 @@ public sealed class DiagnosticsService(
 
             try
             {
-                return tcpTable.GetListeners(port.Value);
+                return tcpTable.GetListeners(port.Value, family);
             }
             catch (Exception ex)
             {
@@ -132,7 +134,12 @@ public sealed class DiagnosticsService(
         }
 
         var proxyListeners = QueryListeners(
-            skipProxy || proxyPortError is not null ? null : proxyPort, out var proxyListenersError);
+            skipProxy || proxyPortError is not null ? null : proxyPort,
+            out var proxyListenersError,
+            // the proxy may listen on [::1]; a bad address is reported by the port parsing above
+            IPEndPoint.TryParse(config.ForwardProxy.Listen, out var proxyListen)
+                ? proxyListen.AddressFamily
+                : AddressFamily.InterNetwork);
         // in the external-upstream modes the daemon ports are foreign — they say nothing about our chain
         var daemonListeners = QueryListeners(
             external || daemonHttpError is not null ? null : daemonHttpPort, out var daemonListenersError);
