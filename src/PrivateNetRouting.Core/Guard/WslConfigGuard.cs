@@ -1658,6 +1658,11 @@ public sealed partial class WslConfigGuard(
     {
         var file = $"\"${variable}\"";
         var chmod = mode is null ? "" : $"\n    chmod {mode} {file} || {{ echo \"FAILED: cannot chmod ${variable}\"; exit 1; }}";
+        // equal bytes without the executable bit (a run cut short before the chmod): the boot
+        // runner would skip such a script. Other modes are left as the owner has them
+        var keepExecutable = mode == "755"
+            ? $"\n    [ -x {file} ] || chmod 755 {file} || {{ echo \"FAILED: cannot chmod ${variable}\"; exit 1; }}"
+            : "";
         var parent = directory ?? $"\"$(dirname {file})\"";
         var parentName = parent[1..^1];
         var unchangedSinceRead = readHash is null
@@ -1670,7 +1675,7 @@ public sealed partial class WslConfigGuard(
             echo '{{DistroPayload(content)}}' | base64 -d > "$NEW" || { echo "FAILED: cannot write the payload to /tmp"; exit 1; }
             mkdir -p {{parent}} || { echo "FAILED: cannot create {{parentName}}"; exit 1; }
             if [ -f {{file}} ] && cmp -s "$NEW" {{file}}; then
-                echo {{marker}}=unchanged
+                echo {{marker}}=unchanged{{keepExecutable}}
             else{{unchangedSinceRead}}
                 if [ -f {{file}} ]; then pnr_bak {{file}} {{backupLabel}} || { echo "FAILED: backup of ${{variable}}"; exit 1; }; fi
                 pnr_put "$NEW" {{file}} || exit 1{{chmod}}

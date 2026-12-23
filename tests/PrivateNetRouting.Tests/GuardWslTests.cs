@@ -830,7 +830,11 @@ public partial class GuardTests
         Assert.Contains("/etc/wsl.d/startup/10-claude-proxy.sh", root.Script);
         Assert.Contains("pnr_bak \"$SCRIPT\" BACKUP", root.Script);
         Assert.Contains("chmod 755 \"$SCRIPT\" ||", root.Script);
+        // a run cut short between the write and the chmod leaves equal bytes without the bit
+        Assert.Contains("[ -x \"$SCRIPT\" ] || chmod 755 \"$SCRIPT\" ||", root.Script);
         Assert.DoesNotContain("chmod 755", settings.Script);
+        Assert.DoesNotContain("[ -x", settings.Script);
+        Assert.DoesNotContain("[ -x", configScript.Script);
         Assert.True(d1.SettingsWritten);
         Assert.True(d1.ScriptWritten);
         Assert.True(d1.ProxyEnvWritten);
