@@ -197,6 +197,8 @@ public sealed class ClaudeUpdater(
     {
         if (options.ManualUrl is not null)
         {
+            // refused here, before anything is raised for it; the download checks it again
+            RequirePackageHost(options.ManualUrl);
             return options.ManualUrl;
         }
 
@@ -207,6 +209,14 @@ public sealed class ClaudeUpdater(
         }
 
         return url ?? await urlFinder.FindLatestPackageUrlAsync(installedVersion, ct);
+    }
+
+    private void RequirePackageHost(string url)
+    {
+        if (!PackageUrl.IsTrustedPackageUrl(url, config.Claude.Update.PackageHost))
+        {
+            throw new IOException($"the package URL does not point at the package host '{config.Claude.Update.PackageHost}': {url}");
+        }
     }
 
     /// <summary>Step "Chain": live CONNECT roundtrip; on failure an idempotent bring-up (UAC possible).</summary>
@@ -225,10 +235,7 @@ public sealed class ClaudeUpdater(
         // the last gate before the download: the feed, the journal and the manual entry all pass
         // through here, and none of them may point the download off the package host (a userinfo
         // trick like https://package.host@evil.example/x.msix would pass a substring check)
-        if (!PackageUrl.IsTrustedPackageUrl(url, config.Claude.Update.PackageHost))
-        {
-            throw new IOException($"the package URL does not point at the package host '{config.Claude.Update.PackageHost}': {url}");
-        }
+        RequirePackageHost(url);
 
         Directory.CreateDirectory(config.Claude.Update.CacheDir);
         var file = Path.Combine(config.Claude.Update.CacheDir, fileName);

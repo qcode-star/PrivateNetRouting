@@ -91,6 +91,19 @@ public partial class UpdaterTests : IDisposable
 
     // --- A-03: a package URL must name the package host itself ---
 
+    [Fact]
+    public async Task AForeignManualUrlIsRefusedBeforeTheChain()
+    {
+        var updater = Create(healthy: false);
+        var options = new UpdateOptions { ManualUrl = "https://packages.example/releases/2.26455.1/Claude-abc.msix" };
+
+        var error = await Assert.ThrowsAsync<IOException>(
+            () => updater.RunAsync(options, null, null, CancellationToken.None));
+
+        Assert.Contains("does not point at the package host", error.Message);
+        Assert.Equal(0, _chain.EnsureCalls);
+    }
+
     private sealed class ScriptCapturingPowerShell(List<string> scripts, (int Code, string Output) answer) : IPowerShellExecutor
     {
         public Task<(int Code, string Output)> RunScriptAsync(string script, CancellationToken ct)

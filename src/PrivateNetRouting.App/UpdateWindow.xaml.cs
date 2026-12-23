@@ -368,6 +368,13 @@ public partial class UpdateWindow : Window
         {
             MarkCurrentStepFailed();
             SetDetailDirect(ex.Message);
+            // a refused manual address: the entry stays open for another one
+            if (manualUrl is not null && _phase == UpdatePhase.Check)
+            {
+                UrlBox.Text = manualUrl;
+                UrlPanel.Visibility = Visibility.Visible;
+            }
+
             // a refused package of the cache is removed (the next run downloads it anew): the
             // manual-install hint only makes sense while the file is still there
             if (_phase == UpdatePhase.Install && _packageFile is not null && File.Exists(_packageFile))
