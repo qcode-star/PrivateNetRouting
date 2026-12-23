@@ -329,6 +329,22 @@ public class ElevatedHelperTests : IDisposable
     public void AStateDirTheHelperCreatesMustBeAnInertAbsoluteLocalPath(string path, bool expected) =>
         Assert.Equal(expected, ElevatedHelperTrust.IsValidStateDir(path));
 
+    /// <summary>Only the start creates the directory: a stop must work whatever the config names.</summary>
+    [Fact]
+    public void OnlyTheDaemonStartDemandsAStateDirectory()
+    {
+        const string unsafeDir = @"\\server.example\share\state";
+        ElevatedChainCommands.PrepareStateDir(ElevatedChainCommands.StopChain, unsafeDir);
+        Assert.Throws<InvalidOperationException>(
+            () => ElevatedChainCommands.PrepareStateDir(ElevatedChainCommands.StartDaemon, unsafeDir));
+
+        var stateDir = Path.Combine(_dir, "state-prepared");
+        ElevatedChainCommands.PrepareStateDir(ElevatedChainCommands.StopChain, stateDir);
+        Assert.False(Directory.Exists(stateDir));
+        ElevatedChainCommands.PrepareStateDir(ElevatedChainCommands.StartDaemon, stateDir);
+        Assert.True(Directory.Exists(stateDir));
+    }
+
     [Fact]
     public async Task TheHelperRefusesAStateDirThatIsNotAnAbsoluteLocalPath()
     {

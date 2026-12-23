@@ -31,14 +31,7 @@ public static class ElevatedChainCommands
             pin: null,
             (config, log) =>
             {
-                var stateDir = config.Chain.Tailscale.StateDir;
-                if (!ElevatedHelperTrust.IsValidStateDir(stateDir))
-                {
-                    throw new InvalidOperationException(
-                        $"chain.tailscale.stateDir '{stateDir}' is not an absolute local path free of cmd.exe metacharacters — refusing to create it as administrator");
-                }
-
-                Directory.CreateDirectory(stateDir);
+                PrepareStateDir(command, config.Chain.Tailscale.StateDir);
                 return command switch
                 {
                     StartDaemon => StartDaemonCore(config, log, resultFile, configPath),
@@ -47,6 +40,23 @@ public static class ElevatedChainCommands
                 };
             },
             command == StopChain ? "cancelled before the stop" : "cancelled before the start");
+
+    /// <summary>The daemon start writes into the state directory, so it is checked and created for that command alone.</summary>
+    internal static void PrepareStateDir(string command, string stateDir)
+    {
+        if (command != StartDaemon)
+        {
+            return;
+        }
+
+        if (!ElevatedHelperTrust.IsValidStateDir(stateDir))
+        {
+            throw new InvalidOperationException(
+                $"chain.tailscale.stateDir '{stateDir}' is not an absolute local path free of cmd.exe metacharacters — refusing to create it as administrator");
+        }
+
+        Directory.CreateDirectory(stateDir);
+    }
 
     /// <summary>
     /// The daemon start executes the chain binaries as administrator, so the user-writable config
