@@ -201,6 +201,9 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>A failure for the result line, worded again on a language change.</summary>
+    private Func<string> ErrorArgument(Exception error) => () => ErrorText.For(error, _runtime.Config);
+
     private sealed record AppLaunchOutcome(bool RestartedExisting, TimeSpan Elapsed);
 
     /// <summary>
@@ -258,9 +261,18 @@ public partial class MainWindow
 
             var progress = healthy ? null : new Progress<ChainStep>(OnChainStep);
             var outcome = await launch(running, raised, progress, cts.Token);
-            _viewModel.SetCheckResult(
-                outcome.RestartedExisting ? restartedKey : doneKey,
-                Math.Round(outcome.Elapsed.TotalSeconds, 1));
+            if (running.State == RunningAppState.Proxied)
+            {
+                // a single-instance app: the start only brought the running copy's window up
+                _viewModel.SetCheckResult("Main.Launch.ActivatedFmt", Word(appNameKey));
+            }
+            else
+            {
+                _viewModel.SetCheckResult(
+                    outcome.RestartedExisting ? restartedKey : doneKey,
+                    Math.Round(outcome.Elapsed.TotalSeconds, 1));
+            }
+
             success = true;
         }
         catch (OperationCanceledException)
@@ -280,7 +292,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            _viewModel.SetCheckResult("Main.ErrorFmt", ex.Message);
+            _viewModel.SetCheckResult("Main.ErrorFmt", ErrorArgument(ex));
         }
         finally
         {
@@ -406,7 +418,7 @@ public partial class MainWindow
             }
             catch (Exception ex)
             {
-                _viewModel.SetCheckResult("Main.ErrorFmt", ex.Message);
+                _viewModel.SetCheckResult("Main.ErrorFmt", ErrorArgument(ex));
                 return false;
             }
 
@@ -431,7 +443,7 @@ public partial class MainWindow
                 var egress = _runtime.Browser.EgressUrl;
                 if (!_runtime.Browser.ChainOwnsEgress)
                 {
-                    return MessageBox.Show(
+                    return MessageDialog.Show(
                         this,
                         Loc.F("Main.Browser.EgressDownProceedFmt", egress),
                         Loc.S("Main.Browser.EgressDownTitle"),
@@ -439,7 +451,7 @@ public partial class MainWindow
                         MessageBoxImage.Warning) == MessageBoxResult.Yes;
                 }
 
-                if (MessageBox.Show(
+                if (MessageDialog.Show(
                         this,
                         Loc.F("Main.Browser.EgressDownRaiseFmt", egress),
                         Loc.S("Main.Browser.EgressDownTitle"),
@@ -491,7 +503,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            _viewModel.SetCheckResult("Main.ErrorFmt", ex.Message);
+            _viewModel.SetCheckResult("Main.ErrorFmt", ErrorArgument(ex));
         }
         finally
         {
@@ -508,7 +520,7 @@ public partial class MainWindow
     /// </summary>
     private bool OfferBrowserProfileCreation()
     {
-        var answer = MessageBox.Show(
+        var answer = MessageDialog.Show(
             this,
             Loc.S("Main.Browser.CreateOfferFmt"),
             Loc.S("Main.Browser.CreateOfferTitle"),

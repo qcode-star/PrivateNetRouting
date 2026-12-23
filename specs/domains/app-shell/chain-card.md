@@ -14,6 +14,7 @@ launch action row and the stop row beneath it, the compact collapsed form, and t
 - `src/PrivateNetRouting.App/ChainRail.cs` — the horizontal stage rail (markers on links, animations)
 - `src/PrivateNetRouting.App/StepRail.cs`, `src/PrivateNetRouting.App/FormattedRuns.cs` — update-window rails and padded mono runs
 - `src/PrivateNetRouting.App/LaunchPrompts.cs` — the shared restart-consent dialog
+- `src/PrivateNetRouting.App/ErrorText.cs` — the frequent bring-up failures in the UI language
 
 ## Behavior
 
@@ -23,7 +24,9 @@ each of them waits for the user or for somebody else. The login page opens once 
 
 **Snapshots against operations**: polling and an operation draw the same rail. Every status read
 carries an epoch, which moves when an operation begins or ends, and a sequence number; a late read is
-dropped, so it never repaints a live operation.
+dropped, so it never repaints a live operation. The end of an operation forgets the snapshot taken
+before it: the next probe may wait out a silent exit, and a stopped chain must not read "fully up"
+meanwhile.
 
 **"Stop" while something is coming up** means "cancel it": only the links this operation raised are
 rolled back. "Stop" during a stop waits.
@@ -35,9 +38,9 @@ with the window hidden it is repeated as a notice, and on "Exit with full chain 
 **Collapsed card**: an operation expands it and collapses it again on success; after a failure it stays
 open. Only the user's own choice is saved.
 
-**Status rows**: a counter that lives in another process is shown as "—", not as zero. The upstream row
-may name the user and never the password. After a reload that cannot take effect in place the row says
-that a restart applies it.
+**Status rows**: a counter that lives in another process is shown as "—", not as zero. The upstream
+row shows the address; the tooltip may name the user, and neither ever the password. After a reload
+that cannot take effect in place the row says that a restart applies it.
 
 **Idle stopper checkbox** is a preference: over a stopped chain it stays checked and waits for the next
 raise.
@@ -45,7 +48,9 @@ raise.
 **Stop buttons** ([App stop](../launchers/app-stop.md)): no confirmation, the click is the decision.
 The launch buttons keep their meaning: launching a running copy activates its window.
 
-**Guards card**: per-layer words, and in the collapsed form one combined action. "Enable all" asks for
+**Guards card**: per-layer words, and in the collapsed form one combined action. A layer without a vote
+(another profile owns it, or the config turns it off) is neutral and says so: green or amber would
+claim a state nobody here answers for. "Enable all" asks for
 one elevation, goes on past a failed step, names the failures and keeps the verdict of the live probes
 ([Guard](../guard/README.md)).
 

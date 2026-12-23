@@ -19,7 +19,9 @@ the dictionaries.
   selector shows the resolved language and has no "system" entry; a manual pick writes the concrete
   code.
 - The CLI and all machine text from Core (diagnostic lines, step details, logs) stay English by
-  contract; the GUI localizes its own headings, state words, hints and controls.
+  contract; the GUI localizes its own headings, state words, hints and controls. The frequent bring-up
+  failures (a dead exit, a taken port, a failed health check) are recognised by type and component,
+  not by their text, and get a localized message (`ErrorText`); any other is shown verbatim.
 - Live state words keep their key, not their text, so a language change relabels them in place.
 
 ## Error Handling

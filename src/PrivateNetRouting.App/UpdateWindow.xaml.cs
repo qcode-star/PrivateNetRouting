@@ -243,7 +243,7 @@ public partial class UpdateWindow : Window
                 // may be silent. The bring-up is offered once (it can ask for UAC) — the same pass
                 // the CLI run makes without asking; a refusal, like a second empty answer, leaves
                 // the manual address entry.
-                var raise = !chainRaised && MessageBox.Show(
+                var raise = !chainRaised && MessageDialog.Show(
                     this,
                     Loc.S("Update.ConfirmRaiseChain"),
                     Loc.S("Update.Title"),
@@ -383,7 +383,7 @@ public partial class UpdateWindow : Window
         catch (Exception ex)
         {
             MarkCurrentStepFailed();
-            SetDetailDirect(ex.Message);
+            SetDetailDirect(ErrorText.For(ex, _runtime.Config));
             // a refused manual address: the entry stays open for another one
             if (manualUrl is not null && _phase == UpdatePhase.Check)
             {
@@ -662,7 +662,14 @@ public partial class UpdateWindow : Window
             var options = LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised };
             var progress = new Progress<ChainStep>(OnLaunchStep);
             await Task.Run(() => _runtime.Launcher.LaunchAsync(options, progress, cancel.Token));
-            SetHintKey("Update.Launch.Done");
+            if (running.State == RunningAppState.Proxied)
+            {
+                SetHintKey("Main.Launch.ActivatedFmt", Loc.S("App.Name.Claude"));
+            }
+            else
+            {
+                SetHintKey("Update.Launch.Done");
+            }
         }
         catch (OperationCanceledException)
         {
@@ -671,7 +678,7 @@ public partial class UpdateWindow : Window
         }
         catch (Exception ex)
         {
-            SetHintDirect(ex.Message);
+            SetHintDirect(ErrorText.For(ex, _runtime.Config));
         }
         finally
         {
@@ -722,7 +729,7 @@ public partial class UpdateWindow : Window
         }
         catch (Exception ex)
         {
-            SetHintDirect(ex.Message);
+            SetHintDirect(ErrorText.For(ex, _runtime.Config));
         }
     }
 
@@ -741,7 +748,7 @@ public partial class UpdateWindow : Window
 
             if (_phase is UpdatePhase.Chain or UpdatePhase.Download or UpdatePhase.Verify)
             {
-                var answer = MessageBox.Show(
+                var answer = MessageDialog.Show(
                     this,
                     Loc.S("Update.ConfirmClose"),
                     Loc.S("Update.Title"),
@@ -782,6 +789,7 @@ public partial class UpdateWindow : Window
         for (var i = 0; i < StepOrder.Length; i++)
         {
             _rows[i].Label.Text = Loc.S($"Update.Step.{StepOrder[i]}");
+            _rows[i].ApplyStrings();
         }
 
         BtnStop.Content = Loc.S("Update.Button.Stop");

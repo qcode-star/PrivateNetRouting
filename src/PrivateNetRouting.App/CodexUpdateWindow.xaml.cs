@@ -215,7 +215,7 @@ public partial class CodexUpdateWindow : Window
             // The app holds the old package registration — it must go before the Store can replace it
             if (await Task.Run(() => _runtime.CodexUpdater.IsCodexRunning()))
             {
-                var answer = MessageBox.Show(
+                var answer = MessageDialog.Show(
                     this,
                     Loc.S("CodexUpdate.ConfirmClose"),
                     Loc.S("CodexUpdate.Title"),
@@ -273,7 +273,7 @@ public partial class CodexUpdateWindow : Window
         catch (Exception ex)
         {
             MarkCurrentStepFailed();
-            SetDetailDirect(ex.Message);
+            SetDetailDirect(ErrorText.For(ex, _runtime.Config));
             Finish(success: false);
         }
     }
@@ -350,6 +350,7 @@ public partial class CodexUpdateWindow : Window
             return null;
         }
 
+        SetHintKey("CodexUpdate.Wsl.Checking"); // the Store result is on screen, the bar still runs
         try
         {
             return await _runtime.CodexWsl.CheckAsync(ct);
@@ -362,6 +363,10 @@ public partial class CodexUpdateWindow : Window
         {
             _runtime.CodexWsl.Log.Warn($"the WSL runtime check failed: {ex.Message}");
             return null;
+        }
+        finally
+        {
+            SetHintDirect("");
         }
     }
 
@@ -392,7 +397,7 @@ public partial class CodexUpdateWindow : Window
         }
 
         var stale = status.StaleRunning;
-        var answer = MessageBox.Show(
+        var answer = MessageDialog.Show(
             this,
             Loc.F(
                 "CodexUpdate.Wsl.ConfirmFmt",
@@ -438,7 +443,7 @@ public partial class CodexUpdateWindow : Window
         catch (Exception ex)
         {
             _runtime.CodexWsl.Log.Warn($"the WSL runtime update failed: {ex.Message}");
-            SetHintKey("CodexUpdate.Wsl.FailedFmt", ex.Message);
+            SetHintKey("CodexUpdate.Wsl.FailedFmt", ErrorText.For(ex, _runtime.Config));
         }
         finally
         {
@@ -619,7 +624,14 @@ public partial class CodexUpdateWindow : Window
             var options = LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised };
             var progress = new Progress<ChainStep>(OnChainStep);
             await Task.Run(() => _runtime.CodexLauncher.LaunchAsync(options, progress, cancel.Token));
-            SetHintKey("CodexUpdate.Launch.Done");
+            if (running.State == RunningAppState.Proxied)
+            {
+                SetHintKey("Main.Launch.ActivatedFmt", Loc.S("App.Name.Codex"));
+            }
+            else
+            {
+                SetHintKey("CodexUpdate.Launch.Done");
+            }
         }
         catch (OperationCanceledException)
         {
@@ -628,7 +640,7 @@ public partial class CodexUpdateWindow : Window
         }
         catch (Exception ex)
         {
-            SetHintDirect(ex.Message);
+            SetHintDirect(ErrorText.For(ex, _runtime.Config));
         }
         finally
         {
@@ -670,7 +682,7 @@ public partial class CodexUpdateWindow : Window
         }
         catch (Exception ex)
         {
-            SetHintDirect(ex.Message);
+            SetHintDirect(ErrorText.For(ex, _runtime.Config));
         }
     }
 
@@ -691,7 +703,7 @@ public partial class CodexUpdateWindow : Window
 
             if (_states[1] == ChainStepStatus.Active || _wslRunning)
             {
-                var answer = MessageBox.Show(
+                var answer = MessageDialog.Show(
                     this,
                     Loc.S("Update.ConfirmClose"),
                     Loc.S("CodexUpdate.Title"),
@@ -732,6 +744,7 @@ public partial class CodexUpdateWindow : Window
         for (var i = 0; i < StepOrder.Length; i++)
         {
             _rows[i].Label.Text = Loc.S($"CodexUpdate.Step.{StepOrder[i]}");
+            _rows[i].ApplyStrings();
         }
 
         BtnStop.Content = Loc.S("Update.Button.Stop");

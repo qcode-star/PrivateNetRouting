@@ -25,7 +25,7 @@ internal static class LaunchPrompts
             return true;
         }
 
-        var answer = MessageBox.Show(
+        var answer = MessageDialog.Show(
             owner,
             Loc.F("Main.Launch.RestartOfferFmt", Loc.S(appNameKey), running.ProcessCount),
             Loc.S("Main.Launch.RestartOfferTitle"),

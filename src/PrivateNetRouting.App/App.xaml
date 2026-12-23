@@ -80,6 +80,8 @@
         <Thickness x:Key="Pad.Card">20</Thickness>
         <Thickness x:Key="Gap.Card">0,12,0,0</Thickness>
         <Thickness x:Key="Pad.Button">16,0</Thickness>
+        <!-- The content column of a wide window: a line of text or a row of buttons stays one glance wide -->
+        <sys:Double x:Key="Width.Content">1120</sys:Double>
 
         <!-- ========================= Text block styles ======================= -->
         <Style x:Key="Text.Title" TargetType="TextBlock">
@@ -121,6 +123,7 @@
             both a filled and a transparent button.
         -->
         <Style TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/> <!-- the template draws its own ring -->
             <Setter Property="Background" Value="{StaticResource Brush.Accent}"/>
             <Setter Property="Foreground" Value="{StaticResource Brush.OnAccent}"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
@@ -270,9 +273,11 @@
         </Style>
 
         <!-- =============================== Card ============================== -->
-        <!-- Stage markers of the rails (see StepRail.cs): the shape adds to the colour, never colour alone -->
-        <Geometry x:Key="Mark.Check">M 2,6.2 L 5,9.4 L 10,3</Geometry>
-        <Geometry x:Key="Mark.Cross">M 3,3.4 L 9,9.4 M 9,3.4 L 3,9.4</Geometry>
+        <!-- Stage markers of the rails (see StepRail.cs): the shape adds to the colour, never colour alone.
+             Drawn from half the 1.7 stroke off the origin: a Path is centred by its box from 0,0 -->
+        <Geometry x:Key="Mark.Check">M 0.85,4.05 L 3.85,7.25 L 8.85,0.85</Geometry>
+        <Geometry x:Key="Mark.Cross">M 0.85,0.85 L 6.85,6.85 M 6.85,0.85 L 0.85,6.85</Geometry>
+        <Geometry x:Key="Mark.Dash">M 0.85,0.85 L 6.85,0.85</Geometry>
         <!-- Card collapse/expand chevrons: the arrow shows where the card goes, the tooltip carries the word -->
         <Geometry x:Key="Mark.Chevron.Down">M 2.5,4.75 L 7,9.25 L 11.5,4.75</Geometry>
         <Geometry x:Key="Mark.Chevron.Up">M 2.5,8.25 L 7,3.75 L 11.5,8.25</Geometry>
@@ -297,6 +302,7 @@
         </Style>
 
         <Style TargetType="CheckBox">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/> <!-- the template draws its own ring -->
             <Setter Property="Foreground" Value="{StaticResource Brush.Text}"/>
             <Setter Property="FontSize" Value="{StaticResource Font.Body}"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -343,6 +349,7 @@
 
         <!-- ============================ RadioButton ========================== -->
         <Style TargetType="RadioButton">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/> <!-- the template draws its own ring -->
             <Setter Property="Foreground" Value="{StaticResource Brush.Text}"/>
             <Setter Property="FontSize" Value="{StaticResource Font.Body}"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -422,6 +429,7 @@
         </Style>
 
         <Style TargetType="ComboBox">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/> <!-- the template draws its own ring -->
             <Setter Property="Foreground" Value="{StaticResource Brush.Text}"/>
             <Setter Property="FontSize" Value="{StaticResource Font.Body}"/>
             <Setter Property="MinHeight" Value="32"/>
@@ -529,6 +537,27 @@
             </Setter>
         </Style>
 
+        <!-- A message the reader may want to copy (a command, a path): a text block one can select -->
+        <Style x:Key="Text.Selectable" TargetType="TextBox">
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="IsTabStop" Value="False"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{StaticResource Brush.Text}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="FontSize" Value="{StaticResource Font.Body}"/>
+            <Setter Property="SelectionBrush" Value="{StaticResource Brush.Accent}"/>
+            <Setter Property="SelectionOpacity" Value="0.35"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- ============================ ProgressBar ========================== -->
         <!-- Determinate: the fill grows from the left. Indeterminate: the track breathes instead of
              a marquee, which stays honest at any window width. -->
@@ -592,6 +621,7 @@
         </Style>
 
         <Style TargetType="ListBoxItem">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/> <!-- the template draws its own ring -->
             <Setter Property="Foreground" Value="{StaticResource Brush.Text}"/>
             <Setter Property="FontSize" Value="{StaticResource Font.Body}"/>
             <Setter Property="Padding" Value="10,7"/>
@@ -720,7 +750,8 @@
             </Setter>
         </Style>
 
-        <Style TargetType="Separator">
+        <!-- a menu does not take the implicit Separator style: it asks for this key -->
+        <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Separator">
@@ -741,7 +772,13 @@
                         <Border Background="{StaticResource Brush.Band}" BorderBrush="{StaticResource Brush.ControlBorder}"
                                 BorderThickness="1" CornerRadius="{StaticResource Radius.Control}" Padding="10,7"
                                 MaxWidth="460">
-                            <ContentPresenter/>
+                            <ContentPresenter>
+                                <ContentPresenter.Resources>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="TextWrapping" Value="Wrap"/>
+                                    </Style>
+                                </ContentPresenter.Resources>
+                            </ContentPresenter>
                         </Border>
                     </ControlTemplate>
                 </Setter.Value>

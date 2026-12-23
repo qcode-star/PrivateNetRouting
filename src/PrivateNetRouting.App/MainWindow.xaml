@@ -36,7 +36,7 @@
         listeners, the config with its actions, the idle stopper) → guards → the launch actions
         → the status bar. The body scrolls together with the launch actions (a maximized window
         keeps the content compact at the top instead of a void between the cards and the actions);
-        only the status bar stays put.
+        only the status bar stays put. Past Width.Content the three bands keep one centred column.
         Both cards collapse to one compact row (overall status + the main control); the window
         then shrinks with the content (SizeToContent=Height, capped at the work area by code —
         past the cap the body scrolls). A chain operation expands the collapsed chain card and,
@@ -53,16 +53,19 @@
              name in the tooltip) and the "?" help menu: diagnostics, the logs folder, about -->
         <Border Grid.Row="0" Background="{StaticResource Brush.Band}"
                 BorderBrush="{StaticResource Brush.Hairline}" BorderThickness="0,0,0,1">
-            <Grid Margin="24,14">
+            <Grid Margin="24,14" MaxWidth="{StaticResource Width.Content}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="10" Height="10" CornerRadius="{StaticResource Radius.Control}" Background="{StaticResource Brush.Accent}"
-                            VerticalAlignment="Center" Margin="0,0,10,0" />
-                    <TextBlock Text="{DynamicResource Main.Header}" Style="{StaticResource Text.Title}"/>
-                </StackPanel>
+                <DockPanel VerticalAlignment="Center">
+                    <TextBlock DockPanel.Dock="Left" Text="{DynamicResource Main.Header}" Style="{StaticResource Text.Title}"/>
+                    <!-- The profile of this window (profile.name): two profiles are two windows of one product -->
+                    <TextBlock x:Name="ProfileText" Style="{StaticResource Text.Section}" FontWeight="Normal"
+                               Foreground="{StaticResource Brush.TextSecondary}" Margin="12,3,16,0"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                </DockPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="{DynamicResource Main.Language}" Style="{StaticResource Text.Caption}"
                                VerticalAlignment="Center" Margin="0,0,10,0"/>
@@ -80,7 +83,7 @@
         </Border>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="24,16,24,0">
+            <StackPanel Margin="24,16,24,0" MaxWidth="{StaticResource Width.Content}">
 
                 <!-- Chain: the five stages in bring-up order with their control. The chain buttons
                      are the single lifecycle control: bring-up is idempotent, so a partially up
@@ -194,7 +197,7 @@
                                        Text="{DynamicResource Main.TailscaleListeners}"
                                        Style="{StaticResource Text.Note}" VerticalAlignment="Center" Margin="0,0,12,8"/>
                             <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding UpstreamListeners}" Style="{StaticResource Text.Mono}"
-                                       TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,8"/>
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding UpstreamToolTip}" VerticalAlignment="Center" Margin="0,0,12,8"/>
                             <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding UpstreamState}"
                                        Foreground="{Binding UpstreamBrush}" Style="{StaticResource Text.Caption}"
                                        FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,0,8"/>
@@ -309,7 +312,7 @@
                                        FontWeight="SemiBold" MinWidth="68" VerticalAlignment="Center" Margin="0,0,10,10"/>
                             <TextBlock Grid.Row="0" Grid.Column="3" x:Name="BanDetail" Text="…" TextWrapping="Wrap"
                                        Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,16,10"/>
-                            <StackPanel Grid.Row="0" Grid.Column="4" Orientation="Horizontal" Margin="0,0,0,10">
+                            <StackPanel Grid.Row="0" Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,10">
                                 <Button x:Name="BanOnButton" Content="{DynamicResource Main.Guard.Button.On}" MinWidth="72"
                                         Style="{StaticResource AccentGhostButton}" Click="OnGuardBanOn" IsEnabled="{Binding CanGuard}"/>
                                 <Button x:Name="BanOffButton" Content="{DynamicResource Main.Guard.Button.Off}" MinWidth="72"
@@ -327,7 +330,7 @@
                                        FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,10"/>
                             <TextBlock Grid.Row="1" Grid.Column="3" x:Name="PolicyDetail" Text="…" TextWrapping="Wrap"
                                        Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,16,10"/>
-                            <StackPanel Grid.Row="1" Grid.Column="4" Orientation="Horizontal" Margin="0,0,0,10">
+                            <StackPanel Grid.Row="1" Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,10">
                                 <Button x:Name="PolicyOnButton" Content="{DynamicResource Main.Guard.Button.On}" MinWidth="72"
                                         Style="{StaticResource AccentGhostButton}" Click="OnGuardPolicyOn" IsEnabled="{Binding CanPolicy}"/>
                                 <Button x:Name="PolicyOffButton" Content="{DynamicResource Main.Guard.Button.Off}" MinWidth="72"
@@ -345,7 +348,7 @@
                                        FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,10"/>
                             <TextBlock Grid.Row="2" Grid.Column="3" x:Name="SettingsDetail" Text="…" TextWrapping="Wrap"
                                        Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,16,10"/>
-                            <Button Grid.Row="2" Grid.Column="4" x:Name="SettingsSyncButton" MinWidth="150" Margin="0,0,0,10"
+                            <Button Grid.Row="2" Grid.Column="4" x:Name="SettingsSyncButton" MinWidth="150" VerticalAlignment="Center" Margin="0,0,0,10"
                                     Content="{DynamicResource Main.Guard.Button.Sync}" Style="{StaticResource AccentGhostButton}"
                                     Click="OnGuardSettingsSync" IsEnabled="{Binding CanGuard}"/>
 
@@ -359,7 +362,7 @@
                                        FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
                             <TextBlock Grid.Row="3" Grid.Column="3" x:Name="WslDetail" Text="…" TextWrapping="Wrap"
                                        Style="{StaticResource Text.Caption}" VerticalAlignment="Center" Margin="0,0,16,0"/>
-                            <Button Grid.Row="3" Grid.Column="4" x:Name="WslSyncButton" MinWidth="150"
+                            <Button Grid.Row="3" Grid.Column="4" x:Name="WslSyncButton" MinWidth="150" VerticalAlignment="Center"
                                     Content="{DynamicResource Main.Guard.Button.Sync}" Style="{StaticResource AccentGhostButton}"
                                     Click="OnGuardWslSync" IsEnabled="{Binding CanGuard}"/>
                             </Grid>
@@ -407,6 +410,7 @@
                     <Button x:Name="BtnLaunchClaude" Grid.Column="0" Content="{DynamicResource Main.Button.LaunchClaude}" Padding="12,0" Click="OnLaunchClaude"
                             IsEnabled="{Binding CanLaunch}"/>
                     <Button x:Name="BtnUpdateClaude" Grid.Column="1" Style="{StaticResource SecondaryButton}" Padding="12,0" Click="OnUpdateClaude" IsEnabled="{Binding CanLaunch}"
+                            AutomationProperties.Name="{DynamicResource Main.Button.UpdateClaude}"
                             Margin="8,0,0,0"
                             ToolTipService.ShowOnDisabled="True" ToolTip="{Binding UpdateBadgeToolTip}">
                         <StackPanel Orientation="Horizontal">
@@ -426,6 +430,7 @@
                             Style="{StaticResource GhostButton}" Padding="12,0" Margin="0,0,8,0" HorizontalAlignment="Right"
                             Click="OnStopCodex" IsEnabled="{Binding CanStopApps}"/>
                     <Button x:Name="BtnUpdateCodex" Grid.Column="7" Style="{StaticResource SecondaryButton}" Padding="12,0" Click="OnUpdateCodex" IsEnabled="{Binding CanLaunch}"
+                            AutomationProperties.Name="{DynamicResource Main.Button.UpdateCodex}"
                             Margin="0,0,8,0"
                             ToolTipService.ShowOnDisabled="True" ToolTip="{Binding CodexUpdateBadgeToolTip}">
                         <StackPanel Orientation="Horizontal">
@@ -449,7 +454,7 @@
         <Border Grid.Row="2" Background="{StaticResource Brush.Band}"
                 BorderBrush="{StaticResource Brush.Hairline}" BorderThickness="0,1,0,0">
             <TextBlock Text="{Binding CheckResult}" Foreground="{Binding CheckResultBrush}"
-                       Margin="24,8,24,8" TextWrapping="Wrap"
+                       Margin="24,8,24,8" MaxWidth="{StaticResource Width.Content}" TextWrapping="Wrap"
                        AutomationProperties.LiveSetting="Polite"/>
         </Border>
     </Grid>

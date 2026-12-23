@@ -105,6 +105,8 @@ public partial class MainWindow : Window
         if (runtime.Profile.DisplayName(runtime.Config) is { } profileName)
         {
             Title = $"{Title} — {profileName}";
+            ProfileText.Text = profileName;
+            ProfileText.Visibility = Visibility.Visible;
         }
 
         DataContext = _viewModel;

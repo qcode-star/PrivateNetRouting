@@ -254,6 +254,7 @@ public partial class MainWindow
     private void EndOperation()
     {
         _chainEpoch++;
+        _lastChainState = null; // the snapshot of before the operation says nothing after it
         _busyClock.Stop();
         BusySpinner.Visibility = Visibility.Collapsed;
         BusyElapsed.Visibility = Visibility.Collapsed;
@@ -507,7 +508,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            _viewModel.SetCheckResult("Main.ErrorFmt", ex.Message);
+            _viewModel.SetCheckResult("Main.ErrorFmt", ErrorArgument(ex));
             return false;
         }
         finally

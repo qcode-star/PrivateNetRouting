@@ -82,6 +82,7 @@ public partial class MainWindow
             _lastGuards = null;
             _viewModel.SetGuardsKnown(false);
             BanDetail.Text = PolicyDetail.Text = SettingsDetail.Text = WslDetail.Text = ex.Message;
+            SettingsDetail.ToolTip = null;
             SetGuardDots(GuardState.Unknown, GuardState.Unknown, GuardState.Unknown, GuardState.Unknown);
             RenderGuardSummary();
             UpdateGuardAllButton();
@@ -98,11 +99,14 @@ public partial class MainWindow
             return;
         }
 
+        // a layer this profile does not judge is neutral and says why, like in the card's summary; a
+        // WSL layer with distros keeps its state: "unknown" there means "start the distro to check"
         SetGuardDots(
             snapshot.Ban.State,
-            snapshot.Policy.State,
-            GuardAggregate.SettingsLayer(snapshot) ?? GuardState.Off, // both applications off in the config
-            snapshot.Wsl.State);
+            GuardAggregate.PolicyLayer(snapshot),
+            GuardAggregate.SettingsLayer(snapshot),
+            snapshot.Wsl.Distros.Count == 0 ? GuardAggregate.WslLayer(snapshot.Wsl) : snapshot.Wsl.State,
+            snapshot.Policy.Managed ? "Main.Guard.State.NotUsed" : "Main.Guard.State.NotManaged");
 
         // a ban layer that lags behind the configured lists carries a visible note at the end of the
         // line (the CLI spells the same marker); it is coloured as a warning and the tooltip says
@@ -150,6 +154,8 @@ public partial class MainWindow
             };
         _viewModel.SetPolicyManaged(snapshot.Policy.Managed);
 
+        var proxyMatches = snapshot.Settings.CurrentProxy == snapshot.Settings.ExpectedProxy
+            && snapshot.Settings.CurrentNoProxy == snapshot.Settings.ExpectedNoProxy;
         // one row, both applications: Claude Code env and the Codex layer (config.toml flag + .env)
         // an application off in the config is named as such, not judged by its files
         var claude = !snapshot.ClaudeEnabled ? Loc.S("Main.Guard.Settings.ClaudeOffInConfig") : snapshot.Settings.State switch
@@ -158,8 +164,7 @@ public partial class MainWindow
             GuardState.Off => Loc.S("Main.Guard.Settings.NoFile"),
             GuardState.Partial => string.Join(" ", new[]
             {
-                snapshot.Settings.CurrentProxy == snapshot.Settings.ExpectedProxy
-                    && snapshot.Settings.CurrentNoProxy == snapshot.Settings.ExpectedNoProxy
+                proxyMatches
                     ? null
                     : Loc.F(
                         "Main.Guard.Settings.MismatchFmt",
@@ -192,7 +197,22 @@ public partial class MainWindow
             }.Where(part => part is not null)),
             _ => snapshot.CodexSettings.Detail ?? Loc.S("Main.Guard.Unknown"),
         };
-        SettingsDetail.Text = $"{claude}; {codex}";
+        // the row names what is wrong in a few words; the values (the whole NO_PROXY list, the key
+        // names) are in the tooltip
+        var claudeShort = snapshot is { ClaudeEnabled: true, Settings.State: GuardState.Partial }
+            ? Loc.F("Main.Guard.Settings.ClaudeShortFmt", string.Join(", ", new[]
+            {
+                proxyMatches ? null : Loc.S("Main.Guard.Settings.Short.Proxy"),
+                snapshot.Settings.Drift is { Count: > 0 } missing
+                    ? Loc.F("Main.Guard.Settings.Short.KeysFmt", missing.Count)
+                    : null,
+            }.Where(part => part is not null)))
+            : claude;
+        var codexShort = snapshot is { CodexEnabled: true, CodexSettings.State: GuardState.On }
+            ? Loc.S("Main.Guard.Settings.Codex.OkShort")
+            : codex;
+        SettingsDetail.Text = $"{claudeShort}; {codexShort}";
+        SettingsDetail.ToolTip = $"{claude}\n\n{codex}";
 
         var wslText = snapshot.Wsl.Distros.Count == 0
             ? LocalizeWslReason(snapshot.Wsl.Code, snapshot.Wsl.Reason)
@@ -342,22 +362,34 @@ public partial class MainWindow
         _ => reason ?? "",
     };
 
-    /// <summary>Marker, state word and detail of the four guard layers; the word repeats what the colour shows.</summary>
-    private void SetGuardDots(GuardState ban, GuardState policy, GuardState settings, GuardState wsl)
+    /// <summary>
+    /// Marker, state word and detail of the four guard layers; the word repeats what the colour shows.
+    /// Null — the layer is not judged: a neutral marker with a word of its own.
+    /// </summary>
+    private void SetGuardDots(
+        GuardState ban,
+        GuardState? policy,
+        GuardState? settings,
+        GuardState? wsl,
+        string policyNotJudgedKey = "Main.Guard.State.NotUsed")
     {
         RenderGuardRow(BanDot, BanState, ban);
-        RenderGuardRow(PolicyDot, PolicyState, policy);
+        RenderGuardRow(PolicyDot, PolicyState, policy, policyNotJudgedKey);
         RenderGuardRow(SettingsDot, SettingsState, settings);
         RenderGuardRow(WslDot, WslState, wsl);
 
-        static void RenderGuardRow(System.Windows.Shapes.Ellipse dot, TextBlock stateText, GuardState state)
+        static void RenderGuardRow(
+            System.Windows.Shapes.Ellipse dot,
+            TextBlock stateText,
+            GuardState? state,
+            string notJudgedKey = "Main.Guard.State.NotUsed")
         {
             var brush = Theme.GuardBrush(state);
             dot.Fill = brush;
-            stateText.Text = Theme.GuardWord(state);
+            stateText.Text = state is { } judged ? Theme.GuardWord(judged) : Loc.S(notJudgedKey);
 
-            // the neutral grey of the marker is below AA as text, so an unknown state stays readable
-            stateText.Foreground = state == GuardState.Unknown ? Theme.TextMuted : brush;
+            // the neutral grey of the marker is below AA as text, so a neutral state stays readable
+            stateText.Foreground = state is null or GuardState.Unknown ? Theme.TextMuted : brush;
         }
     }
 

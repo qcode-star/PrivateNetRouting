@@ -12,7 +12,10 @@ WPF starts. Profiles: [Profiles](../configuration/profiles.md).
 - `src/PrivateNetRouting.App/Program.cs` — `Main`: `HeadlessHost.TryRun` first, else WPF
 - `src/PrivateNetRouting.App/HeadlessHost.cs` — windowless roles + crash logging
 - `src/PrivateNetRouting.App/App.xaml` + `src/PrivateNetRouting.App/App.xaml.cs` — `ShutdownMode`, single-instance mutex + events, tray wiring, exit paths, startup checks
-- `src/PrivateNetRouting.App/TrayIcon.cs` — the WinForms `NotifyIcon` menu and balloon
+- `src/PrivateNetRouting.App/TrayIcon.cs` — the WinForms `NotifyIcon` menu and balloon;
+  `src/PrivateNetRouting.App/DarkMenuRenderer.cs` paints the menu in the application's colours
+- `src/PrivateNetRouting.App/MessageDialog.xaml` (+ code-behind) — every question and message of the
+  application
 - `src/PrivateNetRouting.App/AppIcons.cs` — the icon family (`Assets/*.ico`) for the windows, the
   tray and the profile's desktop shortcuts, picked by [the profile's icon variant](../configuration/profiles.md#identity)
 - `src/PrivateNetRouting.App/MainWindow.xaml` + `src/PrivateNetRouting.App/MainWindow.xaml.cs` — the
@@ -75,6 +78,8 @@ down it has the AppX journal alone and may see no offered version.
 
 - A new tray action: reuse the chain card's command paths (same code as the buttons) and let
   enablement follow the card's flags.
+- A question or a message: `MessageDialog.Show`, not `MessageBox`. It also works before the main window
+  exists, and falls back to the system box when its own window cannot be built.
 - A new window: take the tokens from `App.xaml` via `Theme`, keep long waits off the UI thread
   (async/await + dispatcher queues).
 

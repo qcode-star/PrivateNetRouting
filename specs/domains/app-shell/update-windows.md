@@ -36,6 +36,8 @@ Store result stays ([Codex WSL runtime](../updater/codex-wsl-runtime.md)).
 
 **A chain raised from a window** shows its UAC and login hints there; closing the window cancels it.
 
+**Skipped step**: neutral with a dash and "not needed", never the green tick of work done.
+
 **Update dot**: it lights for a concrete newer version of Claude, for any offered Codex update even
 without a version number, and for a stale Codex WSL runtime; the tooltip names the half. The startup
 checks and the finished runs of the windows keep it in sync.

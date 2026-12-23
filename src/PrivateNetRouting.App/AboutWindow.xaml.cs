@@ -56,7 +56,7 @@ public partial class AboutWindow : Window
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             // no default browser registered: say so instead of dropping out of the click handler
-            MessageBox.Show(this, ex.Message, Loc.S("App.Error.Title"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageDialog.Show(this, ex.Message, Loc.S("App.Error.Title"), MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

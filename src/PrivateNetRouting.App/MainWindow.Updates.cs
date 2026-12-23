@@ -182,7 +182,7 @@ public partial class MainWindow
             }
             else
             {
-                MessageBox.Show(
+                MessageDialog.Show(
                     this,
                     Loc.F("SelfUpdate.UpToDateFmt", check.Current),
                     Loc.S("SelfUpdate.Title"),
@@ -193,7 +193,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             _runtime.AppUpdate.Log?.Warn($"self-update check failed: {ex.Message}");
-            MessageBox.Show(
+            MessageDialog.Show(
                 this,
                 Loc.F("SelfUpdate.FailedFmt", ex.Message),
                 Loc.S("SelfUpdate.Title"),
@@ -235,7 +235,7 @@ public partial class MainWindow
 
     private bool AskOpenReleases(AppUpdateCheck check)
     {
-        var answer = MessageBox.Show(
+        var answer = MessageDialog.Show(
             this,
             Loc.F("SelfUpdate.AvailableFmt", check.Latest, check.Current),
             Loc.S("SelfUpdate.Title"),

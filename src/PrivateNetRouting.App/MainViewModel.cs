@@ -26,6 +26,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private string _failedConnections = "0";
     private Brush _failedBrush = Theme.TextSecondary;
     private string _upstreamListeners = "";
+    private string? _upstreamToolTip;
     private string _upstreamState = "";
     private Brush _upstreamBrush = Theme.TextMuted;
     private string _configPath = "";
@@ -87,12 +88,19 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>The upstream's listeners: in the tailscale mode the sidecar daemon's HTTP and SOCKS5
-    /// ports, in the external-upstream modes the external proxy's address (the socks5 one with its
-    /// user, never the password).</summary>
+    /// ports, in the external-upstream modes the external proxy's address.</summary>
     public string UpstreamListeners
     {
         get => _upstreamListeners;
         private set => SetField(ref _upstreamListeners, value);
+    }
+
+    /// <summary>The whole upstream row, which a narrow window trims; the socks5 upstream is named with
+    /// its user here, never with the password.</summary>
+    public string? UpstreamToolTip
+    {
+        get => _upstreamToolTip;
+        private set => SetField(ref _upstreamToolTip, value);
     }
 
     /// <summary>State word of the upstream: tailscale — listener presence, external modes — reachability.</summary>
@@ -286,17 +294,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                 return false;
             }
 
-            return _lastChainState is null || HasAnythingUp(_lastChainState);
+            return _lastChainState is null || !_lastChainState.IsStopped;
         }
     }
-
-    private static bool HasAnythingUp(ChainState state) =>
-        state.UpstreamReachable is true
-        || state.DaemonProcessAlive
-        || state.DaemonHttpListening
-        || state.KeeperRunning
-        || state.BackendState == "Running"
-        || state.ProxyRunning == true;
 
     /// <summary>Summary word of the chain card; the rail itself is drawn by the window.</summary>
     public string ChainSummary
@@ -371,6 +371,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public void SetLaunchBusy(bool busy)
     {
         _launchRunning = busy;
+        ForgetStateAfter(operationRuns: busy);
         RestoreChainSummary();
 
         OnPropertyChanged(nameof(CanLaunch));
@@ -397,6 +398,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         _chainOperationRunning = busy;
         _chainOperationCancellable = cancellable;
+        ForgetStateAfter(operationRuns: busy);
         RestoreChainSummary();
 
         OnPropertyChanged(nameof(CanChainUp));
@@ -405,19 +407,31 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(CanLaunch));
     }
 
+    /// <summary>
+    /// The snapshot of before an operation says nothing after it. The next probe may wait out a
+    /// silent exit, and a stopped chain must not read "fully up" meanwhile: the state is unknown.
+    /// </summary>
+    private void ForgetStateAfter(bool operationRuns)
+    {
+        if (!operationRuns)
+        {
+            _lastChainState = null;
+        }
+    }
+
     /// <summary>Paints the summary word and dot for the current operation/state instead of leaving a stale busy word.</summary>
     private void RestoreChainSummary()
     {
         if (_chainOperationRunning)
         {
-            ChainSummary = Loc.S("Main.Chain.Busy");
+            ChainSummary = Loc.S(_externalUpstream ? "Main.Chain.Busy" : "Main.Chain.BusyUac");
             ChainStateBrush = Theme.Accent;
             return;
         }
 
         if (_launchRunning)
         {
-            ChainSummary = Loc.S("Main.Launch.Busy");
+            ChainSummary = Loc.S(_externalUpstream ? "Main.Launch.Busy" : "Main.Launch.BusyUac");
             ChainStateBrush = Theme.Accent;
             return;
         }
@@ -431,10 +445,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
         if (_lastChainState is { } state)
         {
-            ChainSummary = state.IsFullyUp
-                ? Loc.S("Main.Chain.FullUp")
-                : state.IsStopped ? Loc.S("Main.Chain.Stopped") : Loc.S("Main.Chain.Partial");
-            ChainStateBrush = state.IsFullyUp ? Theme.Ok : HasAnythingUp(state) ? Theme.Warn : Theme.Idle;
+            PaintChainState(state);
         }
         else
         {
@@ -442,6 +453,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             ChainStateBrush = Theme.TextMuted;
         }
     }
+
+    private void PaintChainState(ChainState state) =>
+        (ChainSummary, ChainStateBrush) = state switch
+        {
+            { IsFullyUp: true } => (Loc.S("Main.Chain.FullUp"), Theme.Ok),
+            { IsStopped: true } => (Loc.S("Main.Chain.Stopped"), Theme.Idle),
+            _ => (Loc.S("Main.Chain.Partial"), Theme.Warn),
+        };
 
     public void SetCheckResult(string key, params object?[] args)
     {
@@ -562,7 +581,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
         if (snapshot.ExternalUpstream)
         {
-            UpstreamListeners = snapshot.HttpMode
+            UpstreamListeners = snapshot.HttpMode ? snapshot.HttpUpstream : snapshot.SocksUpstream;
+            UpstreamToolTip = snapshot.HttpMode
                 ? snapshot.HttpUpstream
                 : WithUser(snapshot.SocksUpstream, snapshot.SocksUser);
             RefreshEgressState();
@@ -570,6 +590,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         else
         {
             UpstreamListeners = $"{snapshot.TailscaleHttpListen}, {snapshot.TailscaleSocksListen}";
+            UpstreamToolTip = UpstreamListeners;
             ApplyTailscaleListeners(snapshot);
         }
     }
@@ -657,10 +678,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         _lastChainState = state;
         _chainStateError = null;
-        ChainSummary = state.IsFullyUp
-            ? Loc.S("Main.Chain.FullUp")
-            : state.IsStopped ? Loc.S("Main.Chain.Stopped") : Loc.S("Main.Chain.Partial");
-        ChainStateBrush = state.IsFullyUp ? Theme.Ok : HasAnythingUp(state) ? Theme.Warn : Theme.Idle;
+        PaintChainState(state);
         OnPropertyChanged(nameof(CanChainUp));
         OnPropertyChanged(nameof(CanChainDown));
         OnPropertyChanged(nameof(CanIdleStop));

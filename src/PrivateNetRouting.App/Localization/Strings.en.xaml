@@ -96,18 +96,24 @@
     <s:String x:Key="Main.Chain.DownDone">chain is stopped</s:String>
     <s:String x:Key="Main.Chain.SystemProxyLeftFmt">chain is stopped, but the Windows system proxy still points at it: other programs have no network until you raise the chain or run: {0}</s:String>
     <s:String x:Key="Main.Chain.Cancelled">bring-up cancelled — chain is stopped</s:String>
-    <s:String x:Key="Main.Chain.Busy">operation in progress (confirm UAC if prompted)...</s:String>
+    <s:String x:Key="Main.Chain.Busy">operation in progress...</s:String>
+    <s:String x:Key="Main.Chain.BusyUac">operation in progress (confirm UAC if prompted)...</s:String>
     <s:String x:Key="Main.Chain.StateUnknownFmt">state unknown: {0}</s:String>
     <s:String x:Key="Main.ErrorFmt">error: {0}</s:String>
+    <s:String x:Key="Main.Chain.Error.EgressFmt">the egress {0} does not answer or carries no traffic — check that it is up and reachable</s:String>
+    <s:String x:Key="Main.Chain.Error.PortTakenFmt">port {0} is taken by another program — close it or set another forwardProxy.listen in the config</s:String>
+    <s:String x:Key="Main.Chain.Error.HealthFmt">the chain is up, but {0} does not answer through it</s:String>
     <s:String x:Key="Main.LanguageSavedFmt">language saved to config: {0}</s:String>
 
     <!-- Claude launch -->
     <s:String x:Key="App.Name.Claude">Claude</s:String>
     <s:String x:Key="App.Name.Codex">Codex</s:String>
-    <s:String x:Key="Main.Launch.Busy">launching (confirm UAC if prompted)...</s:String>
+    <s:String x:Key="Main.Launch.Busy">launching...</s:String>
+    <s:String x:Key="Main.Launch.BusyUac">launching (confirm UAC if prompted)...</s:String>
     <s:String x:Key="Main.Launch.DoneFmt">Claude launched (chain ready in {0} s)</s:String>
     <s:String x:Key="Main.Launch.Cancelled">launch cancelled</s:String>
     <s:String x:Key="Main.Launch.AlreadyRunning">Claude is already running — the window is shown without launching again</s:String>
+    <s:String x:Key="Main.Launch.ActivatedFmt">{0} is already running through the proxy — its window is shown</s:String>
     <s:String x:Key="Main.Launch.BusyRetry">a chain operation is running — launch again when it finishes</s:String>
     <s:String x:Key="Main.Launch.RestartOfferTitle">The application is already running</s:String>
     <s:String x:Key="Main.Launch.RestartOfferFmt">{0} is already running ({1} processes) without the application proxy, and a new start would only activate its window. Close it and start again through the proxy?</s:String>
@@ -117,7 +123,7 @@
 
     <!-- Manual app stop: the owner's explicit shutdown of one app (Windows processes + WSL hosts) -->
     <s:String x:Key="Main.Stop.BusyFmt">stopping {0}…</s:String>
-    <s:String x:Key="Main.Stop.DoneFmt">{0} stopped — Windows: {1} processes, WSL: {2}</s:String>
+    <s:String x:Key="Main.Stop.DoneFmt">{0} stopped — Windows processes: {1}, WSL: {2}</s:String>
     <s:String x:Key="Main.Stop.PartialFmt">{0}: not everything stopped — Windows survivors: {1}, WSL: {2}</s:String>
     <s:String x:Key="Main.Stop.NothingFmt">{0} was not running — nothing to stop</s:String>
     <s:String x:Key="Main.Stop.Wsl.None">no hosts running</s:String>
@@ -209,9 +215,11 @@
     <s:String x:Key="Main.Guard.State.Off">off</s:String>
     <s:String x:Key="Main.Guard.State.Partial">partial</s:String>
     <s:String x:Key="Main.Guard.State.Unknown">unknown</s:String>
+    <s:String x:Key="Main.Guard.State.NotManaged">not managed</s:String>
+    <s:String x:Key="Main.Guard.State.NotUsed">not used</s:String>
     <s:String x:Key="Main.Guard.Busy">guard operation in progress (confirm UAC if prompted)...</s:String>
     <s:String x:Key="Main.Guard.Ban">Local ban</s:String>
-    <s:String x:Key="Main.Guard.Ban.DetailFmt">hosts: {0} names · NRPT: {1} namespaces · firewall: {2} rules</s:String>
+    <s:String x:Key="Main.Guard.Ban.DetailFmt">hosts names: {0} · NRPT namespaces: {1} · firewall rules: {2}</s:String>
     <s:String x:Key="Main.Guard.Ban.Off">no hosts/NRPT/firewall rules</s:String>
     <s:String x:Key="Main.Guard.Ban.ListsEmpty">the ban lists are empty</s:String>
     <s:String x:Key="Main.Guard.Ban.StaleMark">(list is stale)</s:String>
@@ -228,7 +236,7 @@
     <s:String x:Key="Main.Guard.Policy.DetailFmt">egressProxyUrl = {0}, disableAutoUpdates = 1</s:String>
     <s:String x:Key="Main.Guard.Policy.Off">policy is not set (Claude may go direct)</s:String>
     <s:String x:Key="Main.Guard.Policy.OtherFmt">{0} (expected {1})</s:String>
-    <s:String x:Key="Main.Guard.Policy.NotManaged">not managed by this profile (guard.managePolicy=false)</s:String>
+    <s:String x:Key="Main.Guard.Policy.NotManaged">another profile decides it (guard.managePolicy=false in this one)</s:String>
     <s:String x:Key="Main.Guard.Policy.CodexRequirementsStale">Codex requirements are not set (in-app updates / daemon updates / feedback / startup update check stay on)</s:String>
     <s:String x:Key="Main.Guard.Policy.OnDone">Egress policy is set: Claude always goes through the proxy.</s:String>
     <s:String x:Key="Main.Guard.Policy.OffDone">Egress policy is removed.</s:String>
@@ -237,7 +245,11 @@
     <s:String x:Key="Main.Guard.Settings.NoFile">Claude Code: settings.json was not found</s:String>
     <s:String x:Key="Main.Guard.Settings.MismatchFmt">Claude Code: HTTPS_PROXY={0}, NO_PROXY={1} — differs from the config</s:String>
     <s:String x:Key="Main.Guard.Settings.KeysNotSetFmt">Claude Code: settings.json keys not set: {0}</s:String>
+    <s:String x:Key="Main.Guard.Settings.ClaudeShortFmt">Claude Code: {0}</s:String>
+    <s:String x:Key="Main.Guard.Settings.Short.Proxy">the proxy differs from the config</s:String>
+    <s:String x:Key="Main.Guard.Settings.Short.KeysFmt">keys not set: {0}</s:String>
     <s:String x:Key="Main.Guard.Settings.Codex.Ok">Codex: respect_system_proxy = false, system_proxy_fallback = false, analytics/feedback off, update check off, .env proxy is up to date</s:String>
+    <s:String x:Key="Main.Guard.Settings.Codex.OkShort">Codex: settings are up to date</s:String>
     <s:String x:Key="Main.Guard.Settings.Codex.Unset">unset</s:String>
     <s:String x:Key="Main.Guard.Settings.Codex.FlagFmt">Codex: respect_system_proxy = {0} (expected false)</s:String>
     <s:String x:Key="Main.Guard.Settings.Codex.FallbackFmt">Codex: system_proxy_fallback = {0} (expected false)</s:String>
@@ -290,6 +302,7 @@
     <s:String x:Key="Update.Step.Chain">Proxy chain</s:String>
     <s:String x:Key="Update.Step.Download">Download</s:String>
     <s:String x:Key="Update.Step.Install">Install</s:String>
+    <s:String x:Key="Update.Step.Skipped">not needed</s:String>
     <s:String x:Key="Update.Check.Running">checking the installed version, the update feed and the AppX journal</s:String>
     <s:String x:Key="Update.Check.UpToDateFmt">Installed {0} — the version is up to date, nothing to install.</s:String>
     <s:String x:Key="Update.Check.AvailableFmt">Installed {0} → offered {1}</s:String>
@@ -354,6 +367,7 @@
     <s:String x:Key="CodexUpdate.Wsl.InstallFmt">installing the WSL runtime {0}</s:String>
     <s:String x:Key="CodexUpdate.Wsl.DoneFmt">WSL runtime updated to {0} — new WSL sessions use it.</s:String>
     <s:String x:Key="CodexUpdate.Wsl.Skipped">WSL runtime update skipped — the Store part is done.</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.Checking">checking the Codex runtime in WSL…</s:String>
     <s:String x:Key="CodexUpdate.Wsl.FailedFmt">WSL runtime: {0}</s:String>
     <s:String x:Key="CodexUpdate.Wsl.UnreadableFmt">WSL runtime version could not be read — {0}</s:String>
 
@@ -374,6 +388,11 @@
     <s:String x:Key="Main.About.Tagline">Local proxy with DoH resolution, a proxy chain supervisor, launchers for Claude and Codex, idle auto-stop and direct-access guards.</s:String>
     <s:String x:Key="Main.About.VersionFmt">version {0}</s:String>
     <s:String x:Key="Main.About.Close">Close</s:String>
+
+    <!-- The application's own message box -->
+    <s:String x:Key="Dialog.Yes">Yes</s:String>
+    <s:String x:Key="Dialog.No">No</s:String>
+    <s:String x:Key="Dialog.Ok">OK</s:String>
 
     <!-- Application-level errors (the global exception net and the startup failure) -->
     <s:String x:Key="App.Error.Title">PrivateNetRouting</s:String>

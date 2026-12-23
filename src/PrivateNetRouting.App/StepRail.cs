@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using PrivateNetRouting.App.Localization;
 using PrivateNetRouting.Core.Chain;
 using ShapePath = System.Windows.Shapes.Path;
 
@@ -11,7 +12,7 @@ namespace PrivateNetRouting.App;
 /// One stage of a rail (chain bring-up in the chain card, update phases in the update window):
 /// a marker sitting on a link, the stage name and a right-aligned detail. The marker vocabulary is
 /// shared with the chain card of the main window and distinguishes the states by shape as well as
-/// by colour — pending is hollow, done carries a check, failed carries a cross:
+/// by colour — pending is hollow, done carries a check, failed a cross, skipped a dash:
 /// colour is never the only carrier of a state.
 /// </summary>
 internal sealed class StepRailRow
@@ -20,6 +21,8 @@ internal sealed class StepRailRow
     private readonly Rectangle _link;
     private readonly ShapePath _check;
     private readonly ShapePath _cross;
+    private readonly ShapePath _dash;
+    private bool _skipped;
 
     /// <param name="text">Stage name; the caller re-localizes it through <see cref="Label"/>.</param>
     public StepRailRow(string text, Style labelStyle, Style detailStyle)
@@ -47,10 +50,12 @@ internal sealed class StepRailRow
         _marker = new Ellipse { Width = 13, Height = 13, StrokeThickness = 2, Fill = Brushes.Transparent };
         _check = Glyph("Mark.Check");
         _cross = Glyph("Mark.Cross");
+        _dash = Glyph("Mark.Dash");
         var face = new Grid { Width = 13, Height = 13, VerticalAlignment = VerticalAlignment.Center };
         face.Children.Add(_marker);
         face.Children.Add(_check);
         face.Children.Add(_cross);
+        face.Children.Add(_dash);
         Grid.SetRow(face, 1);
         stack.Children.Add(_link);
         stack.Children.Add(face);
@@ -72,10 +77,9 @@ internal sealed class StepRailRow
 
     public TextBlock Detail { get; }
 
-    /// <summary>Stage name and detail; <see cref="ChainStepStatus.Skipped"/> is drawn as done.</summary>
+    /// <summary>Stage name and detail; a skipped stage did not run, so it stays neutral and says so.</summary>
     public void Apply(ChainStepStatus status, string detail)
     {
-        status = status == ChainStepStatus.Skipped ? ChainStepStatus.Done : status;
         var brush = status switch
         {
             ChainStepStatus.Active => Theme.Accent,
@@ -87,20 +91,32 @@ internal sealed class StepRailRow
         _marker.Fill = status == ChainStepStatus.Pending ? Brushes.Transparent : brush;
         _check.Visibility = status == ChainStepStatus.Done ? Visibility.Visible : Visibility.Collapsed;
         _cross.Visibility = status == ChainStepStatus.Failed ? Visibility.Visible : Visibility.Collapsed;
+        _dash.Visibility = status == ChainStepStatus.Skipped ? Visibility.Visible : Visibility.Collapsed;
         Label.Foreground = status switch
         {
             ChainStepStatus.Failed => Theme.Bad,
-            ChainStepStatus.Pending => Theme.TextMuted,
+            ChainStepStatus.Pending or ChainStepStatus.Skipped => Theme.TextMuted,
             _ => Theme.Text,
         };
         Label.FontWeight = status is ChainStepStatus.Done or ChainStepStatus.Failed ? FontWeights.SemiBold : FontWeights.Normal;
         Detail.Text = detail;
+        _skipped = status == ChainStepStatus.Skipped && detail.Length == 0;
+        ApplyStrings();
+    }
+
+    /// <summary>The row's own word, after a language change as well.</summary>
+    public void ApplyStrings()
+    {
+        if (_skipped)
+        {
+            Detail.Text = Loc.S("Update.Step.Skipped");
+        }
     }
 
     /// <summary>The link takes the colour of the stage it leaves, so a rail shows where the flow stops.</summary>
     public void SetLinkFrom(ChainStepStatus upstream) => _link.Fill = upstream switch
     {
-        ChainStepStatus.Skipped or ChainStepStatus.Done => Theme.Ok,
+        ChainStepStatus.Done => Theme.Ok,
         ChainStepStatus.Active => Theme.Accent,
         ChainStepStatus.Failed => Theme.Bad,
         _ => Theme.Idle,

@@ -420,7 +420,7 @@ public partial class BrowserProfileWindow : Window
                 return; // the button is disabled in these states; a race is simply ignored
             }
 
-            if (advisory is not null && MessageBox.Show(
+            if (advisory is not null && MessageDialog.Show(
                     this,
                     advisory,
                     Loc.S("BrowserProfile.ConfirmTitle"),
@@ -439,7 +439,7 @@ public partial class BrowserProfileWindow : Window
         catch (Exception ex)
         {
             _log.Warn($"browser profile: creation failed: {ex.Message}");
-            MessageBox.Show(
+            MessageDialog.Show(
                 this,
                 Loc.F("Main.ErrorFmt", ex.Message),
                 Loc.S("BrowserProfile.ErrorTitle"),

@@ -46,8 +46,8 @@
     <s:String x:Key="Main.Rail.Stopped">остановлено</s:String>
     <s:String x:Key="Main.Rail.Failed">ошибка</s:String>
     <s:String x:Key="Main.Chain.Skipped">уже работает</s:String>
-    <s:String x:Key="Main.Chain.Hint.Uac">Подтверди окно UAC: tailscaled запускается с правами администратора.</s:String>
-    <s:String x:Key="Main.Chain.Hint.Login">Заверши вход в tailnet на открывшейся странице браузера — дальше цепочка поднимется сама.</s:String>
+    <s:String x:Key="Main.Chain.Hint.Uac">Подтвердите окно UAC: tailscaled запускается с правами администратора.</s:String>
+    <s:String x:Key="Main.Chain.Hint.Login">Завершите вход в tailnet на открывшейся странице браузера — дальше цепочка поднимется сама.</s:String>
     <s:String x:Key="Main.Chain.Hint.Lock">Другой процесс выполняет операцию с цепочкой — ждём её завершения.</s:String>
     <s:String x:Key="Main.Chain.Daemon.Listening">слушает</s:String>
     <s:String x:Key="Main.Chain.Daemon.NoListener">без слушателя</s:String>
@@ -96,19 +96,25 @@
     <s:String x:Key="Main.Chain.DownDone">цепочка остановлена</s:String>
     <s:String x:Key="Main.Chain.SystemProxyLeftFmt">цепочка остановлена, но системный прокси Windows всё ещё указывает на неё: у других программ не будет сети, пока вы не поднимете цепочку или не выполните: {0}</s:String>
     <s:String x:Key="Main.Chain.Cancelled">поднятие отменено — цепочка остановлена</s:String>
-    <s:String x:Key="Main.Chain.Busy">выполняется операция (подтверди UAC, если появится)...</s:String>
+    <s:String x:Key="Main.Chain.Busy">выполняется операция...</s:String>
+    <s:String x:Key="Main.Chain.BusyUac">выполняется операция (подтвердите UAC, если появится)...</s:String>
     <s:String x:Key="Main.Chain.StateUnknownFmt">состояние неизвестно: {0}</s:String>
     <s:String x:Key="Main.ErrorFmt">ошибка: {0}</s:String>
+    <s:String x:Key="Main.Chain.Error.EgressFmt">выход {0} не отвечает или не пропускает трафик — проверьте, что он включён и доступен</s:String>
+    <s:String x:Key="Main.Chain.Error.PortTakenFmt">порт {0} занят другой программой — закройте её или задайте другой forwardProxy.listen в конфиге</s:String>
+    <s:String x:Key="Main.Chain.Error.HealthFmt">цепочка поднята, но {0} через неё не отвечает</s:String>
     <s:String x:Key="Main.LanguageSavedFmt">язык сохранён в конфиге: {0}</s:String>
 
     <!-- Claude launch -->
     <s:String x:Key="App.Name.Claude">Claude</s:String>
     <s:String x:Key="App.Name.Codex">Codex</s:String>
-    <s:String x:Key="Main.Launch.Busy">запуск (подтверди UAC, если появится)...</s:String>
+    <s:String x:Key="Main.Launch.Busy">запуск...</s:String>
+    <s:String x:Key="Main.Launch.BusyUac">запуск (подтвердите UAC, если появится)...</s:String>
     <s:String x:Key="Main.Launch.DoneFmt">Claude запущен (цепочка готова за {0} с)</s:String>
     <s:String x:Key="Main.Launch.Cancelled">запуск отменён</s:String>
     <s:String x:Key="Main.Launch.AlreadyRunning">Claude уже запущен — приложение открыто без повторного запуска</s:String>
-    <s:String x:Key="Main.Launch.BusyRetry">идёт операция с цепочкой — запусти снова, когда она завершится</s:String>
+    <s:String x:Key="Main.Launch.ActivatedFmt">{0} уже запущен через прокси — показано его окно</s:String>
+    <s:String x:Key="Main.Launch.BusyRetry">идёт операция с цепочкой — запустите снова, когда она завершится</s:String>
     <s:String x:Key="Main.Launch.RestartOfferTitle">Приложение уже запущено</s:String>
     <s:String x:Key="Main.Launch.RestartOfferFmt">{0} уже запущен (процессов: {1}) без прокси приложения, а новый запуск лишь активирует его окно. Закрыть его и запустить заново через прокси?</s:String>
     <s:String x:Key="Main.Launch.RestartDeclined">запуск отменён: запущенная копия работает без прокси</s:String>
@@ -117,7 +123,7 @@
 
     <!-- Ручная остановка приложения: явное действие владельца (процессы Windows + хосты WSL) -->
     <s:String x:Key="Main.Stop.BusyFmt">останавливаю {0}…</s:String>
-    <s:String x:Key="Main.Stop.DoneFmt">{0} остановлен — Windows: {1} процессов, WSL: {2}</s:String>
+    <s:String x:Key="Main.Stop.DoneFmt">{0} остановлен — процессов Windows: {1}, WSL: {2}</s:String>
     <s:String x:Key="Main.Stop.PartialFmt">{0}: остановлено не всё — выживших процессов Windows: {1}, WSL: {2}</s:String>
     <s:String x:Key="Main.Stop.NothingFmt">{0} не запущен — останавливать нечего</s:String>
     <s:String x:Key="Main.Stop.Wsl.None">хостов нет</s:String>
@@ -209,9 +215,11 @@
     <s:String x:Key="Main.Guard.State.Off">выкл</s:String>
     <s:String x:Key="Main.Guard.State.Partial">частично</s:String>
     <s:String x:Key="Main.Guard.State.Unknown">неизвестно</s:String>
-    <s:String x:Key="Main.Guard.Busy">операция гарда выполняется (подтверди UAC, если появится)...</s:String>
+    <s:String x:Key="Main.Guard.State.NotManaged">не управляется</s:String>
+    <s:String x:Key="Main.Guard.State.NotUsed">не используется</s:String>
+    <s:String x:Key="Main.Guard.Busy">операция гарда выполняется (подтвердите UAC, если появится)...</s:String>
     <s:String x:Key="Main.Guard.Ban">Локальный бан</s:String>
-    <s:String x:Key="Main.Guard.Ban.DetailFmt">hosts: {0} имён · NRPT: {1} зон · firewall: {2} правил</s:String>
+    <s:String x:Key="Main.Guard.Ban.DetailFmt">имён в hosts: {0} · зон NRPT: {1} · правил firewall: {2}</s:String>
     <s:String x:Key="Main.Guard.Ban.Off">правил hosts/NRPT/firewall нет</s:String>
     <s:String x:Key="Main.Guard.Ban.ListsEmpty">списки запрета пусты</s:String>
     <s:String x:Key="Main.Guard.Ban.StaleMark">(список устарел)</s:String>
@@ -228,7 +236,7 @@
     <s:String x:Key="Main.Guard.Policy.DetailFmt">egressProxyUrl = {0}, disableAutoUpdates = 1</s:String>
     <s:String x:Key="Main.Guard.Policy.Off">политика не задана (Claude может пойти напрямую)</s:String>
     <s:String x:Key="Main.Guard.Policy.OtherFmt">{0} (ожидалось {1})</s:String>
-    <s:String x:Key="Main.Guard.Policy.NotManaged">не управляется этим профилем (guard.managePolicy=false)</s:String>
+    <s:String x:Key="Main.Guard.Policy.NotManaged">ею управляет другой профиль (в этом guard.managePolicy=false)</s:String>
     <s:String x:Key="Main.Guard.Policy.CodexRequirementsStale">Требования Codex не заданы (встроенные обновления, обновления daemon, отзывы и проверка обновлений при старте включены)</s:String>
     <s:String x:Key="Main.Guard.Policy.OnDone">Политика задана: Claude всегда идёт через прокси.</s:String>
     <s:String x:Key="Main.Guard.Policy.OffDone">Политика снята.</s:String>
@@ -237,7 +245,11 @@
     <s:String x:Key="Main.Guard.Settings.NoFile">Claude Code: settings.json не найден</s:String>
     <s:String x:Key="Main.Guard.Settings.MismatchFmt">Claude Code: HTTPS_PROXY={0}, NO_PROXY={1} — отличается от конфига</s:String>
     <s:String x:Key="Main.Guard.Settings.KeysNotSetFmt">Claude Code: ключи settings.json не заданы: {0}</s:String>
+    <s:String x:Key="Main.Guard.Settings.ClaudeShortFmt">Claude Code: {0}</s:String>
+    <s:String x:Key="Main.Guard.Settings.Short.Proxy">прокси отличается от конфига</s:String>
+    <s:String x:Key="Main.Guard.Settings.Short.KeysFmt">не задано ключей: {0}</s:String>
     <s:String x:Key="Main.Guard.Settings.Codex.Ok">Codex: respect_system_proxy = false, system_proxy_fallback = false, аналитика/фидбек выключены, проверка обновлений выключена, .env прокси в порядке</s:String>
+    <s:String x:Key="Main.Guard.Settings.Codex.OkShort">Codex: настройки актуальны</s:String>
     <s:String x:Key="Main.Guard.Settings.Codex.Unset">не задан</s:String>
     <s:String x:Key="Main.Guard.Settings.Codex.FlagFmt">Codex: respect_system_proxy = {0} (ожидалось false)</s:String>
     <s:String x:Key="Main.Guard.Settings.Codex.FallbackFmt">Codex: system_proxy_fallback = {0} (ожидалось false)</s:String>
@@ -276,7 +288,7 @@
 
     <!-- Tray -->
     <s:String x:Key="Tray.Open">Показать окно</s:String>
-    <s:String x:Key="Tray.ChainUp">Запустить цепочку</s:String>
+    <s:String x:Key="Tray.ChainUp">Поднять цепочку</s:String>
     <s:String x:Key="Tray.ChainDown">Остановить цепочку</s:String>
     <s:String x:Key="Tray.LaunchClaude">Запустить Claude</s:String>
     <s:String x:Key="Tray.Exit">Выход</s:String>
@@ -290,23 +302,24 @@
     <s:String x:Key="Update.Step.Chain">Прокси-цепочка</s:String>
     <s:String x:Key="Update.Step.Download">Скачивание</s:String>
     <s:String x:Key="Update.Step.Install">Установка</s:String>
+    <s:String x:Key="Update.Step.Skipped">не потребовалось</s:String>
     <s:String x:Key="Update.Check.Running">смотрю установленную версию, ленту обновлений и журнал AppX</s:String>
     <s:String x:Key="Update.Check.UpToDateFmt">Установлено {0} — версия актуальна, ставить нечего.</s:String>
     <s:String x:Key="Update.Check.AvailableFmt">Установлено {0} → предлагается {1}</s:String>
-    <s:String x:Key="Update.Check.NoUrl">Адрес пакета не дали ни лента обновлений, ни журнал AppX — вставь адрес пакета (.msix) ниже.</s:String>
-    <s:String x:Key="Update.Check.InvalidUrl">По этому адресу нет .msix-пакета — вставь другой.</s:String>
+    <s:String x:Key="Update.Check.NoUrl">Адрес пакета не дали ни лента обновлений, ни журнал AppX — вставьте адрес пакета (.msix) ниже.</s:String>
+    <s:String x:Key="Update.Check.InvalidUrl">По этому адресу нет .msix-пакета — вставьте другой.</s:String>
     <s:String x:Key="Update.Check.NotInstalled">Claude Desktop не установлен как MSIX-пакет — обновлять нечего.</s:String>
-    <s:String x:Key="Update.Hint.Uac">Подтверди окно UAC: tailscaled запускается с правами администратора.</s:String>
-    <s:String x:Key="Update.Hint.Login">Заверши вход в tailnet на открывшейся странице браузера — дальше обновление продолжится само.</s:String>
+    <s:String x:Key="Update.Hint.Uac">Подтвердите окно UAC: tailscaled запускается с правами администратора.</s:String>
+    <s:String x:Key="Update.Hint.Login">Завершите вход в tailnet на открывшейся странице браузера — дальше обновление продолжится само.</s:String>
     <s:String x:Key="Update.Download.RunningFmt">{0} из {1} · {2}/с · осталось {3}</s:String>
     <s:String x:Key="Update.Download.StalledFmt">Нет прогресса {0} мин — докачка продолжит попытки сама.</s:String>
     <s:String x:Key="Update.Verify.OkFmt">Пакет проверен: {0}; Publisher совпадает ({1}).</s:String>
     <s:String x:Key="Update.Pause.Message">Пакет готов. Установка закроет Claude — продолжить?</s:String>
     <s:String x:Key="Update.Install.NoClose">Идёт установка — не закрывайте окно.</s:String>
-    <s:String x:Key="Update.Install.RightsHintFmt">Если жалуется на права — запусти из консоли администратора:&#10;Add-AppxPackage -Path "{0}" -ForceApplicationShutdown</s:String>
-    <s:String x:Key="Update.Install.VersionWarn">ВНИМАНИЕ: версия после установки не сменилась — проверь журнал AppX.</s:String>
+    <s:String x:Key="Update.Install.RightsHintFmt">Если жалуется на права — запустите из консоли администратора:&#10;Add-AppxPackage -Path "{0}" -ForceApplicationShutdown</s:String>
+    <s:String x:Key="Update.Install.VersionWarn">ВНИМАНИЕ: версия после установки не сменилась — проверьте журнал AppX.</s:String>
     <s:String x:Key="Update.Install.NoChangeFmt">Не установлено: {0} → {1} — версия не изменилась.</s:String>
-    <s:String x:Key="Update.AutoCloseFmt">Окно само закроется через {0} с — щёлкни в любом месте, чтобы оставить его открытым.</s:String>
+    <s:String x:Key="Update.AutoCloseFmt">Окно само закроется через {0} с — щёлкните в любом месте, чтобы оставить его открытым.</s:String>
     <s:String x:Key="Update.Done.InstalledFmt">Установлено: {0} → {1}</s:String>
     <s:String x:Key="Update.Done.Stopped">Остановлено.</s:String>
     <s:String x:Key="Update.Done.StoppedFmt">Остановлено: докачано {0} из {1}; докачка сохранена в кэше.</s:String>
@@ -354,6 +367,7 @@
     <s:String x:Key="CodexUpdate.Wsl.InstallFmt">устанавливаю ядро WSL {0}</s:String>
     <s:String x:Key="CodexUpdate.Wsl.DoneFmt">Ядро в WSL обновлено до {0} — новые сессии WSL его используют.</s:String>
     <s:String x:Key="CodexUpdate.Wsl.Skipped">Обновление ядра в WSL пропущено — часть Store выполнена.</s:String>
+    <s:String x:Key="CodexUpdate.Wsl.Checking">проверяю ядро Codex в WSL…</s:String>
     <s:String x:Key="CodexUpdate.Wsl.FailedFmt">Ядро в WSL: {0}</s:String>
     <s:String x:Key="CodexUpdate.Wsl.UnreadableFmt">Не удалось прочитать версию ядра в WSL — {0}</s:String>
 
@@ -374,6 +388,11 @@
     <s:String x:Key="Main.About.Tagline">Локальный прокси с DoH-разрешением имён, супервизор прокси-цепочки, запуск Claude и Codex, автостоп по простою и контроль прямого доступа.</s:String>
     <s:String x:Key="Main.About.VersionFmt">версия {0}</s:String>
     <s:String x:Key="Main.About.Close">Закрыть</s:String>
+
+    <!-- The application's own message box -->
+    <s:String x:Key="Dialog.Yes">Да</s:String>
+    <s:String x:Key="Dialog.No">Нет</s:String>
+    <s:String x:Key="Dialog.Ok">OK</s:String>
 
     <!-- Application-level errors (the global exception net and the startup failure) -->
     <s:String x:Key="App.Error.Title">PrivateNetRouting</s:String>

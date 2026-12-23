@@ -70,7 +70,7 @@ public partial class App : Application
         }
         catch (ArgumentException ex)
         {
-            MessageBox.Show(ex.Message, Loc.S("App.Error.Title"), MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageDialog.Show(null, ex.Message, Loc.S("App.Error.Title"), MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(2);
             return;
         }
@@ -152,7 +152,8 @@ public partial class App : Application
         {
             // a malformed config or endpoint: without this the shortcut would just "do nothing"
             LogUnhandled("startup", ex);
-            MessageBox.Show(
+            MessageDialog.Show(
+                null,
                 Loc.F("App.Error.StartupFmt", ex.Message, _profile.ConfigPath),
                 Loc.S("App.Error.Title"),
                 MessageBoxButton.OK,
@@ -273,7 +274,8 @@ public partial class App : Application
         _errorDialogOpen = true;
         try
         {
-            MessageBox.Show(
+            MessageDialog.Show(
+                null,
                 Loc.F("App.Error.UnhandledFmt", ex.Message),
                 Loc.S("App.Error.Title"),
                 MessageBoxButton.OK,
@@ -392,7 +394,7 @@ public partial class App : Application
         {
             // an installation cut off half-way can leave the app broken: stay, say why
             installing.Activate();
-            MessageBox.Show(
+            MessageDialog.Show(
                 installing, Loc.S("App.Exit.Installing"), installing.Title, MessageBoxButton.OK, MessageBoxImage.Information);
             _exitStarted = false;
             return;
@@ -422,9 +424,10 @@ public partial class App : Application
                     if (runtime.SystemProxyLeftOnCommand() is { } command)
                     {
                         // the window and the tray are gone by now: only a dialog can say it
-                        MessageBox.Show(
+                        MessageDialog.Show(
+                            null,
                             Loc.F("Main.Chain.SystemProxyLeftFmt", command),
-                            runtime.Profile.DisplayName(runtime.Config),
+                            runtime.Profile.DisplayName(runtime.Config) ?? Loc.S("App.Error.Title"),
                             MessageBoxButton.OK,
                             MessageBoxImage.Warning);
                     }
@@ -439,7 +442,8 @@ public partial class App : Application
                 runtime.Log.Error($"exit: {(stopChain ? "chain stop" : "proxy detach")} failed: {ex.Message}");
                 // the window and the tray are gone by now: the dialog is the only place the owner
                 // can learn that the proxy may be dead or that the chain may still be up
-                MessageBox.Show(
+                MessageDialog.Show(
+                    null,
                     Loc.F(stopChain ? "App.Error.ExitStopFmt" : "App.Error.ExitDetachFmt", ex.Message),
                     Loc.S("App.Error.Title"),
                     MessageBoxButton.OK,

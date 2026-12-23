@@ -33,8 +33,8 @@ internal static class Theme
 
     public static Brush TextMuted => Of("Brush.TextMuted");
 
-    /// <summary>Brush of a guard layer: on — good, partial — warning, off — at risk.</summary>
-    public static Brush GuardBrush(GuardState state) => state switch
+    /// <summary>Brush of a guard layer: on — good, partial — warning, off — at risk; null (the layer is not judged) — neutral.</summary>
+    public static Brush GuardBrush(GuardState? state) => state switch
     {
         GuardState.On => Ok,
         GuardState.Partial => Warn,

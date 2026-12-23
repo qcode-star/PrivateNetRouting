@@ -70,7 +70,7 @@ internal sealed class TrayIcon : IDisposable
         _exitItem.Click += (_, _) => ExitRequested?.Invoke();
         _exitStopItem = new WinForms.ToolStripMenuItem();
         _exitStopItem.Click += (_, _) => ExitAndStopChainRequested?.Invoke();
-        _menu = new WinForms.ContextMenuStrip();
+        _menu = new WinForms.ContextMenuStrip { Renderer = new DarkMenuRenderer(), ShowImageMargin = false };
         _menu.Items.Add(_openItem);
         _menu.Items.Add(new WinForms.ToolStripSeparator());
         _menu.Items.Add(_chainUpItem);
