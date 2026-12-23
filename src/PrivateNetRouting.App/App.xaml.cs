@@ -364,6 +364,7 @@ public partial class App : Application
             return;
         }
 
+        (MainWindow as MainWindow)?.KeepWindowOpen();
         MainWindow.Show();
         MainWindow.WindowState = WindowState.Normal;
         MainWindow.Activate();

@@ -14,6 +14,7 @@ either app on Windows and in WSL ([App stop](app-stop.md)).
 - `src/PrivateNetRouting.Core/Launcher/CodexLauncher.cs` — `CodexLauncher`, `CodexLaunchOutcome`, `CodexLaunchResult` (package-context launch; detail in [Codex](codex.md))
 - `src/PrivateNetRouting.Core/Launcher/RunningApp.cs` — `RunningApp`, `RunningAppState`, `IRunningAppCloser`, `WindowsRunningAppCloser` (detail in [Running app](running-app.md))
 - `src/PrivateNetRouting.Core/Launcher/AppStopper.cs` — `AppStopper`, `AppStopTarget`, `AppStopResult` (detail in [App stop](app-stop.md))
+- `src/PrivateNetRouting.Core/Launcher/LaunchedAppWindow.cs` — the wait for the application's window and the focus hand-over ([App shell](../app-shell/README.md#flow))
 
 ## Core Types
 

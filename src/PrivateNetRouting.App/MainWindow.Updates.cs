@@ -47,7 +47,7 @@ public partial class MainWindow
             return;
         }
 
-        _updateWindow = new UpdateWindow(_runtime, TryStartWindowLaunch) { Owner = this };
+        _updateWindow = new UpdateWindow(_runtime, () => TryLaunchFromUpdateWindow(RunLaunchAsync)) { Owner = this };
         _updateWindow.VersionStateResolved += OnVersionStateResolved;
         _updateWindow.Closed += (_, _) =>
         {
@@ -95,7 +95,7 @@ public partial class MainWindow
             return;
         }
 
-        _codexUpdateWindow = new CodexUpdateWindow(_runtime, TryStartWindowLaunch) { Owner = this };
+        _codexUpdateWindow = new CodexUpdateWindow(_runtime, () => TryLaunchFromUpdateWindow(RunCodexLaunchAsync)) { Owner = this };
         _codexUpdateWindow.VersionStateResolved += OnCodexVersionStateResolved;
         _codexUpdateWindow.WslCurrent += ClearCodexWslNotice;
         _codexUpdateWindow.Closed += (_, _) =>

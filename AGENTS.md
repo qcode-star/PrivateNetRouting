@@ -108,7 +108,8 @@ in `specs/` — the table below is the map, not the spec.
 Application modes (the owner's decision):
 
 - **normal GUI** (`PrivateNetRouting.App` with no arguments): the status/control window; closing or
-  minimizing hides it to the tray; the real exit is only from the tray menu — "Exit" keeps the chain
+  minimizing hides it to the tray, and so does a successful Claude/Codex launch once the
+  application's window is there; the real exit is only from the tray menu — "Exit" keeps the chain
   (the in-process proxy is handed to a detached worker), "Exit with full chain stop" brings it down
   first — or the end of the Windows session; a second launch shows the hidden window;
 - **shortcut GUI** (`--launch`, `--launch-browser`): the desktop shortcuts — the chain bring-up is

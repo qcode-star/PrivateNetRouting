@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- After a successful Claude or Codex launch the main window hides to the tray and the application keeps
+  the focus. A launch from an update window closes that window and goes on in the main one.
+
 ## [1.4.0]
 
 ### Added

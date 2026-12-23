@@ -324,8 +324,6 @@
     <s:String x:Key="Update.Done.Stopped">Stopped.</s:String>
     <s:String x:Key="Update.Done.StoppedFmt">Stopped: downloaded {0} of {1}; the partial download is kept in the cache.</s:String>
     <s:String x:Key="Update.Done.DeferredFmt">Installation deferred; the package is in the cache: {0}</s:String>
-    <s:String x:Key="Update.Launch.Done">Claude launched.</s:String>
-    <s:String x:Key="Update.Launch.Declined">the running copy works without the proxy — the launch was cancelled</s:String>
     <s:String x:Key="Update.Url.Label">Package address (.msix)</s:String>
     <s:String x:Key="Update.Button.Stop">Stop</s:String>
     <s:String x:Key="Update.Button.OpenLog">Open log</s:String>
@@ -358,7 +356,6 @@
     <s:String x:Key="CodexUpdate.Done.InstalledFmt">Installed: {0} → {1}</s:String>
     <s:String x:Key="CodexUpdate.Install.VersionWarn">Warning: the version did not change after the Store update — the Store may need another pass.</s:String>
     <s:String x:Key="CodexUpdate.Install.NoChangeFmt">Not updated: {0} → {1} — the version did not change.</s:String>
-    <s:String x:Key="CodexUpdate.Launch.Done">Codex launched.</s:String>
     <s:String x:Key="CodexUpdate.Button.LaunchCodex">Launch Codex</s:String>
     <s:String x:Key="CodexUpdate.Wsl.ConfirmFmt">The Codex runtime in WSL is older than the app's: {0} (the app carries {1}). Update it now? The chain is raised if the proxy is down.</s:String>
     <s:String x:Key="CodexUpdate.Wsl.RunningFmt">Updating the WSL runtime to {0}…</s:String>

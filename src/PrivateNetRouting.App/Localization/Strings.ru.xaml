@@ -324,8 +324,6 @@
     <s:String x:Key="Update.Done.Stopped">Остановлено.</s:String>
     <s:String x:Key="Update.Done.StoppedFmt">Остановлено: докачано {0} из {1}; докачка сохранена в кэше.</s:String>
     <s:String x:Key="Update.Done.DeferredFmt">Установка отложена; пакет в кэше: {0}</s:String>
-    <s:String x:Key="Update.Launch.Done">Claude запущен.</s:String>
-    <s:String x:Key="Update.Launch.Declined">запущенная копия работает без прокси — запуск отменён</s:String>
     <s:String x:Key="Update.Url.Label">Адрес пакета (.msix)</s:String>
     <s:String x:Key="Update.Button.Stop">Остановить</s:String>
     <s:String x:Key="Update.Button.OpenLog">Открыть лог</s:String>
@@ -358,7 +356,6 @@
     <s:String x:Key="CodexUpdate.Done.InstalledFmt">Установлено: {0} → {1}</s:String>
     <s:String x:Key="CodexUpdate.Install.VersionWarn">Предупреждение: версия после обновления Store не изменилась — возможно, нужна ещё одна попытка.</s:String>
     <s:String x:Key="CodexUpdate.Install.NoChangeFmt">Не обновлено: {0} → {1} — версия не изменилась.</s:String>
-    <s:String x:Key="CodexUpdate.Launch.Done">Codex запущен.</s:String>
     <s:String x:Key="CodexUpdate.Button.LaunchCodex">Запустить Codex</s:String>
     <s:String x:Key="CodexUpdate.Wsl.ConfirmFmt">Ядро Codex в WSL отстаёт от приложения: {0} (в приложении {1}). Обновить сейчас? При необходимости поднимется цепочка.</s:String>
     <s:String x:Key="CodexUpdate.Wsl.RunningFmt">Обновляю ядро в WSL до {0}…</s:String>

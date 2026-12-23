@@ -33,12 +33,11 @@ public partial class UpdateWindow : Window
     private static readonly string[] StepOrder = ["Check", "Chain", "Download", "Install"];
 
     private readonly ProxyRuntime _runtime;
-    private readonly Func<LaunchSlot?> _tryStartLaunch; // the main window's operation interlock
+    private readonly Func<bool> _tryLaunch; // the main window runs the launch; false — it is busy
     private readonly string _logPath;
     private readonly StepRailRow[] _rows;
     private readonly ChainStepStatus[] _states;
     private readonly ChainUserSteps _userSteps; // the run: "the update continues"
-    private readonly ChainUserSteps _launchSteps; // "Launch Claude": the chain's own wording
     private readonly DispatcherTimer _clock;
     private readonly DetailHintState _text;
     private readonly AutoCloseCountdown _countdown;
@@ -48,7 +47,6 @@ public partial class UpdateWindow : Window
 
     private CancellationTokenSource? _cts;
     private Task _run = Task.CompletedTask; // the update run in flight (or the last one)
-    private Task _launch = Task.CompletedTask; // the same for the launch button
     private TaskCompletionSource<bool>? _pauseDecision;
     private UpdatePhase _phase = UpdatePhase.Check;
     private string? _packageFile;
@@ -60,7 +58,7 @@ public partial class UpdateWindow : Window
     private DateTimeOffset _detailRefreshAt;
     private bool _stallWarned;
 
-    public UpdateWindow(ProxyRuntime runtime, Func<LaunchSlot?> tryStartLaunch)
+    public UpdateWindow(ProxyRuntime runtime, Func<bool> tryLaunch)
     {
         InitializeComponent();
         Icon = AppIcons.WindowIcon;
@@ -69,13 +67,11 @@ public partial class UpdateWindow : Window
         // countdown); the cap keeps a short screen from growing the window off the work area
         MaxHeight = SystemParameters.WorkArea.Height;
         _runtime = runtime;
-        _tryStartLaunch = tryStartLaunch;
+        _tryLaunch = tryLaunch;
         _logPath = runtime.Updater.Log.FilePath;
         _text = new DetailHintState(DetailText, HintText);
         _userSteps = new ChainUserSteps(
             runtime.Log, "Update.Hint.Uac", "Update.Hint.Login", key => SetHintKey(key), () => SetHintDirect(""));
-        _launchSteps = new ChainUserSteps(
-            runtime.Log, "Main.Chain.Hint.Uac", "Main.Chain.Hint.Login", key => SetHintKey(key), () => SetHintDirect(""));
         _countdown = new AutoCloseCountdown(CountdownText, AutoCloseSeconds, () => Close());
 
         _rows = new StepRailRow[StepOrder.Length];
@@ -139,12 +135,12 @@ public partial class UpdateWindow : Window
     /// <summary>Whether the package is being installed right now — nothing may interrupt it.</summary>
     public bool IsInstalling => !_terminal && _phase == UpdatePhase.Install;
 
-    /// <summary>The run and the launch in flight — what a closed window may still be doing (its rollback).</summary>
-    public Task Work => Task.WhenAll(_run, _launch);
+    /// <summary>The run in flight — what a closed window may still be doing (its rollback).</summary>
+    public Task Work => _run;
 
     /// <summary>
-    /// The application is exiting: cancels the run and the launch and completes once both are
-    /// over. The window takes no more input. Not for a run that <see cref="IsInstalling"/>.
+    /// The application is exiting: cancels the run and completes once it is over.
+    /// The window takes no more input. Not for a run that <see cref="IsInstalling"/>.
     /// </summary>
     public Task CancelAndWaitAsync()
     {
@@ -625,74 +621,21 @@ public partial class UpdateWindow : Window
         _run = StartAsync(url);
     }
 
-    private void OnLaunchClaude(object sender, RoutedEventArgs e) => _launch = LaunchAsync();
-
-    private async Task LaunchAsync()
+    /// <summary>
+    /// The launch belongs to the main window: this one closes, and the chain card shows the
+    /// bring-up. While the main window is busy, this one stays and says so.
+    /// </summary>
+    private void OnLaunchClaude(object sender, RoutedEventArgs e)
     {
-        using var slot = _tryStartLaunch();
-        if (slot is null)
+        if (!_tryLaunch())
         {
             SetHintKey("Main.Launch.BusyRetry");
             return;
         }
 
-        // closing the window and the main window's "Stop" both cancel
-        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(
-            _cts?.Token ?? CancellationToken.None, slot.Cancelled);
-        BtnLaunch.IsEnabled = false;
-        var raised = new ChainRaisedLinks(); // a cancelled launch stops only what it started itself
-        try
-        {
-            // A copy that survived the update without our proxy would swallow the new start
-            // (single instance): the same offer as in the main window.
-            var running = await Task.Run(() => _runtime.Launcher.InspectRunning());
-            cancel.Token.ThrowIfCancellationRequested(); // cancelled during the scan: no question after it
-            var confirmed = LaunchPrompts.ConfirmRestart(this, running, "App.Name.Claude");
-            cancel.Token.ThrowIfCancellationRequested(); // cancelled while the question was open
-            if (!confirmed)
-            {
-                _runtime.Launcher.NoteRestartDeclined();
-                SetHintKey("Update.Launch.Declined");
-                return;
-            }
-
-            // the launcher itself will check/bring up the chain and pass the proxy flags;
-            // closing the window cancels the bring-up
-            // the progress is created here, on the UI thread, and the launch runs off it
-            var options = LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised };
-            var progress = new Progress<ChainStep>(OnLaunchStep);
-            await Task.Run(() => _runtime.Launcher.LaunchAsync(options, progress, cancel.Token));
-            if (running.State == RunningAppState.Proxied)
-            {
-                SetHintKey("Main.Launch.ActivatedFmt", Loc.S("App.Name.Claude"));
-            }
-            else
-            {
-                SetHintKey("Update.Launch.Done");
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            await RollBackRaisedAsync(raised);
-            SetHintKey("Update.Done.Stopped");
-        }
-        catch (Exception ex)
-        {
-            SetHintDirect(ErrorText.For(ex, _runtime.Config));
-        }
-        finally
-        {
-            BtnLaunch.IsEnabled = true;
-        }
-    }
-
-    private void OnLaunchStep(ChainStep step)
-    {
-        _launchSteps.Apply(step);
-        if (!string.IsNullOrEmpty(step.AuthUrl))
-        {
-            SetDetailDirect(step.Detail); // the link stays on screen if the browser did not open
-        }
+        var main = Owner;
+        Close();
+        main?.Activate();
     }
 
     private async Task RollBackRaisedAsync(ChainRaisedLinks raised)

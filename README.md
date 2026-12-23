@@ -177,7 +177,8 @@ The WPF application (`PrivateNetRouting.App`) shows a status/control window with
 The tray menu shows the window, runs chain up / chain down / launch Claude (the same paths as the
 window's buttons) and exits: "Exit" leaves the chain working in the background (the next start sees
 it), "Exit with full chain stop" brings it down first. Closing or minimizing the window only hides
-it to the tray.
+it to the tray. After a successful Claude or Codex launch it hides by itself, and the application
+keeps the focus.
 Special modes: `--launch` (the Claude desktop shortcut — show the window if Claude is running,
 otherwise launch it, with the chain bring-up drawn live in the chain card) and `--launch-browser`
 (the browser profile created once by the dialog).

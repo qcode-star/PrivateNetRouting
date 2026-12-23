@@ -40,6 +40,7 @@ Main -> windowless role?  run it and exit
      -> another instance of this profile?  signal it (show / launch) and exit
      -> window + tray + startup checks
 close / minimize -> hide to the tray
+app launched     -> its window gets the focus, ours hides to the tray
 exit             -> tray menu or the end of the Windows session
 ```
 
@@ -49,6 +50,13 @@ chain keeps serving; "Exit with full chain stop" takes it down. The idle stopper
 exit is refused only while an update window is installing. A manual app stop neither delays the exit
 nor is cancelled by it. Without a tray icon there would be no way back to a hidden window, so then
 closing the window exits.
+
+**After a launch** of Claude or Codex the application takes the screen. The window hides only once the
+application's own window is there: a started process may still fail, and then the result line must be
+in view — `WaitsForTheWindowAndNotForTheProcess`. The focus is passed before the hiding, because
+Windows would otherwise give it to the next window of the desktop, and only while it is ours —
+`TheFocusIsNotTakenFromAnotherApplication`. A click or a key press in the window meanwhile keeps it
+open. A browser launch, a failed, declined or cancelled one hides nothing.
 
 **Startup checks** (Claude, Codex, the application itself) run once per start — the Claude one again
 when the chain is seen fully up, at most daily (`UpdateRecheckTests`) — are read-only, raise no

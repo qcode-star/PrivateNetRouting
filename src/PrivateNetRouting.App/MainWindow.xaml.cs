@@ -165,6 +165,8 @@ public partial class MainWindow : Window
         _guardTimer.Tick += async (_, _) => await PollGuardsAsync();
         _guardTimer.Start();
         IsVisibleChanged += (_, _) => UpdatePollingTimers();
+        PreviewMouseDown += (_, _) => KeepWindowOpen();
+        PreviewKeyDown += (_, _) => KeepWindowOpen();
         Loc.LanguageChanged += OnLanguageChanged;
         _ = RefreshStatusAsync();
         _ = PollGuardsAsync();

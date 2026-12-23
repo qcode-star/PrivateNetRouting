@@ -4,38 +4,101 @@ using System.Windows.Threading;
 using PrivateNetRouting.App.Localization;
 using PrivateNetRouting.Core.Chain;
 using PrivateNetRouting.Core.Launcher;
+using PrivateNetRouting.Core.SystemOps;
 using PrivateNetRouting.Core.Watchdog;
 
 namespace PrivateNetRouting.App;
 
 public partial class MainWindow
 {
+    /// <summary>How long the application's window is waited for after a launch; a cold start after an update is slow.</summary>
+    private static readonly TimeSpan AppWindowWait = TimeSpan.FromSeconds(60);
+
+    private readonly LaunchedAppWindow _launchedApp = new(new DesktopWindows());
+    private CancellationTokenSource? _stepAside; // the wait for the launched application's window
+
     /// <summary>
-    /// The launch button of an update window: the same interlock as the main window's own launch.
-    /// Null — a chain operation, a launch or a manual stop is running (or the application exits).
+    /// The launch button of an update window: the launch itself runs here, where the chain card
+    /// shows the bring-up and the result line its errors. False — a chain operation, a launch or a
+    /// manual stop is running (or the application exits): nothing was started.
     /// </summary>
-    private LaunchSlot? TryStartWindowLaunch()
+    private bool TryLaunchFromUpdateWindow(Func<Task> launch)
     {
         if (_exiting || _chainBusy || _launchBusy || _stopBusy)
         {
-            return null;
+            return false;
         }
 
-        _launchBusy = true;
-        _viewModel.SetLaunchBusy(true);
-        var cts = StartOperationSlot();
-        return new LaunchSlot(cts.Token, async () =>
+        Show(); // the update window outlives a main window hidden in the tray
+        if (WindowState == WindowState.Minimized)
         {
-            EndOperationSlot();
-            cts.Dispose();
-            _launchBusy = false;
-            _viewModel.SetLaunchBusy(false);
-            EndOperation();
-            await WaitForIdleStopAutoStartAsync(); // the raise re-arms the stopper — show it right away
-            await RefreshChainAsync();
-            await RefreshIdleStopAsync();
-        });
+            WindowState = WindowState.Normal;
+        }
+
+        _ = launch();
+        return true;
     }
+
+    /// <summary>
+    /// After a successful launch the launched application takes the screen: once its window is
+    /// there, it gets the focus and this window goes to the tray (without a tray icon — an ordinary
+    /// minimize). No window within the limit — this one stays, the launch may have failed after
+    /// the start. A click or a key press here meanwhile means the owner still needs the window.
+    /// </summary>
+    private async Task StepAsideAsync(Func<RunningAppInfo> inspectRunning, string appNameKey)
+    {
+        KeepWindowOpen();
+        if (!IsVisible)
+        {
+            return; // launched from the tray: there is nothing to hide
+        }
+
+        using var cts = new CancellationTokenSource();
+        _stepAside = cts;
+        try
+        {
+            var window = await Task.Run(() => _launchedApp.WaitAsync(inspectRunning, AppWindowWait, cts.Token));
+            if (window is null)
+            {
+                _runtime.Log.Info($"launch: no {Loc.S(appNameKey)} window in {AppWindowWait.TotalSeconds:0} s, the main window stays open");
+                return;
+            }
+
+            await _launchedApp.PassFocusAsync(window, Environment.ProcessId, cts.Token);
+            cts.Token.ThrowIfCancellationRequested();
+            if (_exiting || _closed)
+            {
+                return;
+            }
+
+            if (_tray is null)
+            {
+                WindowState = WindowState.Minimized;
+            }
+            else
+            {
+                Hide();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // the window is in use again
+        }
+        catch (Exception ex)
+        {
+            _runtime.Log.Warn($"launch: the main window was not hidden: {ex.Message}");
+        }
+        finally
+        {
+            if (_stepAside == cts)
+            {
+                _stepAside = null;
+            }
+        }
+    }
+
+    /// <summary>The window is needed: a hiding that waits for the launched application is off.</summary>
+    internal void KeepWindowOpen() => _stepAside?.Cancel();
 
     /// <summary>
     /// Launching Claude: first a live CONNECT roundtrip; if the chain
@@ -274,6 +337,7 @@ public partial class MainWindow
             }
 
             success = true;
+            _ = StepAsideAsync(inspectRunning, appNameKey);
         }
         catch (OperationCanceledException)
         {

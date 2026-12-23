@@ -54,6 +54,7 @@ public partial class MainWindow
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
+        KeepWindowOpen();
         _refreshTimer.Stop();
         _chainTimer.Stop();
         _guardTimer.Stop();

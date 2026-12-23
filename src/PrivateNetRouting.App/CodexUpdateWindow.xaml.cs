@@ -31,8 +31,8 @@ public partial class CodexUpdateWindow : Window
     private static readonly string[] StepOrder = ["Check", "Download", "Install"];
 
     private readonly ProxyRuntime _runtime;
-    private readonly Func<LaunchSlot?> _tryStartLaunch; // the main window's operation interlock
-    private readonly ChainUserSteps _userSteps; // the WSL update and "Launch Codex" may raise the chain
+    private readonly Func<bool> _tryLaunch; // the main window runs the launch; false — it is busy
+    private readonly ChainUserSteps _userSteps; // the WSL update may raise the chain
     private readonly string _logPath;
     private readonly StepRailRow[] _rows;
     private readonly ChainStepStatus[] _states;
@@ -43,7 +43,6 @@ public partial class CodexUpdateWindow : Window
 
     private CancellationTokenSource? _cts;
     private Task _run = Task.CompletedTask; // the update run in flight (or the last one)
-    private Task _launch = Task.CompletedTask; // the same for the launch button
     private CodexWslStatus? _wslBefore;
     private string? _beforeVersion;
     private bool _terminal;
@@ -52,7 +51,7 @@ public partial class CodexUpdateWindow : Window
     private bool _wslRunning;
     private DateTimeOffset _detailRefreshAt;
 
-    public CodexUpdateWindow(ProxyRuntime runtime, Func<LaunchSlot?> tryStartLaunch)
+    public CodexUpdateWindow(ProxyRuntime runtime, Func<bool> tryLaunch)
     {
         InitializeComponent();
         Icon = AppIcons.WindowIcon;
@@ -60,7 +59,7 @@ public partial class CodexUpdateWindow : Window
         // the height belongs to the content; the cap keeps a short screen from growing the window off the work area
         MaxHeight = SystemParameters.WorkArea.Height;
         _runtime = runtime;
-        _tryStartLaunch = tryStartLaunch;
+        _tryLaunch = tryLaunch;
         _logPath = runtime.CodexUpdater.Log.FilePath;
         _text = new DetailHintState(DetailText, HintText);
         _userSteps = new ChainUserSteps(
@@ -132,12 +131,12 @@ public partial class CodexUpdateWindow : Window
     /// </summary>
     public bool IsInstalling => !_terminal && (_installQueued || _states[2] == ChainStepStatus.Active);
 
-    /// <summary>The run and the launch in flight — what a closed window may still be doing (its rollback).</summary>
-    public Task Work => Task.WhenAll(_run, _launch);
+    /// <summary>The run in flight — what a closed window may still be doing (its rollback).</summary>
+    public Task Work => _run;
 
     /// <summary>
-    /// The application is exiting: cancels the run and the launch and completes once both are
-    /// over. The window takes no more input. Not for a run that <see cref="IsInstalling"/>.
+    /// The application is exiting: cancels the run and completes once it is over.
+    /// The window takes no more input. Not for a run that <see cref="IsInstalling"/>.
     /// </summary>
     public Task CancelAndWaitAsync()
     {
@@ -587,65 +586,21 @@ public partial class CodexUpdateWindow : Window
 
     private void OnRetry(object sender, RoutedEventArgs e) => _run = StartAsync();
 
-    private void OnLaunchCodex(object sender, RoutedEventArgs e) => _launch = LaunchAsync();
-
-    private async Task LaunchAsync()
+    /// <summary>
+    /// The launch belongs to the main window: this one closes, and the chain card shows the
+    /// bring-up. While the main window is busy, this one stays and says so.
+    /// </summary>
+    private void OnLaunchCodex(object sender, RoutedEventArgs e)
     {
-        using var slot = _tryStartLaunch();
-        if (slot is null)
+        if (!_tryLaunch())
         {
             SetHintKey("Main.Launch.BusyRetry");
             return;
         }
 
-        // closing the window and the main window's "Stop" both cancel
-        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(
-            _cts?.Token ?? CancellationToken.None, slot.Cancelled);
-        BtnLaunch.IsEnabled = false;
-        var raised = new ChainRaisedLinks(); // a cancelled launch stops only what it started itself
-        try
-        {
-            // the same contract as the main window's button: a copy that runs without the proxy is
-            // offered a restart (its flags never reach a running single-instance app otherwise)
-            var running = await Task.Run(() => _runtime.CodexLauncher.InspectRunning());
-            cancel.Token.ThrowIfCancellationRequested(); // cancelled during the scan: no question after it
-            var confirmed = LaunchPrompts.ConfirmRestart(this, running, "App.Name.Codex");
-            cancel.Token.ThrowIfCancellationRequested(); // cancelled while the question was open
-            if (!confirmed)
-            {
-                _runtime.CodexLauncher.NoteRestartDeclined();
-                SetHintKey("Main.Launch.RestartDeclined");
-                return;
-            }
-
-            // the launcher itself will check/bring up the chain and pass the proxy flags and env;
-            // closing the window cancels the bring-up
-            // the progress is created here, on the UI thread, and the launch runs off it
-            var options = LaunchPrompts.OptionsFor(running) with { RaisedLinks = raised };
-            var progress = new Progress<ChainStep>(OnChainStep);
-            await Task.Run(() => _runtime.CodexLauncher.LaunchAsync(options, progress, cancel.Token));
-            if (running.State == RunningAppState.Proxied)
-            {
-                SetHintKey("Main.Launch.ActivatedFmt", Loc.S("App.Name.Codex"));
-            }
-            else
-            {
-                SetHintKey("CodexUpdate.Launch.Done");
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            await RollBackRaisedAsync(raised);
-            SetHintKey("Update.Done.Stopped");
-        }
-        catch (Exception ex)
-        {
-            SetHintDirect(ErrorText.For(ex, _runtime.Config));
-        }
-        finally
-        {
-            BtnLaunch.IsEnabled = true;
-        }
+        var main = Owner;
+        Close();
+        main?.Activate();
     }
 
     private async Task RollBackRaisedAsync(ChainRaisedLinks raised)
