@@ -56,9 +56,10 @@ is nothing to maintain locally.
 ## Error Handling
 
 - A file whose shape the editor cannot extend safely (a non-object `env` or root, inline or dotted
-  Codex tables) is refused and left byte for byte — `SettingsSyncRefusesANonObjectRootOrEnvAndLeavesTheFileUntouched`,
+  Codex tables, a maintained value spread over several lines) is refused and left byte for byte — `SettingsSyncRefusesANonObjectRootOrEnvAndLeavesTheFileUntouched`,
   `CodexNetworkProxyRefusesConflictingShapesAndLeavesTheFileUntouched`,
-  `CodexPrivacyRefusesShapesItCannotEditSurgically`, `CodexEditorsRefuseANonTableFeaturesValue`.
+  `CodexPrivacyRefusesShapesItCannotEditSurgically`, `CodexEditorsRefuseANonTableFeaturesValue`,
+  `CodexEditorsRefuseToRewriteAMultiLineValue`.
 - One app's failure never stops the other's sync — `SettingsSyncIsolatesTheFailingApplication`. The
   same holds between Codex's `config.toml` and `.env` —
   `CodexSyncWritesTheEnvFileEvenWhenTheConfigCannotBeExtended`.

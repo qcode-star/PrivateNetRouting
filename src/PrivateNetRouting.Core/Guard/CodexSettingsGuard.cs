@@ -318,11 +318,12 @@ public sealed class CodexSettingsGuard(AppConfig config)
 
         if (location.KeyIndex >= 0)
         {
-            lines[location.KeyIndex] = ReplaceValue(lines[location.KeyIndex]);
+            ReplaceValueAt(lines, StructuralLines(lines), location.KeyIndex, FlagValue);
         }
         else if (location.InlineIndex >= 0)
         {
             // features = { ... } is the table already: a second [features] would be invalid TOML
+            RequireOneLine(lines, StructuralLines(lines), location.InlineIndex);
             lines[location.InlineIndex] = SetInlineFlag(lines[location.InlineIndex], key);
         }
         else if (location.SectionStart >= 0)
@@ -495,7 +496,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
         var root = StructuralLines(lines);
         if (FindRootKey(lines, root, key) is { } found)
         {
-            lines[found.Index] = ReplaceValueWith(lines[found.Index], value);
+            ReplaceValueAt(lines, root, found.Index, value);
             return;
         }
 
@@ -927,54 +928,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
     private static bool RemoveInlineKeys(string line, Func<string, bool> drop, out string? updated)
     {
         updated = null;
-        var eq = line.IndexOf('=');
-        if (eq < 0)
-        {
-            return false;
-        }
-
-        var brace = line.IndexOf('{', eq + 1);
-        if (brace < 0)
-        {
-            return false;
-        }
-
-        var close = -1;
-        var depth = 0;
-        var quote = '\0';
-        for (var i = brace; i < line.Length; i++)
-        {
-            var c = line[i];
-            if (quote != '\0')
-            {
-                if (c == '\\' && quote == '"')
-                {
-                    i++;
-                }
-                else if (c == quote)
-                {
-                    quote = '\0';
-                }
-
-                continue;
-            }
-
-            if (c is '"' or '\'')
-            {
-                quote = c;
-            }
-            else if (c == '{')
-            {
-                depth++;
-            }
-            else if (c == '}' && --depth == 0)
-            {
-                close = i;
-                break;
-            }
-        }
-
-        if (close < 0)
+        if (!TryFindInlineTable(line, out var brace, out var close))
         {
             return false;
         }
@@ -1023,15 +977,6 @@ public sealed class CodexSettingsGuard(AppConfig config)
         int SectionEnd,
         int InlineIndex = -1,
         int DottedSiblingIndex = -1);
-
-    // the whole key, bare or quoted: not the tail of another bare key (no_respect_system_proxy)
-    // or of a dotted one (x.respect_system_proxy); one pattern per maintained key
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, System.Text.RegularExpressions.Regex> InlineFlags = [];
-
-    private static System.Text.RegularExpressions.Regex InlineFlagOf(string key) =>
-        InlineFlags.GetOrAdd(
-            key,
-            k => new($@"(?<![\w.\-""'])([""']?){k}\1\s*=\s*(true|false)\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant));
 
     private static FlagLocation Locate(IReadOnlyList<string> lines, string key)
     {
@@ -1084,8 +1029,7 @@ public sealed class CodexSettingsGuard(AppConfig config)
             if (current.Length == 0 && inlineIndex < 0 && declared == SectionName && ValueOf(trimmed).StartsWith('{'))
             {
                 inlineIndex = i;
-                var match = InlineFlagOf(key).Match(ValueOf(trimmed));
-                inlineValue = match.Success ? ParseBool(match.Groups[2].Value) : null;
+                inlineValue = InlineFlagValue(trimmed, key);
             }
             else if (current.Length == 0 && siblingIndex < 0 && declared.StartsWith(SectionName + ".", StringComparison.Ordinal))
             {
@@ -1096,13 +1040,36 @@ public sealed class CodexSettingsGuard(AppConfig config)
         return new FlagLocation(-1, false, inlineValue, sectionStart, sectionEnd < 0 ? lines.Count : sectionEnd, inlineIndex, siblingIndex);
     }
 
-    /// <summary>`features = { ... }` with the key set to false: an existing value is rewritten, otherwise the key leads the table.</summary>
+    /// <summary>The value of the key among the inline table's own entries; null — absent or not a boolean.</summary>
+    private static bool? InlineFlagValue(string line, string key)
+    {
+        if (!TryFindInlineTable(line, out var brace, out var close))
+        {
+            return null;
+        }
+
+        var entry = SplitInlineEntries(line[(brace + 1)..close])
+            .Select(e => e.Trim())
+            .FirstOrDefault(e => KeyOf(e) == key);
+        return entry is null ? null : ParseBool(ValueOf(entry));
+    }
+
+    /// <summary>`features = { ... }` with the key set to false: an existing entry is rewritten, otherwise the key leads the table.</summary>
     private static string SetInlineFlag(string line, string key)
     {
-        var pattern = InlineFlagOf(key);
-        if (pattern.IsMatch(line))
+        if (TryFindInlineTable(line, out var open, out var close))
         {
-            return pattern.Replace(line, $"{key} = {FlagValue}", 1);
+            var entries = SplitInlineEntries(line[(open + 1)..close]);
+            var index = entries.FindIndex(e => KeyOf(e.Trim()) == key);
+            if (index >= 0)
+            {
+                // the spaces around the entry stay as they were
+                var entry = entries[index];
+                entries[index] = entry[..(entry.Length - entry.TrimStart().Length)]
+                    + $"{key} = {FlagValue}"
+                    + entry[entry.TrimEnd().Length..];
+                return line[..(open + 1)] + string.Join(',', entries) + line[close..];
+            }
         }
 
         var brace = line.IndexOf('{', line.IndexOf('=') + 1);
@@ -1117,10 +1084,4 @@ public sealed class CodexSettingsGuard(AppConfig config)
         "false" => false,
         _ => null,
     };
-
-    /// <summary>
-    /// The line with its value replaced by `false`; the key spelling, the spacing around '=' and
-    /// an inline comment are kept (the desktop app's own style stays recognizable).
-    /// </summary>
-    private static string ReplaceValue(string line) => ReplaceValueWith(line, FlagValue);
 }

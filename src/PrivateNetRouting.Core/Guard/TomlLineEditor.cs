@@ -183,6 +183,25 @@ internal static class TomlLineEditor
         return $"{line[..eq].TrimEnd()} = {value}{comment}";
     }
 
+    /// <summary>
+    /// <see cref="ReplaceValueWith"/> on the line at index. A value running over several lines is
+    /// refused: rewriting its first line alone would leave the rest behind as invalid TOML.
+    /// </summary>
+    public static void ReplaceValueAt(List<string> lines, bool[] structural, int index, string value)
+    {
+        RequireOneLine(lines, structural, index);
+        lines[index] = ReplaceValueWith(lines[index], value);
+    }
+
+    public static void RequireOneLine(IReadOnlyList<string> lines, bool[] structural, int index)
+    {
+        if (AfterValue(structural, index) != index + 1)
+        {
+            throw new InvalidDataException(
+                $"the value of '{KeyOf(lines[index].Trim())}' spans several lines — set it by hand, the file is left untouched");
+        }
+    }
+
     /// <summary>The section header and the line where it ends (the next header or the end of the file).</summary>
     public static (int Header, int End)? FindSection(IReadOnlyList<string> lines, bool[] structural, string name)
     {
@@ -322,7 +341,7 @@ internal static class TomlLineEditor
         {
             if (existing.TryGetValue(NormalizeKey(key), out var index))
             {
-                lines[index] = ReplaceValueWith(lines[index], value);
+                ReplaceValueAt(lines, structural, index, value);
             }
             else
             {
@@ -408,6 +427,54 @@ internal static class TomlLineEditor
 
         entries.Add(body[start..]);
         return entries;
+    }
+
+    /// <summary>The braces of the inline table that is the line's value; false — the line holds no complete one.</summary>
+    public static bool TryFindInlineTable(string line, out int brace, out int close)
+    {
+        brace = -1;
+        close = -1;
+        var eq = line.IndexOf('=');
+        if (eq < 0 || (brace = line.IndexOf('{', eq + 1)) < 0)
+        {
+            return false;
+        }
+
+        var depth = 0;
+        var quote = '\0';
+        for (var i = brace; i < line.Length; i++)
+        {
+            var c = line[i];
+            if (quote != '\0')
+            {
+                if (c == '\\' && quote == '"')
+                {
+                    i++;
+                }
+                else if (c == quote)
+                {
+                    quote = '\0';
+                }
+
+                continue;
+            }
+
+            if (c is '"' or '\'')
+            {
+                quote = c;
+            }
+            else if (c == '{')
+            {
+                depth++;
+            }
+            else if (c == '}' && --depth == 0)
+            {
+                close = i;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static string Unquote(string value)

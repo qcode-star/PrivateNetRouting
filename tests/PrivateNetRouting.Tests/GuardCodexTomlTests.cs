@@ -158,6 +158,35 @@ public partial class GuardTests
         Assert.Equal(applied, CodexSettingsGuard.Apply(applied)); // idempotent
     }
 
+    /// <summary>Only the first line of a multi-line value could be rewritten, leaving invalid TOML.</summary>
+    [Theory]
+    [InlineData("[features]\nrespect_system_proxy = [\n  true,\n]\n")]
+    [InlineData("features.respect_system_proxy = \"\"\"\ntrue\n\"\"\"\n")]
+    [InlineData("check_for_update_on_startup = [\n  true,\n]\n")]
+    [InlineData("[analytics]\nenabled = '''\ntrue\n'''\n")]
+    [InlineData("[features.network_proxy]\nenabled = [\n]\n")]
+    public void CodexEditorsRefuseToRewriteAMultiLineValue(string text)
+    {
+        var error = Assert.Throws<InvalidDataException>(
+            () => CodexSettingsGuard.ApplyPrivacy(CodexSettingsGuard.ApplyNetworkProxy(CodexSettingsGuard.Apply(text))));
+
+        Assert.Contains("by hand", error.Message);
+    }
+
+    /// <summary>A flag spelled inside another entry's string is that string, not the flag.</summary>
+    [Fact]
+    public void AFlagInsideAStringOfTheInlineTableIsLeftAlone()
+    {
+        const string existing = "features = { note = \"x respect_system_proxy = true\", other = 1 } # mine\n";
+
+        var applied = CodexSettingsGuard.Apply(existing);
+
+        Assert.Equal(
+            "features = { respect_system_proxy = false, system_proxy_fallback = false, note = \"x respect_system_proxy = true\", other = 1 } # mine\n",
+            applied);
+        Assert.Equal(applied, CodexSettingsGuard.Apply(applied));
+    }
+
     [Fact]
     public void CodexSettingsReadSeesTheFlagInsideAnInlineTable()
     {
