@@ -36,7 +36,8 @@ public partial class ChainSupervisorTests : IDisposable
         Func<CancellationToken, Task<bool>>? upstream = null,
         Func<CancellationToken, Task<string?>>? systemControlUrl = null,
         string? loginServer = null,
-        bool proxyDisabled = false)
+        bool proxyDisabled = false,
+        int upTimeoutSeconds = 60)
     {
         var log = new FileLog(_logPath);
         _logs.Add(log);
@@ -45,7 +46,7 @@ public partial class ChainSupervisorTests : IDisposable
             {
                 HealthWaitSeconds = healthWaitSeconds,
                 Mode = mode ?? "tailscale",
-                Tailscale = new ChainTailscaleConfig { LoginServer = loginServer ?? "" },
+                Tailscale = new ChainTailscaleConfig { LoginServer = loginServer ?? "", UpTimeoutSeconds = upTimeoutSeconds },
             },
             proxy ?? new FakeProxy(_calls),
             daemon ?? new FakeDaemon(_calls),
@@ -239,6 +240,9 @@ public partial class ChainSupervisorTests : IDisposable
     {
         public string? BackendState { get; set; }
 
+        /// <summary>The states the next reads report before <see cref="BackendState"/> takes over.</summary>
+        public Queue<string?> EarlierStates { get; } = new();
+
         public string? BackendStateAfterUp { get; set; }
 
         /// <summary>The authentication URL the login reports (null — none).</summary>
@@ -256,7 +260,7 @@ public partial class ChainSupervisorTests : IDisposable
             Task.FromResult(new CliResult(0, string.Join(' ', arguments)));
 
         public Task<string?> GetBackendStateAsync(CancellationToken ct) =>
-            Task.FromResult(BackendState);
+            Task.FromResult(EarlierStates.TryDequeue(out var earlier) ? earlier : BackendState);
 
         /// <summary>The node's own ControlURL (its prefs); a login binds the node to its server.</summary>
         public string? ControlUrl { get; set; }

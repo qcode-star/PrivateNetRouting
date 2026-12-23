@@ -262,16 +262,44 @@ public partial class ChainSupervisorTests
         Assert.Contains("https://login.example/a/0123456789abcdef", loginStep.Detail);
     }
 
-    [Fact]
-    public async Task FreshNodeWithoutStateLogsInToo()
+    /// <summary>
+    /// A daemon killed without a `down` connects by itself on the next start: until the control
+    /// server answers it says NoState (a read may also fail), and only the state after it decides.
+    /// </summary>
+    [Theory]
+    [InlineData("Running", false, false)]
+    [InlineData("Stopped", false, true)]
+    [InlineData("NeedsLogin", true, true)]
+    public async Task ANodeStillConnectingIsWaitedForNotLoggedIn(string settled, bool login, bool up)
     {
-        var cli = new FakeCli(_calls) { BackendState = "NoState" };
+        var cli = new FakeCli(_calls) { BackendState = settled };
+        cli.EarlierStates.Enqueue("NoState");
+        cli.EarlierStates.Enqueue(null);
+        cli.EarlierStates.Enqueue("NoState");
         var supervisor = Create(cli: cli);
 
         await supervisor.EnsureRunningAsync(null, CancellationToken.None);
 
-        Assert.Contains("cli.login", _calls);
-        Assert.Contains("cli.up", _calls);
+        Assert.Equal(login, _calls.Contains("cli.login"));
+        Assert.Equal(up, _calls.Contains("cli.up"));
+        Assert.Contains("proxy.start", _calls);
+    }
+
+    /// <summary>A control server that never answers is named as such, and the key stays: no login, no up.</summary>
+    [Fact]
+    public async Task ASilentControlServerFailsTheNodeWithoutALogin()
+    {
+        var cli = new FakeCli(_calls) { BackendState = "NoState" };
+        var supervisor = Create(cli: cli, upTimeoutSeconds: 1);
+
+        var error = await Assert.ThrowsAsync<ChainException>(() =>
+            supervisor.EnsureRunningAsync(null, CancellationToken.None));
+
+        Assert.Equal("node", error.Component);
+        Assert.Contains("control server did not answer", error.Message);
+        Assert.DoesNotContain("cli.login", _calls);
+        Assert.DoesNotContain("cli.up", _calls);
+        Assert.DoesNotContain("proxy.start", _calls);
     }
 
     [Fact]

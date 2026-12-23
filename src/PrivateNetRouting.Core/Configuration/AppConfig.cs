@@ -504,7 +504,10 @@ public sealed class ChainTailscaleConfig
     /// <summary>Pause to check the keeper after start (one that exits immediately = an error), sec.</summary>
     public int KeeperCheckSeconds { get; set; } = 2;
 
-    /// <summary>tailscale up timeout (login by key from statedir is silent), sec.</summary>
+    /// <summary>
+    /// tailscale up timeout (login by key from statedir is silent), and the wait for a node that is
+    /// still connecting on its own before it, sec.
+    /// </summary>
     public int UpTimeoutSeconds { get; set; } = 60;
 
     /// <summary>

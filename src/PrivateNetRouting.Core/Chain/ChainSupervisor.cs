@@ -594,16 +594,25 @@ public sealed class ChainSupervisor(
                 raised?.MarkNode();
                 try
                 {
-                    if (state is "NoState" or "NeedsLogin")
+                    if (state == "NoState")
+                    {
+                        state = await WaitForNodeStateAsync(progress, ct);
+                    }
+
+                    if (state == "NeedsLogin")
                     {
                         await LoginNodeAsync(progress, ct);
                     }
 
-                    var up = await cli.UpAsync(await ResolveUpControlUrlAsync(ct), ct);
-                    state = await cli.GetBackendStateAsync(ct);
+                    // a node that connected on its own during the wait is up already
                     if (state != "Running")
                     {
-                        throw new IOException($"up did not reach Running (now {state ?? "no response"}): {up.Output}");
+                        var up = await cli.UpAsync(await ResolveUpControlUrlAsync(ct), ct);
+                        state = await cli.GetBackendStateAsync(ct);
+                        if (state != "Running")
+                        {
+                            throw new IOException($"up did not reach Running (now {state ?? "no response"}): {up.Output}");
+                        }
                     }
 
                     Report(progress, "Node", ChainStepStatus.Done, "Running");
@@ -898,6 +907,31 @@ public sealed class ChainSupervisor(
     private bool NothingOfOursRunning() =>
         (_skipProxy || !proxy.IsOwned)
         && (_external || (!keeper.IsRunning && !daemon.IsProcessAlive));
+
+    /// <summary>
+    /// NoState is "not known yet", not "no login": a daemon killed without a `down` connects by
+    /// itself on the next start and stays there until the control server sends the network map,
+    /// which may take tens of seconds. A login started meanwhile would throw away a valid key.
+    /// Returns the first state that says something.
+    /// </summary>
+    private async Task<string> WaitForNodeStateAsync(IProgress<ChainStep>? progress, CancellationToken ct)
+    {
+        Report(progress, "Node", ChainStepStatus.Active, "connecting — waiting for the tailnet control server");
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(config.Tailscale.UpTimeoutSeconds);
+        while (DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(NodeStatePoll, ct);
+            if (await cli.GetBackendStateAsync(ct) is { } state and not "NoState")
+            {
+                return state;
+            }
+        }
+
+        throw new IOException(
+            $"the tailnet control server did not answer within {config.Tailscale.UpTimeoutSeconds} s — try again later");
+    }
+
+    private static readonly TimeSpan NodeStatePoll = TimeSpan.FromMilliseconds(500);
 
     /// <summary>
     /// The interactive login of a node that has none: `tailscale login` waits while the user

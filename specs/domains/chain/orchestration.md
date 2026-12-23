@@ -15,7 +15,10 @@ cancellation contract, the raise/stop hooks, and the proxy handover.
 
 - A daemon process without its listener is stale: it is killed and started anew, and that counts as
   raised.
-- The login runs only for a node that has no key; a node that is merely down goes straight to `up`.
+- The login runs only for a node that says `NeedsLogin`; a node that is merely down goes straight to `up`.
+  `NoState` is not an answer yet: a daemon killed without a `down` connects by itself on the next start
+  and says `NoState` until the control server sends the network map. The bring-up waits for it, because
+  a login started meanwhile throws away a valid key — `ANodeStillConnectingIsWaitedForNotLoggedIn`.
 - The shapes without a sidecar check the upstream itself first, so a dead upstream is named as such
   and not as a health failure of our proxy.
 - Health is an answer of the target itself, not an open port and not a CONNECT status: an upstream may
