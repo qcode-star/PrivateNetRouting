@@ -339,7 +339,9 @@ public sealed class RunningApp(
         if (commandLineMarkers is not null)
         {
             processes = processes
-                .Where(p => commandLineMarkers.Any(m => p.CommandLine.Contains(m, StringComparison.OrdinalIgnoreCase)))
+                // an empty marker is in every command line: it would claim every process of the name
+                .Where(p => commandLineMarkers.Any(m => !string.IsNullOrWhiteSpace(m)
+                    && p.CommandLine.Contains(m, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
         }
 

@@ -223,6 +223,21 @@ public class AppStopTests : IDisposable
         Assert.Contains("Claude WSL hosts: Stopped", log);
     }
 
+    /// <summary>An empty claude.aliasPath must not make every process named claude "the app": Stop would close the console CLI.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task AnEmptyAliasPathMatchesNoProcess(string aliasPath)
+    {
+        _config.Claude.AliasPath = aliasPath;
+        _finder.Processes.Add(new FoundProcess(501, @"C:\tools\claude.exe"));
+        _claudeCloser.Alive.Add(501);
+
+        await Create().StopAsync(AppStopTarget.Claude, CancellationToken.None);
+
+        Assert.Empty(_claudeCloser.GracefulCalls);
+    }
+
     private string LogText()
     {
         using var stream = new FileStream(_logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
