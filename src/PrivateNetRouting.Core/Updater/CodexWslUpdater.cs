@@ -892,7 +892,7 @@ public sealed partial class CodexWslUpdater(
             ln -s -- "$install_dir" "$install_dir/current"
             mv -Tf -- "$install_dir/current" "$root/current"
             trap - EXIT
-            ls -1dt -- "$root"/runtime-* 2>/dev/null | tail -n +3 | while IFS= read -r old; do rm -rf -- "$old"; done
+            ls -1dt -- "$root"/runtime-* 2>/dev/null | tail -n +3 | while IFS= read -r old; do rm -rf -- "$old"; done || true
             printf 'PNR-OK %s\n' "$version"
             """);
     }
