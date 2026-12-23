@@ -419,7 +419,21 @@ public partial class MainWindow
         return Task.WhenAll(
             CancelChainOperationAsync(),
             _updateWindow?.CancelAndWaitAsync() ?? Task.CompletedTask,
-            _codexUpdateWindow?.CancelAndWaitAsync() ?? Task.CompletedTask);
+            _codexUpdateWindow?.CancelAndWaitAsync() ?? Task.CompletedTask,
+            SettleAsync(_closedWindowsWork));
+    }
+
+    /// <summary>A closed window's work may have failed with no one left to tell: it must not hold back the exit.</summary>
+    private async Task SettleAsync(Task work)
+    {
+        try
+        {
+            await work;
+        }
+        catch (Exception ex)
+        {
+            _runtime.Log.Warn($"exit: a closed update window's work failed: {ex.Message}");
+        }
     }
 
     private CancellationTokenSource StartOperationSlot()

@@ -132,6 +132,9 @@ public partial class CodexUpdateWindow : Window
     /// </summary>
     public bool IsInstalling => !_terminal && (_installQueued || _states[2] == ChainStepStatus.Active);
 
+    /// <summary>The run and the launch in flight — what a closed window may still be doing (its rollback).</summary>
+    public Task Work => Task.WhenAll(_run, _launch);
+
     /// <summary>
     /// The application is exiting: cancels the run and the launch and completes once both are
     /// over. The window takes no more input. Not for a run that <see cref="IsInstalling"/>.
@@ -140,7 +143,7 @@ public partial class CodexUpdateWindow : Window
     {
         IsEnabled = false;
         _cts?.Cancel();
-        return Task.WhenAll(_run, _launch);
+        return Work;
     }
 
     /// <summary>Full cycle: check → Store download → Store install.</summary>
@@ -218,7 +221,7 @@ public partial class CodexUpdateWindow : Window
                     Loc.S("CodexUpdate.Title"),
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Question);
-                ct.ThrowIfCancellationRequested(); // the application exit does not wait for an answer
+                ct.ThrowIfCancellationRequested(); // the run may have been cancelled while the question was open
                 if (answer != MessageBoxResult.Yes)
                 {
                     SetDetailKey("CodexUpdate.Done.Declined");

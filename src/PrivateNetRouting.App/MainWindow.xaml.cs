@@ -77,6 +77,7 @@ public partial class MainWindow : Window
     private bool _fillingLanguages;
     private UpdateWindow? _updateWindow;
     private CodexUpdateWindow? _codexUpdateWindow;
+    private Task _closedWindowsWork = Task.CompletedTask; // what the closed update windows still do
     private DiagnosticsWindow? _diagnosticsWindow;
     private AboutWindow? _aboutWindow;
     private ContextMenu? _helpMenu;

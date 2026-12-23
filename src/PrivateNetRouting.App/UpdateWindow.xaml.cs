@@ -139,6 +139,9 @@ public partial class UpdateWindow : Window
     /// <summary>Whether the package is being installed right now — nothing may interrupt it.</summary>
     public bool IsInstalling => !_terminal && _phase == UpdatePhase.Install;
 
+    /// <summary>The run and the launch in flight — what a closed window may still be doing (its rollback).</summary>
+    public Task Work => Task.WhenAll(_run, _launch);
+
     /// <summary>
     /// The application is exiting: cancels the run and the launch and completes once both are
     /// over. The window takes no more input. Not for a run that <see cref="IsInstalling"/>.
@@ -148,7 +151,7 @@ public partial class UpdateWindow : Window
         IsEnabled = false;
         _pauseDecision?.TrySetResult(false);
         _cts?.Cancel();
-        return Task.WhenAll(_run, _launch);
+        return Work;
     }
 
     /// <summary>Full cycle: check → chain → download → package verification → pause → install.</summary>
@@ -246,7 +249,7 @@ public partial class UpdateWindow : Window
                     Loc.S("Update.Title"),
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Question) == MessageBoxResult.Yes;
-                ct.ThrowIfCancellationRequested(); // the application exit does not wait for an answer
+                ct.ThrowIfCancellationRequested(); // the run may have been cancelled while the question was open
                 if (!raise)
                 {
                     UrlPanel.Visibility = Visibility.Visible;

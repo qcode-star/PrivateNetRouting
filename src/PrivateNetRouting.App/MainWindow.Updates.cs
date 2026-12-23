@@ -51,6 +51,8 @@ public partial class MainWindow
         _updateWindow.VersionStateResolved += OnVersionStateResolved;
         _updateWindow.Closed += (_, _) =>
         {
+            // forgotten at once, but its cancelled run may still be rolling back: the exit waits
+            _closedWindowsWork = Task.WhenAll(_closedWindowsWork, _updateWindow!.Work);
             _updateWindow = null;
             // the chain the window raised went up under its own progress — the card must not
             // wait for the next poll to see it
@@ -98,6 +100,8 @@ public partial class MainWindow
         _codexUpdateWindow.WslCurrent += ClearCodexWslNotice;
         _codexUpdateWindow.Closed += (_, _) =>
         {
+            // forgotten at once, but its cancelled run may still be rolling back: the exit waits
+            _closedWindowsWork = Task.WhenAll(_closedWindowsWork, _codexUpdateWindow!.Work);
             _codexUpdateWindow = null;
             // the WSL update or the launch may have raised the chain under the window
             _ = RefreshChainAsync();
