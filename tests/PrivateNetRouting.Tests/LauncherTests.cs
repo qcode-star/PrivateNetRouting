@@ -10,6 +10,13 @@ namespace PrivateNetRouting.Tests;
 /// <summary>Claude launcher: bypass list, the "check → up → launch" order, modes, warnings.</summary>
 public class LauncherTests : IDisposable
 {
+    [Theory]
+    [InlineData(@"app.exe --proxy-server=http://127.0.0.1:18081 --x")]
+    [InlineData(@"app.exe --proxy-server=""http://127.0.0.1:18081"" --x")]
+    [InlineData(@"app.exe ""--proxy-server=http://127.0.0.1:18081"" --x")]
+    public void TheProxyFlagIsReadWithOrWithoutQuotes(string commandLine) =>
+        Assert.Equal("http://127.0.0.1:18081", RunningApp.ParseProxyUrl(commandLine));
+
     private readonly string _logPath = Path.Combine(Path.GetTempPath(), $"pnr-launcher-{Guid.NewGuid():N}.log");
     private readonly FileLog _log;
     private readonly FakeChain _chain = new();

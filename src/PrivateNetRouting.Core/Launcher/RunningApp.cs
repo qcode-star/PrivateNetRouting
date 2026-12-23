@@ -455,6 +455,12 @@ public sealed class RunningApp(
         }
 
         var value = commandLine[(index + ProxyFlag.Length)..];
+        if (value.StartsWith('"') || value.StartsWith('\''))
+        {
+            var close = value.IndexOf(value[0], 1);
+            return close < 0 ? value[1..] : value[1..close];
+        }
+
         var end = value.IndexOfAny([' ', '"', '\'']);
         return end < 0 ? value : value[..end];
     }
