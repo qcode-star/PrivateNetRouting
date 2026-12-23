@@ -1,3 +1,6 @@
+using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using PrivateNetRouting.Core.Chain;
 using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.Logging;
@@ -16,6 +19,22 @@ public class SidecarDaemonTests
     {
         var name = $"pnr-test-{Guid.NewGuid():N}";
         using var pipe = new AnsweringPipe(name);
+
+        Assert.True(SidecarDaemon.ProbePipe($@"\\.\pipe\{name}", TimeSpan.FromSeconds(2)));
+    }
+
+    /// <summary>A pipe this user may not open still exists: the daemon is there, not gone.</summary>
+    [Fact]
+    public void PipeProbeCountsAForbiddenPipeAsAlive()
+    {
+        var name = $"pnr-test-denied-{Guid.NewGuid():N}";
+        var security = new PipeSecurity();
+        security.AddAccessRule(new PipeAccessRule(
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            PipeAccessRights.FullControl,
+            AccessControlType.Allow));
+        using var server = NamedPipeServerStreamAcl.Create(
+            name, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, security);
 
         Assert.True(SidecarDaemon.ProbePipe($@"\\.\pipe\{name}", TimeSpan.FromSeconds(2)));
     }

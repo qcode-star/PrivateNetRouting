@@ -71,6 +71,10 @@ public sealed class SidecarDaemon(
             client.Connect((int)timeout.TotalMilliseconds);
             return true;
         }
+        catch (UnauthorizedAccessException)
+        {
+            return true; // the pipe is there, this user just may not open it
+        }
         catch (Exception ex) when (ex is TimeoutException or IOException or ArgumentException)
         {
             return false;
