@@ -484,10 +484,20 @@ public sealed partial class CodexWslUpdater(
     /// <summary>The runtime target of the distro (the CPU architecture its package is built for).</summary>
     private async Task<string?> ReadTargetAsync(WslDistroConfig distro, CancellationToken ct)
     {
-        var output = await wsl.RunAsync(
-            ["-d", distro.Name, "-u", distro.User, "--", "bash", "-s"], "uname -m\n", Encoding.UTF8, ct)
-            .ConfigureAwait(false);
-        var arch = output.Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.Length > 0);
+        var result = await ProbeAsync(
+            token => wsl.RunWithResultAsync(
+                ["-d", distro.Name, "-u", distro.User, "--", "bash", "-s"], "uname -m\n", Encoding.UTF8, token),
+            $"the distro {distro.Name}",
+            ct).ConfigureAwait(false);
+        var arch = result.StandardOutput.Replace("\0", "").Split('\n')
+            .Select(line => line.Trim())
+            .FirstOrDefault(line => line.Length > 0);
+        if (result.ExitCode != 0 || arch is null)
+        {
+            throw new IOException(
+                $"the architecture probe of the distro {distro.Name} failed (exit {result.ExitCode}): {Tail(result.Combined.Replace("\0", ""))}");
+        }
+
         return TargetForArch(arch);
     }
 

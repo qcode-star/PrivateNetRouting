@@ -620,6 +620,33 @@ public class CodexWslTests : IDisposable
         Assert.Equal(2, Directory.GetFiles(_cacheDir, "*.tar.gz*", SearchOption.AllDirectories).Length);
     }
 
+    [Theory]
+    [InlineData(1, "", "exit 1): cannot attach the disk")]
+    [InlineData(0, "riscv64\n", "unsupported architecture in the distro debian-12")]
+    public async Task TheArchitectureProbeNamesItsFailure(int exitCode, string answer, string expected)
+    {
+        var wsl = new FakeWsl { DistroVersion = "0.171.0", UnameResult = new WslProcessResult(exitCode, answer, exitCode == 0 ? "" : "cannot attach the disk\n") };
+        var updater = CreateProbingUpdater(CreateConfig(), wsl, TimeSpan.FromSeconds(30));
+
+        var error = await Assert.ThrowsAsync<IOException>(
+            () => updater.UpdateAsync(null, chainProgress: null, CancellationToken.None));
+
+        Assert.Contains(expected, error.Message);
+    }
+
+    [Fact]
+    public async Task AHungArchitectureProbeIsBoundByTheProbeTimeout()
+    {
+        var wsl = new FakeWsl { DistroVersion = "0.171.0", HungUname = true };
+        var updater = CreateProbingUpdater(CreateConfig(), wsl, TimeSpan.FromMilliseconds(200));
+
+        var error = await Assert.ThrowsAsync<IOException>(
+            () => updater.UpdateAsync(null, chainProgress: null, CancellationToken.None)
+                .WaitAsync(TimeSpan.FromSeconds(10)));
+
+        Assert.Contains("debian-12 did not answer within", error.Message);
+    }
+
     // --- helpers ---
 
     private CodexWslUpdater CreateProbingUpdater(AppConfig config, FakeWsl wsl, TimeSpan probeTimeout) =>
@@ -765,12 +792,30 @@ public class CodexWslTests : IDisposable
         /// <summary>The install script mends <see cref="BrokenDistro"/>.</summary>
         public bool InstallRepairs { get; set; }
 
+        /// <summary>Answers `uname -m` instead of x86_64.</summary>
+        public WslProcessResult? UnameResult { get; set; }
+
+        public bool HungUname { get; set; }
+
         public async Task<WslProcessResult> RunWithResultAsync(
             IReadOnlyList<string> arguments,
             string? standardInput,
             Encoding outputEncoding,
             CancellationToken ct)
         {
+            if (standardInput?.Contains("uname -m", StringComparison.Ordinal) == true)
+            {
+                if (HungUname)
+                {
+                    await HangAsync(ct);
+                }
+
+                if (UnameResult is not null)
+                {
+                    return UnameResult;
+                }
+            }
+
             var probe = standardInput?.Contains("PNR-NOCODEX", StringComparison.Ordinal) == true;
             return probe && BrokenDistro is not null && arguments.Contains(BrokenDistro)
                 && !(InstallRepairs && _installed)
