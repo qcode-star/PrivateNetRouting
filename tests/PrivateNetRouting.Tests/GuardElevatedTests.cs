@@ -113,6 +113,21 @@ public partial class GuardTests
         Assert.True(GuardElevatedCommands.ProbeBlocked("probe.invalid", _ => [], TimeSpan.FromSeconds(5)));
     }
 
+    [Fact]
+    public void ARepeatedBanProbeNameDoesNotFailAnAppliedBan()
+    {
+        var config = new AppConfig();
+        config.Guard.HostsFile = Path.Combine(_tempDir, "hosts-repeated-probe");
+        File.WriteAllText(config.Guard.HostsFile, "127.0.0.1 localhost\r\n");
+        config.Guard.BanProbes = ["probe.invalid", "probe.invalid", "PROBE.invalid"];
+        using var log = new FileLog(Path.Combine(_tempDir, "elev-probe.log"));
+
+        var detail = GuardElevatedCommands.ApplyBanLayers(config, log, new FakeBanSystemOps(), enable: true);
+
+        Assert.Contains("probes probe.invalid ", detail);
+        Assert.DoesNotContain("PROBE.invalid", detail);
+    }
+
     /// <summary>The combined action: ban layers first, then the policy — one helper run, one UAC.</summary>
     [Fact]
     public void ElevatedAllAppliesBanLayersThenPolicy()
