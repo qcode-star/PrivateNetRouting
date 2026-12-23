@@ -162,7 +162,7 @@ internal static partial class Program
         {
             config.ForwardProxy.Detached = true; // the flag overrides the config — for this run only
             await using var runtime = ProxyRuntime.FromConfig(config, profile: _profile);
-            await runtime.ProxyControl.StartAsync(CancellationToken.None);
+            await runtime.ProxyControl.StartAsync(Interrupt.Token);
             Console.WriteLine($"forward proxy: listening on {string.Join(", ", runtime.ProxyControl.ListenerEndpoints)} (detached worker)");
             Console.WriteLine($"log: {runtime.Log.FilePath}");
             return 0;

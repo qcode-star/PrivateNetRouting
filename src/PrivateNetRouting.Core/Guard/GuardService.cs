@@ -892,7 +892,9 @@ public sealed class GuardService(
                 proxiedDetail = "proxied path is alive (CONNECT roundtrip)";
             }
         }
-        catch (Exception ex) when (ex is IOException or SocketException or HttpRequestException or TaskCanceledException)
+        // the check's own timeout is a result, the caller's cancellation is not
+        catch (Exception ex) when (!ct.IsCancellationRequested
+            && ex is IOException or SocketException or HttpRequestException or TaskCanceledException)
         {
             proxiedDetail = $"proxied check failed: {ex.Message}";
         }

@@ -87,7 +87,7 @@ internal static partial class Program
 
             case "ban":
                 var banOn = rest.FirstOrDefault() == "on";
-                var ban = await runtime.Guard.BanAsync(banOn, CancellationToken.None);
+                var ban = await ElevatedAsync(() => runtime.Guard.BanAsync(banOn, Interrupt.Token));
                 Console.WriteLine(ban.Detail);
                 Console.WriteLine(ban.Live.DnsDetail);
                 Console.WriteLine(ban.Live.DirectDetail);
@@ -97,7 +97,7 @@ internal static partial class Program
 
             case "policy":
                 var policyOn = rest.FirstOrDefault() == "on";
-                Console.WriteLine(await runtime.Guard.PolicyAsync(policyOn, CancellationToken.None));
+                Console.WriteLine(await ElevatedAsync(() => runtime.Guard.PolicyAsync(policyOn, Interrupt.Token)));
                 return 0;
 
             case "settings":
@@ -145,10 +145,10 @@ internal static partial class Program
             case "wsl":
                 if (rest.FirstOrDefault() == "off")
                 {
-                    return PrintWslRemoval(await runtime.Guard.RemoveWslAsync(CancellationToken.None));
+                    return PrintWslRemoval(await runtime.Guard.RemoveWslAsync(Interrupt.Token));
                 }
 
-                var wsl = await runtime.Guard.SyncWslAsync(CancellationToken.None);
+                var wsl = await runtime.Guard.SyncWslAsync(Interrupt.Token);
                 if (wsl.LayerDisabled)
                 {
                     Console.WriteLine($"wsl sync skipped: {wsl.Reason}");
@@ -218,6 +218,20 @@ internal static partial class Program
 
             default:
                 throw new UnreachableException($"guard action not validated: {action}");
+        }
+
+        // the elevated helper, once started, finishes on its own: cancelling only stops the wait
+        static async Task<T> ElevatedAsync<T>(Func<Task<T>> operation)
+        {
+            try
+            {
+                return await operation();
+            }
+            catch (OperationCanceledException) when (Interrupt.IsCancellationRequested)
+            {
+                Console.Error.WriteLine("the change may still have been applied — check with: pnr guard status");
+                throw;
+            }
         }
 
         static int PrintSettingsRemoval(SettingsSyncResult result)

@@ -43,6 +43,36 @@ public partial class GuardTests
             chainHealth ?? (_ => Task.FromResult(false)));
     }
 
+    /// <summary>Ctrl+C during the proxied check must end the command, not read as a failed check.</summary>
+    [Fact]
+    public async Task LiveChecksPassTheCallersCancellationOn()
+    {
+        var config = new AppConfig();
+        config.Guard.BanProbes = [];
+        using var cts = new CancellationTokenSource();
+        var service = MakeService(config, new FakeEgressPolicyStore(), new FakeBanSystemOps(), new FakeSystemProxyStore(), new FakeElevatedRunner(), out _,
+            chainHealth: ct =>
+            {
+                cts.Cancel();
+                return Task.FromCanceled<bool>(ct);
+            });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.LiveChecksAsync(cts.Token));
+    }
+
+    [Fact]
+    public async Task ATimedOutProxiedCheckIsAResult()
+    {
+        var config = new AppConfig();
+        config.Guard.BanProbes = [];
+        var service = MakeService(config, new FakeEgressPolicyStore(), new FakeBanSystemOps(), new FakeSystemProxyStore(), new FakeElevatedRunner(), out _,
+            chainHealth: _ => throw new TaskCanceledException("timed out"));
+
+        var checks = await service.LiveChecksAsync(CancellationToken.None);
+
+        Assert.StartsWith("proxied check failed", checks.ProxiedDetail);
+    }
+
     [Fact]
     public async Task StatusReadsTheDistrosWithoutWaitingForTheCoreLayers()
     {
