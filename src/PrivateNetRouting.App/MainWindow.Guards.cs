@@ -338,6 +338,7 @@ public partial class MainWindow
         WslReason.DistroNotInstalled => Loc.S("Main.Guard.Wsl.NotInstalled"),
         WslReason.DistroNotRunning => Loc.S("Main.Guard.Wsl.NotRunning"),
         WslReason.ScriptNotFound => Loc.S("Main.Guard.Wsl.NoScript"),
+        WslReason.SettingsNotObject => Loc.S("Main.Guard.Wsl.SettingsNotObject"),
         _ => reason ?? "",
     };
 

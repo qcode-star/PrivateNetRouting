@@ -258,6 +258,7 @@
     <s:String x:Key="Main.Guard.Wsl.NotInstalled">distro is not installed</s:String>
     <s:String x:Key="Main.Guard.Wsl.NotRunning">distro is not running — start it to check</s:String>
     <s:String x:Key="Main.Guard.Wsl.NoScript">WSL startup script not found</s:String>
+    <s:String x:Key="Main.Guard.Wsl.SettingsNotObject">~/.claude/settings.json: the top level or "env" is not a JSON object — fix it by hand</s:String>
     <s:String x:Key="Main.Guard.Wsl.DistroOnFmt">{0}: port {1}, codex WSL env {2}</s:String>
     <s:String x:Key="Main.Guard.Wsl.DistroPartialFmt">{0}: partial, codex WSL env {1}</s:String>
     <s:String x:Key="Main.Guard.Wsl.CodexEnvOnFmt">on ({0})</s:String>

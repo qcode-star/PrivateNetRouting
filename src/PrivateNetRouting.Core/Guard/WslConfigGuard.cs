@@ -52,6 +52,7 @@ public enum WslReason
     DistroNotInstalled,
     DistroNotRunning,
     ScriptNotFound,
+    SettingsNotObject,
 }
 
 /// <summary>Status of one distro from wsl.distros. Sync — at least one half of the layer is enabled for this profile (a profile may own only its app's half).</summary>
@@ -366,6 +367,12 @@ public sealed partial class WslConfigGuard(
             if (config.Wsl.SyncClaude && !read.ScriptPresent)
             {
                 return new WslDistroStatus(distro.Name, anySync, GuardState.Off, null, read.SettingsProxy, "startup script not found") { Code = WslReason.ScriptNotFound };
+            }
+
+            // the owner's to fix, the sync refuses it too: not judgeable, like on the Windows side
+            if (config.Wsl.SyncClaude && read.SettingsNotObject)
+            {
+                return new WslDistroStatus(distro.Name, anySync, GuardState.Unknown, read.ScriptPort, null, "~/.claude/settings.json: the top level or \"env\" is not a JSON object — fix it by hand") { Code = WslReason.SettingsNotObject };
             }
 
             // a layer that is not synced cannot be stale: its signals are ignored

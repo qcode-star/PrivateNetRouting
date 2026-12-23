@@ -691,6 +691,35 @@ public partial class GuardTests
         Assert.Equal("http://192.0.2.1:18082", read.SettingsProxy);
     }
 
+    [Theory]
+    [InlineData("[1]")]
+    [InlineData("{\"env\":\"x\"}")]
+    public async Task ASettingsFileThatIsNotAnObjectIsNamedAsTheReason(string json)
+    {
+        var probe = WslProbeInSync("u1").Replace(FullSettingsJson("http://192.0.2.1:18082"), json);
+        var runner = new FakeWslRunner { Installed = ["d1"], Running = ["d1"], ProbeOutput = _ => probe };
+        var guard = new WslConfigGuard(WslConfig("on", ("d1", "u1")), runner, gatewayProvider: () => IPAddress.Parse("192.0.2.1"));
+
+        var distro = Assert.Single((await guard.ReadAsync(CancellationToken.None)).Distros);
+
+        Assert.Equal(GuardState.Unknown, distro.State);
+        Assert.Equal(WslReason.SettingsNotObject, distro.Code);
+        Assert.Contains("is not a JSON object", distro.Reason);
+    }
+
+    [Fact]
+    public async Task ACodexOnlyProfileDoesNotJudgeTheSettingsFile()
+    {
+        var probe = WslProbeInSync("u1").Replace(FullSettingsJson("http://192.0.2.1:18082"), "[1]");
+        var runner = new FakeWslRunner { Installed = ["d1"], Running = ["d1"], ProbeOutput = _ => probe };
+        var guard = new WslConfigGuard(
+            WslConfig("on", syncClaude: false, syncCodex: true, ("d1", "u1")),
+            runner,
+            gatewayProvider: () => IPAddress.Parse("192.0.2.1"));
+
+        Assert.NotEqual(WslReason.SettingsNotObject, Assert.Single((await guard.ReadAsync(CancellationToken.None)).Distros).Code);
+    }
+
     [Fact]
     public async Task WslStatusReportsSettingsKeysNotSet()
     {

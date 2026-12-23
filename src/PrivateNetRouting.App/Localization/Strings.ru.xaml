@@ -258,6 +258,7 @@
     <s:String x:Key="Main.Guard.Wsl.NotInstalled">дистрибутив не установлен</s:String>
     <s:String x:Key="Main.Guard.Wsl.NotRunning">дистрибутив не запущен — запустите для проверки</s:String>
     <s:String x:Key="Main.Guard.Wsl.NoScript">стартовый скрипт WSL не найден</s:String>
+    <s:String x:Key="Main.Guard.Wsl.SettingsNotObject">~/.claude/settings.json: корень или "env" — не JSON-объект, исправьте вручную</s:String>
     <s:String x:Key="Main.Guard.Wsl.DistroOnFmt">{0}: порт {1}, WSL-окружение codex {2}</s:String>
     <s:String x:Key="Main.Guard.Wsl.DistroPartialFmt">{0}: частично, WSL-окружение codex {1}</s:String>
     <s:String x:Key="Main.Guard.Wsl.CodexEnvOnFmt">включено ({0})</s:String>
