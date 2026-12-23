@@ -177,7 +177,14 @@ public sealed partial class WslConfigGuard
                     sb.Append(BuildDeleteBlock(runnerPath, "boot runner"));
                     if (extra.UserCommandScript is not null)
                     {
-                        sb.Append(BuildDeleteBlock(userCommandPath, "preserved boot command script"));
+                        if (bootCommand is not null && CommandRunsRunner(bootCommand, userCommandPath))
+                        {
+                            notes.Add($"{userCommandPath} stays: /etc/wsl.conf runs it");
+                        }
+                        else
+                        {
+                            sb.Append(BuildDeleteBlock(userCommandPath, "preserved boot command script"));
+                        }
                     }
                 }
             }

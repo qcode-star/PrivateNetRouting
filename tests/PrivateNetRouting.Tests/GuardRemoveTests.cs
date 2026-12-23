@@ -211,6 +211,31 @@ public sealed partial class GuardTests
         Assert.Empty(runner.Scripts);
     }
 
+    /// <summary>The owner pointed [boot] straight at the preserved command script: it stays.</summary>
+    [Fact]
+    public async Task WslOffKeepsThePreservedScriptThatWslConfRunsItself()
+    {
+        var config = WslConfig("on", ("d1", "u1"));
+        var userCommandPath = WslConfigGuard.UserCommandPath(config.Wsl.StartupScriptPath);
+        var direct = B64($"[boot]\ncommand=\"{userCommandPath}\"\n");
+        var runner = new FakeWslRunner
+        {
+            Installed = ["d1"],
+            Running = ["d1"],
+            ProbeOutput = _ => WslOffProbe(config, 0).Replace(B64("[boot]\ncommand=\"/etc/wsl.d/startup.sh\"\n"), direct),
+            WriteOutput = "PNR=ok\n",
+        };
+        var guard = new WslConfigGuard(config, runner, gatewayProvider: () => IPAddress.Parse("192.168.0.1"));
+
+        var distro = Assert.Single((await guard.RemoveAsync(CancellationToken.None)).Distros);
+
+        var root = Assert.Single(runner.Scripts, s => s.User == "root");
+        Assert.Contains("REMOVED=boot runner", root.Script);
+        Assert.DoesNotContain("REMOVED=preserved boot command script", root.Script);
+        Assert.DoesNotContain("WSLCONF=", root.Script);
+        Assert.Contains(distro.Notes, note => note.Contains("/etc/wsl.conf"));
+    }
+
     [Fact]
     public async Task WslOffDoesNotStartADistroAndKeepsToItsOwnHalf()
     {
