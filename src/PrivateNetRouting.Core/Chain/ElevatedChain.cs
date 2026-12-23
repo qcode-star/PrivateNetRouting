@@ -316,7 +316,8 @@ public sealed class ElevatedRunner(
     bool elevatedBypass = false,
     Func<string, string, int>? executor = null,
     string? configPath = null,
-    Func<ProcessStartInfo, Process?>? start = null) : IElevatedCommandRunner
+    Func<ProcessStartInfo, Process?>? start = null,
+    Func<bool>? isElevated = null) : IElevatedCommandRunner
 {
     /// <summary>Results older than this are leftovers of a helper that outlived its parent's wait.</summary>
     private static readonly TimeSpan StaleResultAge = TimeSpan.FromDays(1);
@@ -326,12 +327,15 @@ public sealed class ElevatedRunner(
 
     private readonly Func<ProcessStartInfo, Process?> _start = start ?? (info => Process.Start(info));
 
+    /// <summary>A seam: CI runners are elevated, and the UAC path must be testable there too.</summary>
+    private readonly Func<bool> _isElevated = isElevated ?? WindowsPrivilege.IsElevated;
+
     /// <summary>The config this process runs with — handed to the helper, which may run as another account.</summary>
     private readonly string _configPath = configPath ?? AppConfigStore.GetDefaultConfigPath();
 
     public async Task<ElevatedResult> RunAsync(string command, CancellationToken ct)
     {
-        if (elevatedBypass || WindowsPrivilege.IsElevated())
+        if (elevatedBypass || _isElevated())
         {
             ct.ThrowIfCancellationRequested();
             var bypassResult = MakeResultPath(command, out _);

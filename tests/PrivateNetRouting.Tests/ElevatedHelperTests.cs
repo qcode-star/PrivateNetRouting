@@ -533,7 +533,7 @@ public class ElevatedHelperTests : IDisposable
             startThread = Environment.CurrentManagedThreadId;
             started.TrySetResult();
             return null;
-        });
+        }, isElevated: () => false);
 
         var run = runner.RunAsync("--elevated-test-command", cts.Token);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
