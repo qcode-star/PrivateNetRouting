@@ -649,6 +649,19 @@ public class CodexTests : IDisposable
         Assert.Contains("queued no update", ex.Message);
     }
 
+    /// <summary>A cancellation the user did not ask for must not read as "Stop".</summary>
+    [Fact]
+    public async Task ACancellationByTheStoreIsAFailure()
+    {
+        var (updater, store, appx, _, _) = CreateUpdater();
+        appx.Installed = Package("26.1007.2314.0", "OpenAI.Codex_2p2nqsd0c76g0");
+        store.CancelsOnStart = true;
+
+        var ex = await Assert.ThrowsAsync<IOException>(() => updater.UpdateAsync(null, CancellationToken.None));
+
+        Assert.Contains("the Store cancelled the update", ex.Message);
+    }
+
     [Fact]
     public async Task AnExceptionFromTheHandleCallbackCancelsTheQueuedStoreItem()
     {
@@ -809,6 +822,9 @@ public class CodexTests : IDisposable
         /// <summary>The Store queues nothing (UpdateAppByPackageFamilyNameAsync answers null).</summary>
         public bool QueuesNothing { get; set; }
 
+        /// <summary>The Store itself cancels the queueing, with the caller's token untouched.</summary>
+        public bool CancelsOnStart { get; set; }
+
         /// <summary>Queueing never answers, until the caller gives up.</summary>
         public bool HangsOnStart { get; set; }
 
@@ -821,6 +837,11 @@ public class CodexTests : IDisposable
         public async Task<IStoreInstallHandle?> StartUpdateAsync(string packageFamilyName, CancellationToken ct)
         {
             LastFamilyName = packageFamilyName;
+            if (CancelsOnStart)
+            {
+                throw new OperationCanceledException();
+            }
+
             if (HangsOnStart)
             {
                 await Task.Delay(Timeout.Infinite, ct);

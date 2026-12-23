@@ -293,6 +293,12 @@ public sealed class CodexUpdater(
                 $"the Store update did not finish within {timeoutSeconds} s — check the Store app; "
                 + "Codex was closed for the update, start it again");
         }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            log.Warn("codex-updater: the Store cancelled the update before queueing it");
+            throw new IOException(
+                "the Store cancelled the update; Codex was closed for the update, start it again", ex);
+        }
     }
 
     /// <summary>A version advance seen while the Store item was still in flight: the update is
