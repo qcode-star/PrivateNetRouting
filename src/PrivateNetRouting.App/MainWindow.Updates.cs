@@ -59,6 +59,9 @@ public partial class MainWindow
         _updateWindow.Show();
     }
 
+    /// <summary>The Claude version is current (or Claude is gone): the update button's dot goes away.</summary>
+    public void ClearUpdateNotice() => _viewModel.ClearUpdateNotice();
+
     /// <summary>
     /// The update window has resolved the version state (its own check, or a finished
     /// installation): the update button's badge follows it — a stale one is dropped,
@@ -68,7 +71,7 @@ public partial class MainWindow
     {
         if (check.Installed is null || check.UpToDate)
         {
-            _viewModel.ClearUpdateNotice();
+            ClearUpdateNotice();
             return;
         }
 

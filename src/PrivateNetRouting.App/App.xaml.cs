@@ -495,7 +495,15 @@ public partial class App : Application
             // an update is announced only with a concrete offered version: with the chain down
             // the feed is unreachable and the journal may be silent — "no address known" is not
             // "an update exists", and claiming one contradicts the updater's own "up to date"
-            if (check.Installed is null || check.UpToDate || check.OfferedVersion is null)
+            // a repeated check also takes back its own earlier announcement: the app was updated
+            // or removed meanwhile (an unknown offered version proves neither, the dot stays)
+            if (check.Installed is null || check.UpToDate)
+            {
+                window.ClearUpdateNotice();
+                return;
+            }
+
+            if (check.OfferedVersion is null)
             {
                 return;
             }
