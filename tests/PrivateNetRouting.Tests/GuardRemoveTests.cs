@@ -104,7 +104,7 @@ public sealed partial class GuardTests
             ProbeOutput = _ => WslOffProbe(config, otherScripts: 0),
             WriteOutput = "REMOVED=startup script\nPNR=ok\n",
         };
-        var guard = new WslConfigGuard(config, runner, gatewayProvider: () => IPAddress.Parse("192.168.0.1"));
+        var guard = new WslConfigGuard(config, runner, gatewayProvider: () => IPAddress.Parse("192.0.2.1"));
 
         var result = await guard.RemoveAsync(CancellationToken.None);
 
@@ -139,7 +139,7 @@ public sealed partial class GuardTests
             ProbeOutput = _ => WslOffProbe(config, otherScripts: 0),
             WriteOutput = "PNR=ok\n",
         };
-        var guard = new WslConfigGuard(config, runner, gatewayProvider: () => IPAddress.Parse("192.168.0.1"));
+        var guard = new WslConfigGuard(config, runner, gatewayProvider: () => IPAddress.Parse("192.0.2.1"));
 
         await guard.RemoveAsync(CancellationToken.None);
 
@@ -158,7 +158,7 @@ public sealed partial class GuardTests
             ProbeOutput = _ => WslOffProbe(config, otherScripts: 2),
             WriteOutput = "PNR=ok\n",
         };
-        var guard = new WslConfigGuard(config, runner, gatewayProvider: () => IPAddress.Parse("192.168.0.1"));
+        var guard = new WslConfigGuard(config, runner, gatewayProvider: () => IPAddress.Parse("192.0.2.1"));
 
         var distro = Assert.Single((await guard.RemoveAsync(CancellationToken.None)).Distros);
 
@@ -189,7 +189,7 @@ public sealed partial class GuardTests
             ProbeOutput = _ => WslOffProbeWithSettings(config, "\n"),
             WriteOutput = "PNR=ok\n",
         };
-        var guard = new WslConfigGuard(config, runner, gatewayProvider: () => IPAddress.Parse("192.168.0.1"));
+        var guard = new WslConfigGuard(config, runner, gatewayProvider: () => IPAddress.Parse("192.0.2.1"));
 
         var distro = Assert.Single((await guard.RemoveAsync(CancellationToken.None)).Distros);
 
@@ -225,7 +225,7 @@ public sealed partial class GuardTests
             ProbeOutput = _ => WslOffProbe(config, 0).Replace(B64("[boot]\ncommand=\"/etc/wsl.d/startup.sh\"\n"), direct),
             WriteOutput = "PNR=ok\n",
         };
-        var guard = new WslConfigGuard(config, runner, gatewayProvider: () => IPAddress.Parse("192.168.0.1"));
+        var guard = new WslConfigGuard(config, runner, gatewayProvider: () => IPAddress.Parse("192.0.2.1"));
 
         var distro = Assert.Single((await guard.RemoveAsync(CancellationToken.None)).Distros);
 
