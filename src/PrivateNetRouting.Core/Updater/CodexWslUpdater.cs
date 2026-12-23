@@ -568,6 +568,12 @@ public sealed partial class CodexWslUpdater(
                 TryDeleteFileQuietly(digestFile);
             }
 
+            // under the file lock no other download of this package runs: what is here was left by a killed one
+            foreach (var leftover in Directory.EnumerateFiles(directory, fileName + ".*.part"))
+            {
+                TryDeleteFileQuietly(leftover);
+            }
+
             var url = $"{baseUrl}/{Uri.EscapeDataString(version)}/{fileName}";
             log.Info($"codex-wsl: downloading {url}");
             using var response = await http

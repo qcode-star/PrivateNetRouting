@@ -562,6 +562,24 @@ public class CodexWslTests : IDisposable
         Assert.Equal([concurrent.FullName], Directory.GetDirectories(version));
     }
 
+    /// <summary>A killed process leaves its partial download behind; the next one, under the file lock, removes it.</summary>
+    [Fact]
+    public async Task PartialDownloadsOfAKilledRunAreRemoved()
+    {
+        var version = Directory.CreateDirectory(Path.Combine(_cacheDir, "0.177.1")).FullName;
+        var stale = Path.Combine(version, $"codex-package-{Target}.tar.gz.0123456789abcdef.part");
+        var other = Path.Combine(version, "codex-package-aarch64-unknown-linux-musl.tar.gz.0123456789abcdef.part");
+        File.WriteAllText(stale, "x");
+        File.WriteAllText(other, "x");
+        var http = new HttpClient(new ReleaseHandler(BuildPackage("0.177.1", Target), "0.177.1", Target));
+        var updater = CreateUpdater(http, new FakeWsl { DistroVersion = "0.171.0" }, windowsVersion: "0.177.1");
+
+        await updater.UpdateAsync(null, chainProgress: null, CancellationToken.None);
+
+        Assert.False(File.Exists(stale));
+        Assert.True(File.Exists(other));
+    }
+
     // --- helpers ---
 
     private CodexWslUpdater CreateProbingUpdater(AppConfig config, FakeWsl wsl, TimeSpan probeTimeout) =>
