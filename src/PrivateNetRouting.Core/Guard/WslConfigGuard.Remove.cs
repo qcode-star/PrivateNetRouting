@@ -100,7 +100,8 @@ public sealed partial class WslConfigGuard
         var notes = new List<string>();
         var removed = new List<string>();
 
-        if (config.Wsl.SyncClaude && read.SettingsPresent && (read.SettingsRoot is null || read.SettingsNotObject))
+        // an empty file parses to no root and is not a refusal: there is nothing of ours in it
+        if (config.Wsl.SyncClaude && read.SettingsNotObject)
         {
             throw new IOException("~/.claude/settings.json is not a JSON object with an object \"env\" — fix it by hand, nothing was removed");
         }

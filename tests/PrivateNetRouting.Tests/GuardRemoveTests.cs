@@ -113,6 +113,7 @@ public sealed partial class GuardTests
         var root = Assert.Single(runner.Scripts, s => s.User == "root" && s.Script.Contains("WSLCONF="));
         Assert.Contains(B64("[boot]\ncommand=\"service cron start\"\n"), root.Script);
         Assert.Contains("REMOVED=boot runner", root.Script);
+        Assert.Contains("REMOVED=preserved boot command script", root.Script);
         Assert.Contains("REMOVED=startup script", root.Script);
         Assert.Contains("REMOVED=codex env snippet", root.Script);
         // the wsl.conf rewrite comes first: a refused one leaves the runner it points at
@@ -166,6 +167,48 @@ public sealed partial class GuardTests
         Assert.DoesNotContain("WSLCONF=", root.Script);
         Assert.Contains("REMOVED=startup script", root.Script);
         Assert.Contains(distro.Notes, note => note.Contains("boot runner"));
+    }
+
+    /// <summary>Replaces the settings.json of the probe with the given file content.</summary>
+    private static string WslOffProbeWithSettings(AppConfig config, string content)
+    {
+        var probe = WslOffProbe(config, otherScripts: 0);
+        var start = probe.IndexOf("SETTINGS=base64\n", StringComparison.Ordinal) + "SETTINGS=base64\n".Length;
+        var end = probe.IndexOf("\nSETTINGS=END", start, StringComparison.Ordinal);
+        return probe[..start] + B64(content) + probe[end..];
+    }
+
+    [Fact]
+    public async Task WslOffOverAnEmptySettingsFileRemovesTheRest()
+    {
+        var config = WslConfig("on", ("d1", "u1"));
+        var runner = new FakeWslRunner
+        {
+            Installed = ["d1"],
+            Running = ["d1"],
+            ProbeOutput = _ => WslOffProbeWithSettings(config, "\n"),
+            WriteOutput = "PNR=ok\n",
+        };
+        var guard = new WslConfigGuard(config, runner, gatewayProvider: () => IPAddress.Parse("192.168.0.1"));
+
+        var distro = Assert.Single((await guard.RemoveAsync(CancellationToken.None)).Distros);
+
+        Assert.False(distro.Failed, distro.Reason);
+        Assert.Contains(runner.Scripts, s => s.User == "root" && s.Script.Contains("REMOVED=startup script"));
+        Assert.DoesNotContain(runner.Scripts, s => s.Script.Contains("SETTINGS="));
+    }
+
+    [Fact]
+    public async Task WslOffRefusesASettingsFileThatIsNotAnObject()
+    {
+        var config = WslConfig("on", ("d1", "u1"));
+        var runner = new FakeWslRunner { Installed = ["d1"], Running = ["d1"], ProbeOutput = _ => WslOffProbeWithSettings(config, "[1]") };
+        var guard = new WslConfigGuard(config, runner);
+
+        var distro = Assert.Single((await guard.RemoveAsync(CancellationToken.None)).Distros);
+
+        Assert.True(distro.Failed);
+        Assert.Empty(runner.Scripts);
     }
 
     [Fact]
