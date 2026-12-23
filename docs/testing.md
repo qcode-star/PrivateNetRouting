@@ -12,9 +12,7 @@ Machine-specific real values live in `.secret.agents.md`; nothing here needs the
 - **What does not work**: real input — `SendInput`, cursor moves, clicks (they go to the
   secure desktop of the lock screen); UAC cannot be confirmed, so every elevated path
   (guard ban/policy, the elevated daemon stop) is out of reach and must not be triggered:
-  a prompt would sit for `chain.tailscale.uacWaitSeconds` and fail. Tray-menu interaction needs a
-  real click on the overflow icon — verify the tray indirectly (hide-to-tray, second-instance
-  activation, balloon wiring) instead.
+  a prompt would sit for `chain.tailscale.uacWaitSeconds` and fail.
 - **WPF first frame**: an application started on a locked session may never paint —
   `PrintWindow` returns a white image. Workaround: set `HKCU:\SOFTWARE\Microsoft\Avalon.Graphics`
   → `DisableHWAcceleration = 1` (DWORD, per-user, software rendering prints into a bitmap),
@@ -30,31 +28,65 @@ Machine-specific real values live in `.secret.agents.md`; nothing here needs the
   or read them back in PowerShell, not bash. Cyrillic strings passed as command-line
   arguments from bash arrive mangled — keep them inside script files.
 
-## Scratch tooling (keep in %TEMP%, never in the repository)
+## Throwaway profile
+
+Test the window on a profile of its own, not on one that carries live traffic: `pnr --profile
+<name> config init`, edit the file, start the built `PrivateNetRouting.App.exe --profile <name>`.
+
+- Settings that keep it apart: an own `forwardProxy.listen`, `bindWslGateway=false`,
+  `dohDiscovery.enabled=false`, `wsl.mode=off`, `watchdog.autoStart=false`,
+  `guard.managePolicy=false`, `guard.manageSystemProxy=false`, an own update `cacheDir`, the
+  startup update checks off.
+- The machine-wide parts stay shared. Do not press the ban buttons, "Sync", or the launch and stop
+  buttons of Claude and Codex: they act on the real files and applications.
+- `chain.mode=socks5` with a small local SOCKS5 stub as the upstream drives every state of the
+  card without a tunnel. The stub needs three behaviours: answer with a TLS handshake (any
+  certificate: the health check does not judge it), report success and stay silent, refuse. The
+  silent one is the exit that looks alive and carries nothing; the poll must show it as
+  unreachable. Use a `*.example` name for `healthCheckHost` and small `socksTimeoutSeconds` and
+  `healthWaitSeconds`.
+- A listener of your own on the `forwardProxy.listen` port shows the "port is taken" error.
+- Afterwards stop the processes you started, by process id, and delete the profile, its log
+  directory, its update cache and its `proxy-activity-<name>` marker.
+
+## Scratch tooling (keep in `.agents/tmp/`, git-ignored)
 
 - **One window capture**: `PrintWindow` with flags `2` (`PW_RENDERFULLCONTENT` — includes
   WPF's DirectComposition content), `SetProcessDPIAware` first, rect from `GetWindowRect`
   of the process's `MainWindowHandle`. Plain `CopyFromScreen` shows the lock screen.
 - **All windows of the process** (dialogs, message boxes, popups): `EnumWindows`, filter by
   process id + visible + a minimum size, and put the window rect into the output file name —
-  several windows share one title (the Claude update window and its MessageBox do), and
+  several windows share one title (the Claude update window and its question do), and
   without it each capture overwrites the previous file.
+- **`System.Drawing` in `Add-Type`** (PowerShell 7): reference `System.Drawing.Common`,
+  `System.Drawing.Primitives`, `System.Private.Windows.GdiPlus` and `System.Private.Windows.Core`,
+  otherwise `Bitmap` does not compile.
+- **Output**: set `[Console]::OutputEncoding` to UTF-8 at the top of the script, or the localized
+  words come back unreadable.
 - **UIA driver, discovery**: find the main window among `RootElement` children by process id
   **and** filter `ControlType == Window` with a non-empty `Name` — otherwise you catch a
   floating tooltip or the tray overflow flyout and wonder why `LanguageBox` is "not found".
 - **UIA driver, targeting**: prefer `AutomationId` (the XAML `x:Name`) over `Name` — the
   title-bar buttons share captions with in-app controls (in the ru UI the Minimize caption is
   also the chain card's collapse chevron, and the Maximize caption is also the guards toggle).
-  Buttons with compound content (a StackPanel with a dot, like the update button) have an
-  **empty automation name** — find the inner text element and walk up with
-  `TreeWalker.ControlViewWalker` to the Button. Combo items are `ListItem` elements whose
+  The card and guards toggles are Buttons (`Invoke`), not toggles. Combo items are `ListItem` elements whose
   name is the data item's `ToString()` — match by a substring like `Code = en,`.
 - **UIA top-level enumeration is flaky for owned windows**: a modeless dialog (diagnostics,
   about, update) may vanish from `RootElement` children between queries. Do not conclude
-  "the window closed itself" from a UIA walk — verify existence with `EnumWindows`.
+  "the window closed itself" from a UIA walk — verify existence with `EnumWindows`. The same
+  windows are also found inside the main window's tree: search from the handle of the window you
+  mean.
+- **Questions and messages** are the application's own window (`MessageDialog`), not a system
+  message box: invoke `BtnYes` or `BtnNo` (`BtnYes` is OK when there is one button). `WM_CLOSE`
+  answers No. The text is a read-only text box, `MessageText`, so a dump of Text elements misses
+  it. Texts trimmed in the window are whole in `HelpText` (the tooltip).
 - **Context menus** (the "?" help menu) and the tray overflow flyout are separate top-level
   windows; open the menu by invoking its button, then search all top-level windows for the
   items. The overflow flyout auto-closes when its opener disconnects.
+- **The tray menu without a mouse**: post `0x800` (the WinForms tray callback) with
+  `lParam = 0x205` (right button up) to the process's hidden top-level windows of the class
+  `WindowsForms10.Window…`. The menu opens at the cursor as two new windows, the menu and its
+  shadow (prints black); posting Esc (`WM_KEYDOWN`, `0x1B`) to it closes it.
 - **Disabled buttons**: `Invoke` on one throws "unrecognized error" — and the click may still
   have landed. Treat that exception as "check the state from a fresh dump", not as "retry".
 - **Synthetic-click artifact**: a chain operation started via a UIA `Invoke` is cancelled a
@@ -109,14 +141,14 @@ Machine-specific real values live in `.secret.agents.md`; nothing here needs the
   chain up and, for the `chain` egress, the application closed. A second click reports
   "already running" without duplicating.
 - The update window: with no chain it asks to raise one (a modal Yes/No — this is by
-  design). While a MessageBox waits, the elapsed timer keeps ticking — that is not a hang.
+  design). While the question waits, the elapsed timer keeps ticking — that is not a hang.
   A full run against the live chain ends in "up to date" or a real offer; do not let a
   night session start the installation phase. The Codex window is the Store one: its check
   needs no chain and no UAC (the catalog is asked by product id; the version manifest only
   over a live proxy), so it stays read-only like the Claude one.
 - Layout: the restored window hugs the content (`SizeToContent=Height`), the minimum width
-  holds at 700, the maximized window keeps the content compact at the top (cards + launch
-  actions scroll together, only the status bar is pinned), and both languages must fit
+  holds at 700, the maximized window keeps the content in a centred column at the top (cards +
+  launch actions scroll together, only the status bar is pinned), and both languages must fit
   without overlaps at MinWidth.
 - Guards: `pnr guard status --live` and the card's Refresh are read-only and safe; the
   on/off buttons need UAC — skip them unattended, their fail paths are covered by unit
@@ -161,7 +193,7 @@ resolves target names through the local Windows resolver, so with the direct-acc
 The tailscale mode is immune (DoH first, dial by IP); the socks5 mode against the sidecar
 is not. A real external upstream resolves on its own side and is unaffected — the
 limitation belongs to this test setup, not to the mode. For a green-path test set
-`forwardProxy.healthCheckHost` to a non-banned HTTPS host for the run and restore it (the
+`forwardProxy.healthCheckHost` to a non-banned host that answers TLS for the run and restore it (the
 health host drives both the egress check and the CONNECT health probe).
 
 Socks5-mode checklist: the rail has three stages (Egress / Forward proxy / CONNECT
@@ -184,4 +216,4 @@ tailscale mode afterwards.
 - Before every commit check the **staged** diff (`git diff --cached`) — not just `git diff`
   — and the untracked list: `git add -A` sweeps whatever the test scripts created in the
   working tree (daemon logs, for one, carry machine-specific data).
-  Keep scratch scripts and captures in `%TEMP%`.
+  Keep scratch scripts and captures in `.agents/tmp/`.
