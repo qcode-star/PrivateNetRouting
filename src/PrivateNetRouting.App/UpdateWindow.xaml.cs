@@ -630,6 +630,7 @@ public partial class UpdateWindow : Window
             // A copy that survived the update without our proxy would swallow the new start
             // (single instance): the same offer as in the main window.
             var running = await Task.Run(() => _runtime.Launcher.InspectRunning());
+            cancel.Token.ThrowIfCancellationRequested(); // cancelled during the scan: no question after it
             var confirmed = LaunchPrompts.ConfirmRestart(this, running, "App.Name.Claude");
             cancel.Token.ThrowIfCancellationRequested(); // cancelled while the question was open
             if (!confirmed)

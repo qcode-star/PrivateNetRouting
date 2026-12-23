@@ -239,6 +239,7 @@ public partial class MainWindow
         try
         {
             var running = await Task.Run(inspectRunning);
+            cts.Token.ThrowIfCancellationRequested(); // a Stop during the scan: no question after it
             if (running.State == RunningAppState.WithoutProxy && !ConfirmRestartOfRunningApp(running, appNameKey))
             {
                 noteRestartDeclined();
@@ -409,6 +410,7 @@ public partial class MainWindow
                 return false;
             }
 
+            cts.Token.ThrowIfCancellationRequested(); // a Stop during the scan
             if (browserRunning)
             {
                 _viewModel.SetCheckResult("Main.Browser.AlreadyRunning");
@@ -423,8 +425,9 @@ public partial class MainWindow
             // launch goes on. Over an external upstream there is nothing to raise — the question
             // is only whether to start with an upstream that is down. The launcher's callback runs
             // off the UI thread, so the question is marshalled back here.
-            var confirmDeadEgress = (CancellationToken _) => Dispatcher.InvokeAsync(async () =>
+            var confirmDeadEgress = (CancellationToken ct) => Dispatcher.InvokeAsync(async () =>
             {
+                ct.ThrowIfCancellationRequested(); // a Stop before the question: do not ask it
                 var egress = _runtime.Browser.EgressUrl;
                 if (!_runtime.Browser.ChainOwnsEgress)
                 {
@@ -446,6 +449,7 @@ public partial class MainWindow
                     return false;
                 }
 
+                ct.ThrowIfCancellationRequested(); // a Stop while the question was open
                 BeginOperation();
                 return true;
             }).Task.Unwrap();

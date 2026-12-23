@@ -591,6 +591,7 @@ public partial class CodexUpdateWindow : Window
             // the same contract as the main window's button: a copy that runs without the proxy is
             // offered a restart (its flags never reach a running single-instance app otherwise)
             var running = await Task.Run(() => _runtime.CodexLauncher.InspectRunning());
+            cancel.Token.ThrowIfCancellationRequested(); // cancelled during the scan: no question after it
             var confirmed = LaunchPrompts.ConfirmRestart(this, running, "App.Name.Codex");
             cancel.Token.ThrowIfCancellationRequested(); // cancelled while the question was open
             if (!confirmed)
