@@ -79,9 +79,19 @@ try
     foreach ($file in $files)
     {
         $entryName = $file.FullName.Substring($stagingRoot.Length).Replace('\', '/')
-        $entry = [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
-            $archive, $file.FullName, $entryName, [System.IO.Compression.CompressionLevel]::Optimal)
+        # not CreateEntryFromFile: the timestamp can only be set before the entry is written
+        $entry = $archive.CreateEntry($entryName, [System.IO.Compression.CompressionLevel]::Optimal)
         $entry.LastWriteTime = $fixedTime
+        $source = [System.IO.File]::OpenRead($file.FullName)
+        try
+        {
+            $target = $entry.Open()
+            try { $source.CopyTo($target) } finally { $target.Dispose() }
+        }
+        finally
+        {
+            $source.Dispose()
+        }
     }
 }
 finally
