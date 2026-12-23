@@ -27,6 +27,9 @@ public interface IShortcutStore
 
     /// <summary>Replaces the icon of an existing .lnk; its target and arguments stay as they are.</summary>
     void SetShortcutIcon(string shortcutPath, string iconLocation);
+
+    /// <summary>Replaces the arguments of an existing .lnk; everything else stays as it is.</summary>
+    void SetShortcutArguments(string shortcutPath, string arguments);
 }
 
 /// <summary>A shortcut as the icon refresher sees it: <c>IconLocation</c> is <c>path,index</c> or empty.</summary>
@@ -56,6 +59,13 @@ public sealed class WScriptShortcutFactory : IShortcutFactory, IShortcutStore
                 (string?)link.Arguments ?? "",
                 (string?)link.IconLocation ?? ""))
             : null;
+
+    public void SetShortcutArguments(string shortcutPath, string arguments) =>
+        WithShortcut<object?>(shortcutPath, save: true, link =>
+        {
+            link.Arguments = arguments;
+            return null;
+        });
 
     public void SetShortcutIcon(string shortcutPath, string iconLocation) =>
         WithShortcut<object?>(shortcutPath, save: true, link =>

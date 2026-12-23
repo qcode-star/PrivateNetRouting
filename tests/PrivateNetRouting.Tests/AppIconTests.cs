@@ -195,6 +195,8 @@ public class AppIconTests : IDisposable
         public ShortcutProperties? ReadShortcut(string shortcutPath) =>
             Items.TryGetValue(shortcutPath, out var properties) ? properties : null;
 
+        public void SetShortcutArguments(string shortcutPath, string arguments) => throw new NotSupportedException();
+
         public void SetShortcutIcon(string shortcutPath, string iconLocation)
         {
             Writes.Add((shortcutPath, iconLocation));

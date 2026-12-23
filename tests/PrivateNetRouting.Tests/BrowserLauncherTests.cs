@@ -284,6 +284,68 @@ public class BrowserLauncherTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AChromiumLaunchBringsTheShortcutOfTheProfileToTheCurrentEgress(bool ourProfile)
+    {
+        var listener = StartListener(out var port);
+        var config = ConfiguredConfig(BrowserKind.Chrome, port);
+        config.Browser.ShortcutPath = @"C:\fake\Browser.lnk";
+        var profile = ourProfile ? _profileDir : _profileDir + "-other";
+        var old = BrowserProfileCommandLine.ToCommandLine(
+            ["--proxy-server=socks5://127.0.0.1:1", "--proxy-bypass-list=<local>", $"--user-data-dir={profile}", "--owners-flag"]);
+        var shortcuts = new FakeShortcutStore { Properties = new(config.Browser.ExecutablePath, old, "") };
+        try
+        {
+            var launcher = new BrowserLauncher(
+                config, _chain, _log, _processes, _ => null, path => path == config.Browser.ExecutablePath,
+                shortcuts: shortcuts);
+
+            await launcher.LaunchAsync(BrowserLauncherOptions.Default, null, CancellationToken.None);
+
+            if (!ourProfile)
+            {
+                Assert.Empty(shortcuts.Writes);
+                return;
+            }
+
+            var written = Assert.Single(shortcuts.Writes);
+            Assert.Contains($"--proxy-server=socks5://127.0.0.1:{port}", written);
+            Assert.DoesNotContain("socks5://127.0.0.1:1 ", written);
+            Assert.Contains("*.corp.example.com", written);
+            Assert.Contains("--owners-flag", written);
+
+            // already current: a second launch leaves the file alone
+            var second = new BrowserLauncher(
+                config, _chain, _log, _processes, _ => null, path => path == config.Browser.ExecutablePath,
+                shortcuts: shortcuts);
+            await second.LaunchAsync(BrowserLauncherOptions.Default, null, CancellationToken.None);
+            Assert.Single(shortcuts.Writes);
+        }
+        finally
+        {
+            listener.Stop();
+        }
+    }
+
+    private sealed class FakeShortcutStore : IShortcutStore
+    {
+        public ShortcutProperties? Properties { get; set; }
+
+        public List<string> Writes { get; } = [];
+
+        public ShortcutProperties? ReadShortcut(string shortcutPath) => Properties;
+
+        public void SetShortcutIcon(string shortcutPath, string iconLocation) => throw new NotSupportedException();
+
+        public void SetShortcutArguments(string shortcutPath, string arguments)
+        {
+            Writes.Add(arguments);
+            Properties = Properties! with { Arguments = arguments };
+        }
+    }
+
     [Fact]
     public async Task ChromeLaunchesThroughTheEgressWithTheProfileFlags()
     {

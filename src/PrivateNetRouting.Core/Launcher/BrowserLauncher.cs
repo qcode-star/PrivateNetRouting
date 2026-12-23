@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Text.RegularExpressions;
 using PrivateNetRouting.Core.Chain;
 using PrivateNetRouting.Core.Configuration;
 using PrivateNetRouting.Core.Logging;
@@ -98,7 +99,8 @@ public sealed record BrowserLaunchResult(BrowserLaunchOutcome Outcome, bool Egre
 /// tailscale mode — never an external upstream).
 /// Firefox gets its user.js rewritten on every launch through the application — the egress address
 /// and the bypass list stay fresh, and the desktop shortcut reads the same file;
-/// Chromium takes everything from the command line and keeps no proxy in the profile.
+/// Chromium takes everything from the command line and keeps no proxy in the profile, so an
+/// application launch brings the proxy switches of the profile's desktop shortcut up to date.
 /// </summary>
 public sealed class BrowserLauncher(
     AppConfig config,
@@ -107,7 +109,8 @@ public sealed class BrowserLauncher(
     IProcessFinder processFinder,
     Func<ProcessStartInfo, Process?>? startProcess = null,
     Func<string, bool>? fileExists = null,
-    IReadOnlyList<string>? everydayRoots = null)
+    IReadOnlyList<string>? everydayRoots = null,
+    IShortcutStore? shortcuts = null)
 {
     private readonly Func<ProcessStartInfo, Process?> _startProcess = startProcess ?? (psi => Process.Start(psi));
     private readonly Func<string, bool> _fileExists = fileExists ?? File.Exists;
@@ -346,6 +349,52 @@ public sealed class BrowserLauncher(
         }
     }
 
+    /// <summary>
+    /// The configured shortcut, when it exists and starts our profile: only its two proxy switches
+    /// are rewritten, whatever else the owner put there stays. A deleted shortcut is not re-created,
+    /// and a failure never blocks the launch.
+    /// </summary>
+    private void RefreshShortcut(string profileDir)
+    {
+        var path = config.Browser.ShortcutPath;
+        if (shortcuts is null || string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        try
+        {
+            if (shortcuts.ReadShortcut(path) is not { } shortcut
+                || !ProcessMatch.ContainsArgumentValue(shortcut.Arguments, Path.TrimEndingDirectorySeparator(profileDir)))
+            {
+                return;
+            }
+
+            var updated = WithSwitch(shortcut.Arguments, "--proxy-server", EgressUrl);
+            updated = WithSwitch(updated, "--proxy-bypass-list", BuildChromiumBypassList());
+            if (updated != shortcut.Arguments)
+            {
+                shortcuts.SetShortcutArguments(path, updated);
+                log.Info($"browser: desktop shortcut updated (egress {EgressUrl})");
+            }
+        }
+        catch (Exception ex)
+        {
+            log.Warn($"browser: cannot update the desktop shortcut {path}: {ex.Message}");
+        }
+    }
+
+    /// <summary>The command line with the switch set to the value: replaced in place, or put first.</summary>
+    private static string WithSwitch(string commandLine, string name, string value)
+    {
+        var token = BrowserProfileCommandLine.ToCommandLine([$"{name}={value}"]);
+        // the whole argument, quoted as one or with a quoted value
+        var pattern = new Regex($@"(?<!\S)(""{name}=[^""]*""|{name}=(""[^""]*""|[^\s""])*)");
+        return pattern.IsMatch(commandLine)
+            ? pattern.Replace(commandLine, _ => token, 1)
+            : $"{token} {commandLine}";
+    }
+
     private void LaunchBrowser(BrowserLauncherOptions options)
     {
         var kind = config.Browser.Kind ?? throw new InvalidOperationException("the browser profile is not created yet");
@@ -379,6 +428,11 @@ public sealed class BrowserLauncher(
                 endpoint.Port,
                 BuildFirefoxNoProxies());
             log.Info($"browser: WebRTC policy seeded in the fresh Chromium profile {profileDir}");
+        }
+
+        if (kind != BrowserKind.Firefox)
+        {
+            RefreshShortcut(profileDir);
         }
 
         var args = BrowserProfileCommandLine.Build(

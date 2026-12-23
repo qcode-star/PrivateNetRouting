@@ -51,6 +51,9 @@ Rule 3 has its exception because a config that points at the everyday profile mu
   `FirefoxUserJsEscapesTheInjectedValues`, `ShortcutCommandLineEscapesATrailingBackslashAndEmbeddedQuotes`.
 - Creation is idempotent and never deletes a profile elsewhere.
 - The shortcut lands exactly where the user pointed — `CreateHonorsACustomShortcutPathAndCreatesItsFolder`.
+- A Chromium shortcut carries the proxy on its command line, so an application launch rewrites the two
+  proxy switches of the configured shortcut that starts our profile, and nothing else of it; a deleted
+  shortcut is not re-created — `AChromiumLaunchBringsTheShortcutOfTheProfileToTheCurrentEgress`.
 
 ## Related Specs
 

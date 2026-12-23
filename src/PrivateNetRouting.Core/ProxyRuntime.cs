@@ -449,7 +449,7 @@ public sealed class ProxyRuntime : IAsyncDisposable
         {
             var config = _config;
             var browserLog = NewLog("browser.log");
-            var browser = new BrowserLauncher(config, chain, browserLog, _processes);
+            var browser = new BrowserLauncher(config, chain, browserLog, _processes, shortcuts: new WScriptShortcutFactory());
             var browserProfile = new BrowserProfileService(
                 config,
                 new WScriptShortcutFactory(),
