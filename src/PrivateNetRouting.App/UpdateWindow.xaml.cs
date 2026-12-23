@@ -180,6 +180,7 @@ public partial class UpdateWindow : Window
             SetStep(i, ChainStepStatus.Pending);
         }
 
+        var raised = new ChainRaisedLinks(); // one per bring-up of this run
         try
         {
             // Version check — before the chain: "nothing to install" brings up nothing and asks no UAC
@@ -257,7 +258,8 @@ public partial class UpdateWindow : Window
                 chainRaised = true;
                 SetPhase(UpdatePhase.Chain);
                 SetStep(1, ChainStepStatus.Active);
-                await _runtime.Updater.EnsureChainAsync(new Progress<ChainStep>(OnChainStep), null, ct);
+                raised = new ChainRaisedLinks();
+                await _runtime.Updater.EnsureChainAsync(new Progress<ChainStep>(OnChainStep), null, ct, raised);
                 SetHintDirect("");
                 SetPhase(UpdatePhase.Check);
             }
@@ -267,7 +269,8 @@ public partial class UpdateWindow : Window
             // Chain: a live CONNECT closes the step immediately, a dead one — bring-up with substeps (UAC possible)
             SetPhase(UpdatePhase.Chain);
             SetStep(1, ChainStepStatus.Active);
-            await _runtime.Updater.EnsureChainAsync(new Progress<ChainStep>(OnChainStep), null, ct);
+            raised = new ChainRaisedLinks();
+            await _runtime.Updater.EnsureChainAsync(new Progress<ChainStep>(OnChainStep), null, ct, raised);
             SetStep(1, ChainStepStatus.Done);
             SetHintDirect("");
 
@@ -360,6 +363,13 @@ public partial class UpdateWindow : Window
             else
             {
                 SetDetailKey("Update.Done.Stopped");
+            }
+
+            // a cancel during the bring-up takes back what it raised; once the chain has answered
+            // it stays, as after a finished update
+            if (!raised.BroughtUp)
+            {
+                await RollBackRaisedAsync(raised);
             }
 
             Finish(success: false);
@@ -650,7 +660,7 @@ public partial class UpdateWindow : Window
         }
         catch (OperationCanceledException)
         {
-            await RollBackLaunchAsync(raised);
+            await RollBackRaisedAsync(raised);
             SetHintKey("Update.Done.Stopped");
         }
         catch (Exception ex)
@@ -672,7 +682,7 @@ public partial class UpdateWindow : Window
         }
     }
 
-    private async Task RollBackLaunchAsync(ChainRaisedLinks raised)
+    private async Task RollBackRaisedAsync(ChainRaisedLinks raised)
     {
         if (!raised.Any)
         {
@@ -685,7 +695,7 @@ public partial class UpdateWindow : Window
         }
         catch (Exception ex)
         {
-            _runtime.Log.Warn($"launch cancel: the raised chain links were not stopped: {ex.Message}");
+            _runtime.Log.Warn($"cancel: the raised chain links were not stopped: {ex.Message}");
         }
     }
 

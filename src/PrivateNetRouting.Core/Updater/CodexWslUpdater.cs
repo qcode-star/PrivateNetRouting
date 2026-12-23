@@ -280,7 +280,8 @@ public sealed partial class CodexWslUpdater(
         IProgress<UpdateProgress>? progress,
         IProgress<ChainStep>? chainProgress,
         CancellationToken ct,
-        string? onlyDistro = null)
+        string? onlyDistro = null,
+        ChainRaisedLinks? raised = null)
     {
         if (!IsConfigured)
         {
@@ -331,7 +332,7 @@ public sealed partial class CodexWslUpdater(
             progress?.Report(new UpdateProgress(UpdatePhase.Check, 0, 0, $"skipped, version unreadable: {skipped}"));
         }
 
-        await UpdaterChain.EnsureAsync(healthCheck, chain, chainProgress, progress, log, "codex-wsl", ct)
+        await UpdaterChain.EnsureAsync(healthCheck, chain, chainProgress, progress, log, "codex-wsl", ct, raised)
             .ConfigureAwait(false);
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);

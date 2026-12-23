@@ -54,6 +54,15 @@ internal sealed class FakeChain : IChainSupervisor
         return Failure is null ? Task.CompletedTask : Task.FromException(Failure);
     }
 
+    /// <summary>The record object of the last bring-up that asked for one.</summary>
+    public ChainRaisedLinks? RaisedSeen { get; private set; }
+
+    public Task EnsureRunningAsync(IProgress<ChainStep>? progress, ChainRaisedLinks? raised, CancellationToken ct)
+    {
+        RaisedSeen = raised;
+        return EnsureRunningAsync(progress, ct);
+    }
+
     public Task StopAsync(IProgress<ChainStep>? progress, CancellationToken ct)
     {
         Events?.Add("chain.stop");

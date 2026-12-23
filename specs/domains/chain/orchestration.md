@@ -45,7 +45,8 @@ earlier links up does not fire it.
 
 - A failed bring-up rolls nothing back: the links it raised stay up, a repeated bring-up skips
   them, and a stop takes them down. Only a cancelled GUI bring-up or launch rolls back; a cancelled
-  `pnr` command leaves the links up.
+  `pnr` command leaves the links up. An update window's bring-up counts until the chain has
+  answered: a later cancel (download, install) leaves it — `ChainRaisedLinks.BroughtUp`.
 - A stop goes on past a failed step and reports the first failure at the end —
   `FailedDaemonKillStillStopsTheKeeper`, `AFailedDownFailsTheStopAfterRunningToTheEnd`.
 - A probe that hangs counts as a failed attempt; the phase ends at its deadline —

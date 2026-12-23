@@ -93,6 +93,14 @@ public sealed class ChainRaisedLinks
 
     public bool Any => Daemon || Keeper || Node || Proxy;
 
+    /// <summary>
+    /// The bring-up finished and the chain answered. Set by callers whose operation goes on after
+    /// it (the updaters): a cancel from then on leaves the chain alone.
+    /// </summary>
+    public bool BroughtUp { get; private set; }
+
+    internal void MarkBroughtUp() => BroughtUp = true;
+
     internal void MarkStarted() => _started = true;
 
     internal void MarkDaemon() => _daemon = true;

@@ -17,7 +17,8 @@ internal static class UpdaterChain
         IProgress<UpdateProgress>? progress,
         FileLog log,
         string logPrefix,
-        CancellationToken ct)
+        CancellationToken ct,
+        ChainRaisedLinks? raised = null)
     {
         if (await healthCheck(ct).ConfigureAwait(false))
         {
@@ -27,12 +28,13 @@ internal static class UpdaterChain
         }
 
         progress?.Report(new UpdateProgress(UpdatePhase.Chain, 0, 0, "raising the chain"));
-        await chain.EnsureRunningAsync(chainProgress, ct).ConfigureAwait(false);
+        await chain.EnsureRunningAsync(chainProgress, raised, ct).ConfigureAwait(false);
         if (!await healthCheck(ct).ConfigureAwait(false))
         {
             throw new ChainException("health", new IOException("chain is up but the CONNECT roundtrip still fails"));
         }
 
+        raised?.MarkBroughtUp();
         progress?.Report(new UpdateProgress(UpdatePhase.Chain, 0, 0, "chain is alive"));
     }
 }

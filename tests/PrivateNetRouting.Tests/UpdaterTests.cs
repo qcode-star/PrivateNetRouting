@@ -79,6 +79,30 @@ public partial class UpdaterTests : IDisposable
 
     // --- Version check ---
 
+    [Fact]
+    public async Task ABringUpFromTheWindowRecordsWhatItRaisedAndWhetherItFinished()
+    {
+        var alive = false;
+        var updater = Create(health: () => alive);
+        _chain.OnEnsure = () => alive = true;
+        var raised = new ChainRaisedLinks();
+
+        await updater.EnsureChainAsync(null, null, CancellationToken.None, raised);
+
+        Assert.Same(raised, _chain.RaisedSeen);
+        Assert.True(raised.BroughtUp);
+
+        alive = false;
+        _chain.OnEnsure = () => throw new OperationCanceledException();
+        var cancelled = new ChainRaisedLinks();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => updater.EnsureChainAsync(null, null, CancellationToken.None, cancelled));
+
+        Assert.Same(cancelled, _chain.RaisedSeen);
+        Assert.False(cancelled.BroughtUp); // the cancel landed on the bring-up: the window rolls it back
+    }
+
     // --- Full cycle (CLI) ---
 
     // --- Install and closing Claude ---

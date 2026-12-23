@@ -216,6 +216,30 @@ public class CodexWslTests : IDisposable
     // --- update ---
 
     [Fact]
+    public async Task UpdateHandsTheRaisedLinksRecordToTheChainBringUp()
+    {
+        var package = BuildPackage("0.177.1", Target);
+        var chain = new FakeChain();
+        var alive = false;
+        chain.OnEnsure = () => alive = true;
+        var updater = new CodexWslUpdater(
+            CreateConfig(),
+            new FakeAppxSource { Installed = Package() },
+            new FakeWindowsCli("0.177.1"),
+            new FakeWsl { DistroVersion = "0.171.0-alpha.13.2" },
+            new HttpClient(new ReleaseHandler(package, "0.177.1", Target)),
+            chain,
+            _ => Task.FromResult(alive),
+            _log);
+        var raised = new ChainRaisedLinks();
+
+        await updater.UpdateAsync(null, chainProgress: null, CancellationToken.None, raised: raised);
+
+        Assert.Same(raised, chain.RaisedSeen);
+        Assert.True(raised.BroughtUp);
+    }
+
+    [Fact]
     public async Task UpdateInstallsTheWindowsCliVersionIntoTheRunningDistro()
     {
         var package = BuildPackage("0.177.1", Target);

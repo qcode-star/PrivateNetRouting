@@ -405,6 +405,7 @@ public partial class CodexUpdateWindow : Window
             return;
         }
 
+        var raised = new ChainRaisedLinks();
         try
         {
             _wslRunning = true;
@@ -413,7 +414,8 @@ public partial class CodexUpdateWindow : Window
             var result = await _runtime.CodexWsl.UpdateAsync(
                 new Progress<UpdateProgress>(OnWslProgress),
                 chainProgress: new Progress<ChainStep>(OnChainStep),
-                ct);
+                ct,
+                raised: raised);
             _wslBefore = null;
             SetHintKey("CodexUpdate.Wsl.DoneFmt", result.WindowsVersion);
             ShowUnreadableWsl(result.After.Where(d => d.Unreadable).ToList());
@@ -421,6 +423,13 @@ public partial class CodexUpdateWindow : Window
         }
         catch (OperationCanceledException)
         {
+            // a cancel during the bring-up takes back what it raised; once the chain has
+            // answered it stays
+            if (!raised.BroughtUp)
+            {
+                await RollBackRaisedAsync(raised);
+            }
+
             throw;
         }
         catch (Exception ex)
@@ -611,7 +620,7 @@ public partial class CodexUpdateWindow : Window
         }
         catch (OperationCanceledException)
         {
-            await RollBackLaunchAsync(raised);
+            await RollBackRaisedAsync(raised);
             SetHintKey("Update.Done.Stopped");
         }
         catch (Exception ex)
@@ -624,7 +633,7 @@ public partial class CodexUpdateWindow : Window
         }
     }
 
-    private async Task RollBackLaunchAsync(ChainRaisedLinks raised)
+    private async Task RollBackRaisedAsync(ChainRaisedLinks raised)
     {
         if (!raised.Any)
         {
@@ -637,7 +646,7 @@ public partial class CodexUpdateWindow : Window
         }
         catch (Exception ex)
         {
-            _runtime.Log.Warn($"launch cancel: the raised chain links were not stopped: {ex.Message}");
+            _runtime.Log.Warn($"cancel: the raised chain links were not stopped: {ex.Message}");
         }
     }
 
