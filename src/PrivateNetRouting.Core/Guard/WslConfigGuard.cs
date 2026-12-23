@@ -1150,7 +1150,15 @@ public sealed partial class WslConfigGuard(
                 _pnr_env="$CODEX_HOME/.env"
                 # a .env written on the Windows side may carry CRLF: the check ignores the CR, and
                 # the rewrite leaves LF lines (otherwise every login shell would rewrite it again)
-                if [ -f "$_pnr_env" ] && ! tr -d '\r' < "$_pnr_env" | grep -qxF "HTTP_PROXY=$HTTP_PROXY"; then
+                _pnr_lf=
+                [ -f "$_pnr_env" ] && _pnr_lf=$(tr -d '\r' < "$_pnr_env")
+                if [ -f "$_pnr_env" ] && ! {
+                    printf '%s\n' "$_pnr_lf" | grep -qxF "HTTP_PROXY=$HTTP_PROXY" &&
+                    printf '%s\n' "$_pnr_lf" | grep -qxF "HTTPS_PROXY=$HTTP_PROXY" &&
+                    printf '%s\n' "$_pnr_lf" | grep -qxF "ALL_PROXY=$HTTP_PROXY" &&
+                    printf '%s\n' "$_pnr_lf" | grep -qxF "NO_PROXY=$NO_PROXY" &&
+                    printf '%s\n' "$_pnr_lf" | grep -qxF "NODE_USE_ENV_PROXY=1"
+                }; then
                     _pnr_dst=$(readlink -f "$_pnr_env" 2>/dev/null)
                     [ -n "$_pnr_dst" ] || _pnr_dst="$_pnr_env"
                     _pnr_tmp=$(mktemp "${_pnr_dst}.pnr-XXXXXX")
@@ -1178,7 +1186,7 @@ public sealed partial class WslConfigGuard(
                     }
                     rm -f "$_pnr_tmp"
                 fi
-                unset _pnr_env _pnr_dst _pnr_tmp _pnr_url_host
+                unset _pnr_env _pnr_lf _pnr_dst _pnr_tmp _pnr_url_host
             fi
             unset _pnr_host_ip
         fi

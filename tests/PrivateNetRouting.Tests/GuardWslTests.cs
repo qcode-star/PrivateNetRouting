@@ -722,7 +722,16 @@ public partial class GuardTests
         // the .env of CODEX_HOME is rewritten to the gateway address: the Codex core loads it over
         // the inherited environment, so the exports alone would be overridden by the loopback form
         Assert.Contains("_pnr_env=\"$CODEX_HOME/.env\"", script);
-        Assert.Contains("grep -qxF \"HTTP_PROXY=$HTTP_PROXY\"", script);
+        // any of the five lines may be the stale one (a changed bypass list moves only NO_PROXY)
+        foreach (var line in new[]
+        {
+            "HTTP_PROXY=$HTTP_PROXY", "HTTPS_PROXY=$HTTP_PROXY", "ALL_PROXY=$HTTP_PROXY",
+            "NO_PROXY=$NO_PROXY", "NODE_USE_ENV_PROXY=1",
+        })
+        {
+            Assert.Contains($"printf '%s\\n' \"$_pnr_lf\" | grep -qxF \"{line}\"", script);
+        }
+
         Assert.Contains("print \"HTTP_PROXY=\" _proxy", script);
         Assert.Contains("print \"NO_PROXY=\" _no_proxy", script);
         Assert.Contains("print \"NODE_USE_ENV_PROXY=1\"", script);
@@ -749,7 +758,7 @@ public partial class GuardTests
 
         // a CRLF .env from the Windows side: the check ignores the CR and the rewrite drops it,
         // so a login shell does not rewrite the file again and again
-        Assert.Contains("tr -d '\\r' < \"$_pnr_env\" | grep -qxF \"HTTP_PROXY=$HTTP_PROXY\"", script);
+        Assert.Contains("_pnr_lf=$(tr -d '\\r' < \"$_pnr_env\")", script);
         Assert.Contains("{ sub(/\\r$/, \"\") }", script);
         // parallel shells: a rename next to the target, not an in-place truncate-and-write
         Assert.Contains("mv -f \"$_pnr_tmp\" \"$_pnr_dst\"", script);
