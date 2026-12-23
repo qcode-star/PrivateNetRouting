@@ -15,9 +15,12 @@ public sealed class GitHubAppReleaseFeed : IAppReleaseFeed
     private readonly HttpClient _http;
 
     public GitHubAppReleaseFeed()
-        : this(new HttpClientHandler())
+        : this(CreateHandler())
     {
     }
+
+    /// <summary>No proxy: the check must work whether or not the chain is up, and the system proxy may point at it.</summary>
+    internal static HttpClientHandler CreateHandler() => new() { UseProxy = false };
 
     internal GitHubAppReleaseFeed(HttpMessageHandler handler)
     {

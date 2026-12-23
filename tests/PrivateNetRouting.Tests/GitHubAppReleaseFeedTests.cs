@@ -8,6 +8,15 @@ public class GitHubAppReleaseFeedTests
     private const string ReleaseJson =
         """{"tag_name":"v0.2.0","html_url":"https://example.com/releases/v0.2.0"}""";
 
+    /// <summary>The system proxy may point at this application with the chain down.</summary>
+    [Fact]
+    public void TheCheckBypassesTheSystemProxy()
+    {
+        using var handler = GitHubAppReleaseFeed.CreateHandler();
+
+        Assert.False(handler.UseProxy);
+    }
+
     [Fact]
     public async Task SuccessBodyIsParsed()
     {
