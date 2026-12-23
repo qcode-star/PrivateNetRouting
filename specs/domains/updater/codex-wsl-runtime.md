@@ -52,6 +52,9 @@ of the WSL half never changes it.
 - A check is read-only: no chain, no UAC, no distro start.
 - Nothing reaches a distro before the package matched the manifest's sha256 and named the expected
   version and target — `APackageFailingItsVerificationLeavesNoStage`.
+- A cached package that turns out broken leaves the cache, so the next run downloads it anew; a
+  cancellation or a disk error keeps it — `ABrokenPackageLeavesTheCache`,
+  `ACancelledUnpackKeepsTheCachedPackage`.
 - The switch is atomic: after any failure `current` still points at the previous runtime —
   `InstallScriptIsLfOnlyAndSwitchesCurrent`.
 - Parallel runs do not disturb each other: a stage per run, one download per target, leftovers of a
