@@ -195,6 +195,7 @@ public partial class UpdateWindow : Window
                 ShowProgress(false); // nothing runs while the window waits for the user
                 _clock.Stop();
                 UrlBox.Focus();
+                BtnStop.IsEnabled = false; // nothing runs, nothing to stop
                 return; // waiting for another address from the user
             }
 
@@ -204,6 +205,7 @@ public partial class UpdateWindow : Window
             {
                 SetStep(0, ChainStepStatus.Active);
                 check = await _runtime.Updater.CheckAsync(new UpdateOptions { ManualUrl = manualUrl }, ct);
+                ct.ThrowIfCancellationRequested(); // a Stop during the check: no question after it
                 if (check.Installed is null)
                 {
                     SetStep(0, ChainStepStatus.Failed);
@@ -252,6 +254,7 @@ public partial class UpdateWindow : Window
                     ShowProgress(false);
                     _clock.Stop();
                     UrlBox.Focus();
+                    BtnStop.IsEnabled = false; // nothing runs, nothing to stop
                     return; // the address is entered manually
                 }
 
@@ -494,7 +497,7 @@ public partial class UpdateWindow : Window
     private void SetPhase(UpdatePhase phase)
     {
         _phase = phase;
-        BtnStop.IsEnabled = phase is UpdatePhase.Chain or UpdatePhase.Download or UpdatePhase.Verify;
+        BtnStop.IsEnabled = phase is UpdatePhase.Check or UpdatePhase.Chain or UpdatePhase.Download or UpdatePhase.Verify;
         BtnClose.IsEnabled = phase != UpdatePhase.Install;
     }
 

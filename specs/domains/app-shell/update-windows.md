@@ -24,7 +24,8 @@ dot sync, and the auto-close after a real installation.
 | Stop | until the installation begins | for the whole run: it cancels the Store item, best effort |
 | Close | refused during the installation | refused from the moment the Store took the item until it settles |
 
-A refused close says why. Closing in another phase asks first and cancels the run. Before a Claude
+A refused close says why. From the chain bring-up on, closing otherwise asks first and cancels the
+run; a mere check has nothing to lose and is cancelled without a question. Before a Claude
 install closes a running Claude, the window pauses: install now or defer.
 
 **No package address**: the window offers a manual URL and one chain raise; "no address known" is not
