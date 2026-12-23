@@ -54,7 +54,8 @@ whatever `wsl.mode` says. The runner is taken out of `wsl.conf` and the owner's 
 only when nothing else needs the runner: other scripts in the startup directory, or a preserved
 command edited by hand, keep it — `WslOffKeepsTheBootRunnerWhileTheOwnersScriptsNeedIt`,
 `WslOffRemovesOurFilesAndGivesTheOwnersBootCommandBack`. Only files carrying our marker are
-deleted, each after a backup copy.
+deleted, each after a backup copy. A preserved command script that `wsl.conf` runs directly is not
+removed either — `WslOffKeepsThePreservedScriptThatWslConfRunsItself`.
 
 ## Error Handling
 
