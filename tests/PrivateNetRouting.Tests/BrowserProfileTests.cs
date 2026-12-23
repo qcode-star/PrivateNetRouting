@@ -572,6 +572,47 @@ public class BrowserProfileTests : IDisposable
     }
 
     [Fact]
+    public void AFailedConfigWriteLeavesTheProfileUnrecorded()
+    {
+        var config = NewConfig();
+        var service = new BrowserProfileService(
+            config,
+            _shortcuts,
+            _log,
+            path => path == @"C:\fake\chrome.exe",
+            _ => throw new IOException("the config is locked"),
+            () => _desktop);
+
+        Assert.Throws<IOException>(() => service.Create(new BrowserProfileRequest(
+            BrowserKind.Chrome,
+            ProfileDir("unrecorded"),
+            @"C:\fake\chrome.exe",
+            CreateDesktopShortcut: false)));
+
+        Assert.False(config.Browser.IsConfigured);
+    }
+
+    /// <summary>The file keeps what the owner typed; everything in this process works with the expanded path.</summary>
+    [Fact]
+    public void AnExecutablePathWithAVariableIsAccepted()
+    {
+        const string typed = @"%SystemRoot%\fake\chrome.exe";
+        var expanded = Environment.ExpandEnvironmentVariables(typed);
+        var config = NewConfig();
+        var service = CreateService(config, path => path == expanded);
+
+        var result = service.Create(new BrowserProfileRequest(
+            BrowserKind.Chrome, ProfileDir("variable"), typed, CreateDesktopShortcut: true));
+
+        Assert.Equal(expanded, result.ExecutablePath);
+        Assert.Equal(expanded, config.Browser.ExecutablePath);
+        Assert.Equal(expanded, Assert.Single(_shortcuts.Created).TargetPath);
+        var file = new AppConfig();
+        Assert.Single(_persisted)(file);
+        Assert.Equal(typed, file.Browser.ExecutablePath);
+    }
+
+    [Fact]
     public void CreateRefusesAMissingExecutable()
     {
         var config = NewConfig();

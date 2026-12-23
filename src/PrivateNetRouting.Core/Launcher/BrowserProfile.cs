@@ -641,7 +641,9 @@ public sealed class BrowserProfileService
 
     public BrowserProfileResult Create(BrowserProfileRequest request)
     {
-        var executable = request.ExecutablePath.Trim();
+        // what the owner typed goes into the file (loading expands it); everything here uses the expanded path
+        var typedExecutable = request.ExecutablePath.Trim();
+        var executable = Environment.ExpandEnvironmentVariables(typedExecutable);
         if (executable.Length == 0)
         {
             throw new FileNotFoundException($"browser executable is not specified for {BrowserKindParser.DisplayName(request.Kind)}");
@@ -680,18 +682,19 @@ public sealed class BrowserProfileService
             _log.Info($"browser: desktop shortcut created ({shortcutPath})");
         }
 
-        _config.Browser.Type = BrowserKindParser.ToConfigValue(request.Kind);
-        _config.Browser.ExecutablePath = executable;
-        _config.Browser.ProfileDir = profileDir;
-        _config.Browser.ShortcutPath = shortcutPath;
-        var type = _config.Browser.Type;
+        var type = BrowserKindParser.ToConfigValue(request.Kind);
         _persist(file =>
         {
             file.Browser.Type = type;
-            file.Browser.ExecutablePath = executable;
+            file.Browser.ExecutablePath = typedExecutable;
             file.Browser.ProfileDir = profileDir;
             file.Browser.ShortcutPath = shortcutPath;
         });
+        // the running config follows only a written file
+        _config.Browser.Type = type;
+        _config.Browser.ExecutablePath = executable;
+        _config.Browser.ProfileDir = profileDir;
+        _config.Browser.ShortcutPath = shortcutPath;
         _log.Info("browser: profile recorded in the user config");
         return new BrowserProfileResult(executable, profileDir, shortcutPath);
     }
