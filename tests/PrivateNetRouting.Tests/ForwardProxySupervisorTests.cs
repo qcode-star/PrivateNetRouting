@@ -12,7 +12,9 @@ internal sealed class FakePortProbe : IPortProbe
 {
     public bool Listening;
 
-    public bool IsListening(int port) => Listening;
+    public Exception? Error;
+
+    public bool IsListening(int port) => Error is null ? Listening : throw Error;
 }
 
 internal sealed class FakeProxyInstance : IForwardProxyInstance
@@ -482,6 +484,73 @@ public sealed class ForwardProxySupervisorTests : IDisposable
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => supervisor.StartAsync(cts.Token));
 
+        Assert.Equal([4242], kills);
+    }
+
+    /// <summary>A port that started listening is not proof that the listener is the spawned worker.</summary>
+    [Theory]
+    [InlineData(@"C:\other\server.exe", false)]
+    [InlineData(null, true)] // an unreadable command line is the normal case, not a refusal
+    public async Task Start_Detached_ChecksWhoTookThePort(string? holderCommandLine, bool accepted)
+    {
+        var ports = new FakePortProbe();
+        var tcp = new FakeTcpTable();
+        var processes = new FakeFinderById();
+        if (holderCommandLine is not null)
+        {
+            processes.CommandLineById[777] = holderCommandLine;
+        }
+
+        var kills = new List<int>();
+        var supervisor = Make(
+            new ForwardProxyConfig { Detached = true },
+            new FakeProxyInstance(),
+            ports,
+            tcp,
+            processes,
+            spawn: (_, _, _) =>
+            {
+                ports.Listening = true;
+                tcp.Listeners[18081] = [Entry(777, "server")];
+                return 4242;
+            },
+            kill: kills.Add);
+
+        var error = await Record.ExceptionAsync(() => supervisor.StartAsync(CancellationToken.None));
+
+        if (accepted)
+        {
+            Assert.Null(error);
+            Assert.Empty(kills);
+        }
+        else
+        {
+            Assert.Contains("server(777)", Assert.IsType<IOException>(error).Message);
+            Assert.Equal([4242], kills);
+        }
+    }
+
+    [Fact]
+    public async Task Start_Detached_KillsTheSpawnedWorker_WhenTheWaitFails()
+    {
+        var ports = new FakePortProbe();
+        var kills = new List<int>();
+        var supervisor = Make(
+            new ForwardProxyConfig { Detached = true },
+            new FakeProxyInstance(),
+            ports,
+            new FakeTcpTable(),
+            new FakeFinderById(),
+            spawn: (_, _, _) =>
+            {
+                ports.Error = new InvalidOperationException("probe failed");
+                return 4242;
+            },
+            kill: kills.Add);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => supervisor.StartAsync(CancellationToken.None));
+
+        Assert.Equal("probe failed", error.Message);
         Assert.Equal([4242], kills);
     }
 

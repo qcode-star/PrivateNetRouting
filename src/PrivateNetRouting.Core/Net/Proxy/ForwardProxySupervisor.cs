@@ -261,6 +261,13 @@ public sealed class ForwardProxySupervisor(
             {
                 if (ports.IsListening(Port))
                 {
+                    // another program may have taken the port while the worker was starting; a
+                    // holder that cannot be identified is the normal case, not a refusal
+                    if (IdentifyHolder() == Holder.Foreign)
+                    {
+                        throw new IOException($"port {Port} was taken by another program ({DescribeOwners()}) while the proxy worker was starting");
+                    }
+
                     log.Info("forward-proxy: worker is listening");
                     return;
                 }
@@ -275,9 +282,9 @@ public sealed class ForwardProxySupervisor(
                 await Task.Delay(250, ct).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException)
+        catch (Exception ex)
         {
-            KillSpawnedWorker(pid, "the start was cancelled");
+            KillSpawnedWorker(pid, ex is OperationCanceledException ? "the start was cancelled" : "the start failed");
             throw;
         }
 
