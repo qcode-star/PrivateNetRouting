@@ -29,7 +29,8 @@ own status record with a reason (`GuardModel.cs`), a `GuardSnapshot` carries all
 status:     six independent layer reads -> GuardSnapshot -> GuardAggregate (the collapsed card)
 ban/policy: one elevation per action, "all on/off" included -> live probes when the ban changed
 settings, WSL, system proxy: no elevation
-enable all: elevated ban + policy -> settings -> WSL -> probes; a failed step does not stop the next
+enable all: elevated ban + policy -> settings -> WSL -> probes; a failed step does not stop the next,
+            a failed ban does not keep the policy from being set
 ```
 
 What a state means:

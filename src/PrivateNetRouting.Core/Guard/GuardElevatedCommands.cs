@@ -191,6 +191,21 @@ public static class GuardElevatedCommands
             var removed = PolicyPart(config, policy, codexRequirements, enable);
             throw new BanPartiallyRemovedException($"{removed}; {ex.Message}", ex.InnerException ?? ex);
         }
+        catch (Exception ex) when (enable)
+        {
+            // a failing ban does not leave the applications without their proxy policy
+            string applied;
+            try
+            {
+                applied = PolicyPart(config, policy, codexRequirements, enable);
+            }
+            catch (Exception policyError)
+            {
+                throw new IOException($"the ban was NOT applied: {ex.Message}; the policy failed too: {policyError.Message}", ex);
+            }
+
+            throw new IOException($"{applied}; the ban was NOT applied: {ex.Message}", ex);
+        }
 
         return $"{ban}; {PolicyPart(config, policy, codexRequirements, enable)}";
     }

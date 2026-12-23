@@ -128,6 +128,27 @@ public partial class GuardTests
         Assert.DoesNotContain("PROBE.invalid", detail);
     }
 
+    /// <summary>"Enable all" with a failing ban still sets the policy, and says which half failed.</summary>
+    [Fact]
+    public void ElevatedAllOnWithAFailingBanStillSetsThePolicy()
+    {
+        var config = new AppConfig();
+        config.Guard.HostsFile = Path.Combine(_tempDir, "hosts-all-fail");
+        File.WriteAllText(config.Guard.HostsFile, "127.0.0.1 localhost\r\n");
+        config.Guard.BanProbes = [];
+        var ops = new FakeBanSystemOps();
+        ops.Failing.Add("nrpt-on");
+        var policy = new FakeEgressPolicyStore();
+        using var log = new FileLog(Path.Combine(_tempDir, "elev-all-fail.log"));
+
+        var error = Assert.Throws<IOException>(
+            () => GuardElevatedCommands.ApplyAll(config, log, ops, policy, new FakeCodexRequirementsStore(), enable: true));
+
+        Assert.NotNull(policy.AppliedUrl);
+        Assert.Contains("egressProxyUrl=", error.Message);
+        Assert.Contains("the ban was NOT applied: nrpt-on failed", error.Message);
+    }
+
     /// <summary>The combined action: ban layers first, then the policy — one helper run, one UAC.</summary>
     [Fact]
     public void ElevatedAllAppliesBanLayersThenPolicy()
