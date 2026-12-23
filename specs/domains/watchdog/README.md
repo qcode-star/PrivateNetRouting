@@ -59,6 +59,8 @@ raise.
 - A stop touches only this profile's and this installation's stoppers and re-checks the identity before
   the kill — `FindFiltersStoppersByProfile`, `FindIgnoresAnotherInstallationsStopper`,
   `StopRechecksTheIdentityBeforeTheKill`.
+- A failed WSL step does not keep the chain: nobody is using it, and a permanently broken WSL would
+  otherwise disable the idle stop for good — `AFailingWslStopStillStopsTheChain`.
 - The WSL pass never boots a distro.
 - Nothing here is ever registered in autostart (AGENTS.md rule #4).
 

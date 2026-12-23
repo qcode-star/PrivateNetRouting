@@ -72,6 +72,30 @@ public class WatchdogTests : IDisposable
     }
 
     [Fact]
+    public async Task AFailingWslStopStillStopsTheChain()
+    {
+        var events = new List<string>();
+        var log = new FileLog(_logPath);
+        _logs.Add(log);
+        var watchdog = new WatchdogService(
+            new WatchdogConfig { CheckSeconds = 600 },
+            new FakeUsage(null),
+            new BrokenAppHost(),
+            new FakeChain(events),
+            log,
+            delay: (_, _) => Task.CompletedTask);
+
+        await watchdog.RunAsync(null, CancellationToken.None);
+
+        Assert.Equal(["chain.stop"], events);
+    }
+
+    private sealed class BrokenAppHost : IWslAppHost
+    {
+        public Task<WslHostStopResult> StopAsync(CancellationToken ct) => throw new IOException("wsl is broken");
+    }
+
+    [Fact]
     public async Task MissingWslDistroSkipsWslStop()
     {
         var events = new List<string>();
