@@ -543,16 +543,20 @@ public partial class MainWindow
             _runtime.Config.Watchdog.AutoStart = enabled;
             if (!enabled)
             {
-                await _runtime.WatchdogControl.StopAsync(CancellationToken.None);
+                // the process search and the kill are synchronous inside: off the UI thread
+                await Task.Run(() => _runtime.WatchdogControl.StopAsync(CancellationToken.None));
                 _viewModel.SetCheckResult("Main.IdleStop.StoppedManual");
             }
             else if (_viewModel.IdleStopRunning)
             {
                 _viewModel.SetCheckResult("Main.IdleStop.StartedFmt", _runtime.Config.Watchdog.CheckSeconds);
             }
-            else if (_lastChainState?.IsFullyUp == true)
+            // no poll has answered yet (or the last one failed): ask the chain itself instead of
+            // taking "unknown" for "down"; the field stays the poll's to write
+            else if ((_lastChainState
+                ?? await Task.Run(() => _runtime.Chain.GetStateAsync(CancellationToken.None))).IsFullyUp)
             {
-                await _runtime.WatchdogControl.StartAsync(CancellationToken.None);
+                await Task.Run(() => _runtime.WatchdogControl.StartAsync(CancellationToken.None));
                 _viewModel.SetCheckResult("Main.IdleStop.StartedFmt", _runtime.Config.Watchdog.CheckSeconds);
             }
             else
