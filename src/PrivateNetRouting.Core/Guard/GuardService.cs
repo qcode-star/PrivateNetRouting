@@ -288,7 +288,7 @@ public sealed class GuardService(
             // policy, Partial when only one half is in place (an active requirements file must not
             // disappear behind "policy is not set" when the Claude registry value is absent)
             var claudeState = !claudeEnabled ? GuardState.Off
-                : values.EgressProxyUrl is null ? GuardState.Off
+                : values is { EgressProxyUrl: null, DisableWslSessions: null, DisableAutoUpdates: null } ? GuardState.Off
                 : claudeOk ? GuardState.On
                 : GuardState.Partial;
             var codexState = !codexEnabled ? GuardState.Off

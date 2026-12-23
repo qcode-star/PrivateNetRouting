@@ -390,6 +390,23 @@ public partial class GuardTests
         Assert.Contains("Codex requirements up to date", snapshot[GuardKind.EgressPolicy].Detail);
     }
 
+    /// <summary>Values left without the URL are leftovers of the layer, not its absence.</summary>
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(null, 1)]
+    public async Task APolicyLeftoverWithoutTheUrlIsPartialNotOff(int? wslSessions, int? autoUpdates)
+    {
+        var config = new AppConfig { Guard = new GuardConfig { HostsFile = Path.Combine(_tempDir, "hosts-policy-leftover") } };
+        config.Codex.Enabled = false;
+        var policyStore = new FakeEgressPolicyStore { Values = new EgressPolicyValues(true, null, wslSessions, autoUpdates) };
+        var service = MakeService(config, policyStore, new FakeBanSystemOps(), new FakeSystemProxyStore(), new FakeElevatedRunner(), out _);
+
+        var snapshot = await service.GetStatusAsync(CancellationToken.None);
+
+        Assert.Equal(GuardState.Partial, snapshot.Policy.State);
+        Assert.Contains("egressProxyUrl=<none>", snapshot[GuardKind.EgressPolicy].Detail);
+    }
+
     [Fact]
     public async Task APolicyWithStaleCodexRequirementsIsPartialUntilTheRequirementsAreOn()
     {
