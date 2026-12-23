@@ -43,7 +43,9 @@ file, its own log and the result directory) from constants and warns when the co
 **What it refuses**: a result file outside the pinned directory
 (`%ProgramData%\PrivateNetRouting\elevated`) or name shape, a config that is not an
 absolute local `.json`, a state directory it would create at an unsafe path, and a reparse point in
-place of anything it writes: a junction planted there would redirect an administrator's write.
+place of what it writes into the pinned directory (the directory itself, the log, the result): a
+junction planted there would redirect an administrator's write. The state directory is the user's own
+choice in the config, so only the shape of its path is checked, not what it resolves to.
 
 **Late answers**: when the parent stops waiting it leaves a cancel marker, so a UAC prompt confirmed
 later changes nothing, whatever the command. A daemon caught in the middle of its start is taken down
