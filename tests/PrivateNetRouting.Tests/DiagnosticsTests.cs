@@ -20,10 +20,16 @@ internal sealed class FakeTcpTable : ITcpConnectionTable
 
     public Exception? Error { get; set; }
 
-    public IReadOnlyList<TcpListenerEntry> GetListeners(int port) =>
-        Error is not null
+    /// <summary>The address family of the last query.</summary>
+    public AddressFamily? LastFamily { get; private set; }
+
+    public IReadOnlyList<TcpListenerEntry> GetListeners(int port, AddressFamily family = AddressFamily.InterNetwork)
+    {
+        LastFamily = family;
+        return Error is not null
             ? throw Error
             : Listeners.TryGetValue(port, out var entries) ? entries : [];
+    }
 }
 
 internal sealed class FakeProxyStats : IProxyStatistics

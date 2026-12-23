@@ -115,6 +115,10 @@ public sealed class ForwardProxySupervisor(
     private bool MayBeAdopted(Holder holder) =>
         holder == Holder.Ours || (holder == Holder.Unknown && _profile.IsDefault);
 
+    /// <summary>The listeners of the port in the address family this proxy listens on.</summary>
+    private IReadOnlyList<TcpListenerEntry> Listeners() =>
+        tcpTable.GetListeners(Port, Socks5Client.ParseEndPoint(config.Listen).Address.AddressFamily);
+
     /// <summary>The in-process service only: a listener held by a worker or another process is not this one.</summary>
     public bool IsRunningInThisProcess => !skipped && inner!.IsRunning;
 
@@ -123,7 +127,7 @@ public sealed class ForwardProxySupervisor(
             ? []
             : inner!.IsRunning
                 ? inner.ListenerEndpoints
-                : tcpTable.GetListeners(Port)
+                : Listeners()
                     .Select(entry => new IPEndPoint(entry.Address, entry.Port).ToString())
                     .ToList();
 
@@ -421,7 +425,7 @@ public sealed class ForwardProxySupervisor(
             return;
         }
 
-        var owners = tcpTable.GetListeners(Port);
+        var owners = Listeners();
         if (owners.Count == 0)
         {
             return;
@@ -520,7 +524,7 @@ public sealed class ForwardProxySupervisor(
             return Holder.Ours;
         }
 
-        var holders = tcpTable.GetListeners(Port)
+        var holders = Listeners()
             .Select(entry => entry.ProcessId)
             .Distinct()
             .Select(Identify)
@@ -578,7 +582,7 @@ public sealed class ForwardProxySupervisor(
         }
     }
 
-    private string DescribeOwners() => DescribeOwners(tcpTable.GetListeners(Port));
+    private string DescribeOwners() => DescribeOwners(Listeners());
 
     private string SkippedMessage => skippedReason ?? "forward-proxy: skipped — no local proxy runs in this shape";
 
