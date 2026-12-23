@@ -291,6 +291,25 @@ public class AppConfigTests : IDisposable
             JsonTextPatch.Apply("{\n  \"a\": 1,\n}\n", [new JsonTextPatch.Edit(["b"], Value(2))]));
     }
 
+    /// <summary>A comment on the last line belongs to that line, not to the key inserted after it.</summary>
+    [Theory]
+    [InlineData("{\n  \"a\": 1 // one\n}\n", "{\n  \"a\": 1, // one\n  \"b\": 2\n}\n")]
+    [InlineData("{\n  \"a\": 1 /* one */\n}\n", "{\n  \"a\": 1, /* one */\n  \"b\": 2\n}\n")]
+    [InlineData("{\n  \"a\": 1, // one\n}\n", "{\n  \"a\": 1, // one\n  \"b\": 2,\n}\n")]
+    [InlineData("{\r\n  \"a\": 1 // one\r\n}\r\n", "{\r\n  \"a\": 1, // one\r\n  \"b\": 2\r\n}\r\n")]
+    [InlineData("{\n  \"a\": \"x//y\"\n}\n", "{\n  \"a\": \"x//y\",\n  \"b\": 2\n}\n")]
+    [InlineData("{\n  \"a\": 1 /* one\n  two */\n}\n", "{\n  \"a\": 1,\n  \"b\": 2 /* one\n  two */\n}\n")]
+    public void AnInsertedKeyLeavesTheTrailingCommentOnItsLine(string original, string expected)
+    {
+        var patched = JsonTextPatch.Apply(original, [new JsonTextPatch.Edit(["b"], System.Text.Json.Nodes.JsonValue.Create(2))]);
+
+        Assert.Equal(expected, patched);
+        using var document = System.Text.Json.JsonDocument.Parse(
+            patched,
+            new System.Text.Json.JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = System.Text.Json.JsonCommentHandling.Skip });
+        Assert.Equal(2, document.RootElement.GetProperty("b").GetInt32());
+    }
+
     [Fact]
     public void UpdateThatChangesNothingDoesNotTouchTheFile()
     {

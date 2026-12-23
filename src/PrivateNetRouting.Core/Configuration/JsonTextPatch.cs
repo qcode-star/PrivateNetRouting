@@ -101,7 +101,16 @@ internal static class JsonTextPatch
             }
 
             var indent = LineIndent(bytes, last.NameStart);
-            return Splice(bytes, last.ValueEnd, last.ValueEnd, $",{newline}{indent}{name}: {Serialize(value, indented: true, indent, newline)}");
+            var member = $"{name}: {Serialize(value, indented: true, indent, newline)}";
+            if (CommentedLineEnd(bytes, last.ValueEnd) is not ({ } lineEnd, var hasComma))
+            {
+                return Splice(bytes, last.ValueEnd, last.ValueEnd, $",{newline}{indent}{member}");
+            }
+
+            // the comment stays beside the value it was written for: the new member goes below it,
+            // keeping the trailing comma style of the object
+            var patched = Splice(bytes, lineEnd, lineEnd, $"{newline}{indent}{member}{(hasComma ? "," : "")}");
+            return hasComma ? patched : Splice(patched, last.ValueEnd, last.ValueEnd, ",");
         }
 
         var open = target.Start + 1;
@@ -112,6 +121,45 @@ internal static class JsonTextPatch
 
         var childIndent = LineIndent(bytes, target.Start) + "  ";
         return Splice(bytes, open, open, $"{newline}{childIndent}{name}: {Serialize(value, indented: true, childIndent, newline)}");
+    }
+
+    /// <summary>
+    /// The end of the value's line when a comment follows the value on it (and nothing else), and
+    /// whether a comma already separates them; null — no such comment, or one that runs on to
+    /// further lines.
+    /// </summary>
+    private static (long? LineEnd, bool HasComma) CommentedLineEnd(byte[] bytes, long valueEnd)
+    {
+        var newlineAt = Array.IndexOf(bytes, (byte)'\n', (int)valueEnd);
+        var end = newlineAt < 0 ? bytes.Length : newlineAt;
+        if (end > valueEnd && bytes[end - 1] == (byte)'\r')
+        {
+            end--;
+        }
+
+        var rest = Encoding.UTF8.GetString(bytes, (int)valueEnd, (int)(end - valueEnd)).TrimStart();
+        var hasComma = rest.StartsWith(',');
+        if (hasComma)
+        {
+            rest = rest[1..].TrimStart();
+        }
+
+        var commented = false;
+        while (rest.StartsWith("/*", StringComparison.Ordinal))
+        {
+            var close = rest.IndexOf("*/", 2, StringComparison.Ordinal);
+            if (close < 0)
+            {
+                return (null, hasComma);
+            }
+
+            rest = rest[(close + 2)..].TrimStart();
+            commented = true;
+        }
+
+        return rest.StartsWith("//", StringComparison.Ordinal) || (commented && rest.Length == 0)
+            ? (end, hasComma)
+            : (null, hasComma);
     }
 
     private static string Serialize(JsonNode? value, bool indented, string indent, string newline)
